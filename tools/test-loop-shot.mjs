@@ -1,0 +1,190 @@
+// Builds Loop Shot levels and checks every one can be finished.
+// Usage: node tools/test-loop-shot.mjs [from] [to]
+
+import { makeLevel, plays, specFor } from '../games/loop-shot/js/levels.js';
+import { newGame, clone, step, settle, solve, play, moves, launch, front, pack, unpack, whyNot, trackFor, firstBlock, addSlot, SLOTS } from '../games/loop-shot/js/engine.js';
+import { ALL, PALETTE, paint } from '../games/loop-shot/js/pictures.js';
+
+// A sensible player who sees one lap ahead but no further: never sends a
+// cannon that would come back to no spot, sends whatever uses fewest
+// spots and hits the most, and parks a cannon only when nothing can hit.
+// How often does that get stuck?
+function sensibleFails(level, runs = 8) {
+  let fails = 0, a = 12345;
+  const r = () => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return a / 4294967296; };
+  for (let k = 0; k < runs; k++) {
+    let s = newGame(level);
+    for (let turns = 0; !s.over && turns < 400; turns++) {
+      let best = null, top = -1e9;
+      for (const m of moves(s)) {
+        const t = clone(s);
+        play(t, m);
+        settle(t);
+        if (t.over === 'lost') continue;
+        const hits = s.left - t.left;
+        if (!hits && m.k === 's') continue;
+        const used = t.slots.filter(Boolean).length - s.slots.filter(Boolean).length;
+        const score = (hits ? 1000 : 0) - used * 300 + hits + r() * 5;
+        if (score > top) { top = score; best = t; }
+      }
+      if (!best) break;
+      s = best;
+    }
+    if (s.over !== 'won') fails++;
+  }
+  return fails / runs;
+}
+
+const from = Number(process.argv[2] || 1);
+const to = Number(process.argv[3] || 150);
+let failures = 0, slowest = 0, total = 0;
+const names = new Map();
+const fail = (what) => { failures++; console.log(`   FAIL: ${what}`); };
+
+// ---- the loop itself --------------------------------------------------------------
+
+{
+  // Every lane looks at every block of its row or column, nearest first.
+  const tr = trackFor(5, 7);
+  const cells = new Uint8Array(35).fill(1);
+  const seen = new Uint8Array(35);
+  for (let lane = 0; lane < tr.L; lane++) {
+    const p = firstBlock(cells, tr, lane);
+    const x = p % 5, y = (p - x) / 5;
+    if (x !== 0 && x !== 4 && y !== 0 && y !== 6) fail(`lane ${lane} sees an inside block first`);
+    seen[p]++;
+  }
+  for (let p = 0; p < 35; p++) {
+    const x = p % 5, y = (p - x) / 5;
+    const edges = (x === 0) + (x === 4) + (y === 0) + (y === 6);
+    if (seen[p] !== edges) fail(`block ${p} is seen from ${seen[p]} sides, not ${edges}`);
+  }
+  let last = -1;
+  for (let lane = 0; lane < tr.L; lane++) {
+    if (tr.fireAt[lane] <= last || tr.fireAt[lane] >= tr.total) fail('lanes out of order');
+    last = tr.fireAt[lane];
+  }
+
+  // One cannon, one lap: it shoots what it can see, once per lane.
+  const lv = { w: 3, h: 3, cells: [1, 1, 1, 1, 2, 1, 1, 1, 1], cols: [[{ id: 1, c: 2, ammo: 1 }, { id: 2, c: 1, ammo: 8 }], []], slots: SLOTS };
+  const s = newGame(lv);
+  if (whyNot(s, 1) !== 'none') fail('an empty column can be sent');
+  launch(s, 0);
+  settle(s);
+  if (s.left !== 9 || s.slots[0]?.ammo !== 1) fail('a cannon with nothing to hit should wait with all its shots');
+  launch(s, 0);
+  settle(s);
+  if (s.left !== 1 || s.slots[1]) fail('the outside ring should go in one lap');
+  play(s, { k: 's', i: 0 });
+  settle(s);
+  if (s.over !== 'won') fail('the middle block should finish it');
+
+  // No spot left: lost. One more spot: back on.
+  const full = { w: 2, h: 2, cells: [1, 1, 1, 1], cols: [[1, 2, 3, 4, 5, 6].map((id) => ({ id, c: 2, ammo: 1 }))], slots: SLOTS };
+  const f = newGame(full);
+  for (let k = 0; k < 6; k++) { if (!launch(f, 0)) fail('could not send'); settle(f); }
+  if (f.over !== 'lost') fail('six cannons for five spots should lose');
+  addSlot(f);
+  settle(f);
+  if (f.over || f.slots.filter(Boolean).length !== 6) fail('an extra spot should rescue it');
+}
+
+// ---- pictures ------------------------------------------------------------------------
+
+for (const m of ALL) {
+  for (const w of [6, 9, 12, 16, 22]) {
+    if (w < m.min) continue;
+    let a = 1;
+    const r = () => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return a / 4294967296; };
+    r.pick = (l) => l[Math.floor(r() * l.length)];
+    const pic = paint(m, w, r, 8);
+    if (pic.cells.length !== pic.w * pic.h) fail(`${m.name} is the wrong size`);
+    if (pic.cells.some((c) => !c || !PALETTE[c])) fail(`${m.name} at ${w} has a gap or an unknown colour`);
+    if (new Set(pic.cells).size < 2) fail(`${m.name} at ${w} is one colour`);
+  }
+}
+
+// ---- levels ---------------------------------------------------------------------------
+
+for (let n = from; n <= to; n++) {
+  const t0 = performance.now();
+  const lv = makeLevel(n);
+  const ms = performance.now() - t0;
+  slowest = Math.max(slowest, ms);
+  total += ms;
+  names.set(lv.name, (names.get(lv.name) || 0) + 1);
+  const problems = [];
+  const spec = specFor(n);
+
+  // The same number gives the same level.
+  const twin = makeLevel(n);
+  if (JSON.stringify([twin.cols, [...twin.cells], twin.solution]) !== JSON.stringify([lv.cols, [...lv.cells], lv.solution])) problems.push('not the same level twice');
+
+  // A shot for every block, colour by colour.
+  const blocks = new Map(), shots = new Map();
+  for (const c of lv.cells) blocks.set(c, (blocks.get(c) || 0) + 1);
+  const all = lv.cols.flat();
+  for (const c of all) shots.set(c.c, (shots.get(c.c) || 0) + c.ammo);
+  if (blocks.size !== shots.size || [...blocks].some(([c, k]) => shots.get(c) !== k)) problems.push('shots and blocks do not match');
+  if (blocks.size > spec.maxColours) problems.push('too many colours');
+  if (new Set(all.map((c) => c.id)).size !== all.length) problems.push('two cannons share a number');
+  if (lv.cols.some((col) => !col.length)) problems.push('an empty column');
+
+  // Chains come in twos, in different columns; mysteries are never at the front.
+  const pairs = new Map();
+  lv.cols.forEach((col, j) => col.forEach((c, k) => {
+    if (c.pair) pairs.set(c.pair, [...(pairs.get(c.pair) || []), j]);
+    if (c.hid && k === 0) problems.push('a mystery at the front');
+    if (c.pair && c.lock) problems.push('a chained cannon is locked');
+  }));
+  for (const js of pairs.values()) if (js.length !== 2 || Math.abs(js[0] - js[1]) !== 1) problems.push('a chain that is not between neighbouring columns');
+  // Every lock has one key, in a block.
+  const keys = new Map();
+  if (lv.keyAt) lv.keyAt.forEach((k, p) => { if (k) keys.set(k, (keys.get(k) || 0) + 1); });
+  for (let k = 1; k <= lv.locks; k++) {
+    if (keys.get(k) !== 1) problems.push(`lock ${k} has ${keys.get(k) || 0} keys`);
+    if (all.filter((c) => c.lock === k).length !== 1) problems.push(`lock ${k} is on the wrong number of cannons`);
+  }
+
+  // Its own answer finishes it, and so does one found from scratch.
+  if (!plays(lv)) problems.push('its answer does not finish it');
+  const plan = solve(newGame(lv), 20000);
+  if (plan === null) problems.push('the solver says it cannot be done');
+  else if (plan) {
+    const s = newGame(lv);
+    for (const a of plan) { if (!play(s, a)) { problems.push('illegal move in the found answer'); break; } settle(s); }
+    if (s.over !== 'won') problems.push('the found answer does not finish it');
+  }
+
+  // Sending everything as fast as the loop allows must never break the
+  // sums, and saving and loading half way must give the same game back.
+  {
+    let s = newGame(lv);
+    let turns = 0, swapped = false;
+    while (!s.over && turns++ < 200000) {
+      const ms = moves(s);
+      if (ms.length) play(s, ms[turns % ms.length]);
+      step(s);
+      if (!swapped && s.tick > 300) {
+        swapped = true;
+        const back = unpack(lv, JSON.parse(JSON.stringify(pack(s))));
+        if (!back || JSON.stringify(pack(back)) !== JSON.stringify(pack(s))) problems.push('saving and loading changed the game');
+        else s = back;
+      }
+      if (!ms.length && !s.belt.length && !s.pending.length) break;
+    }
+    let ammo = 0;
+    for (const c of [...s.slots, ...s.belt, ...s.pending]) if (c) ammo += c.ammo;
+    s.cols.forEach((col, i) => { for (let k = s.heads[i]; k < col.length; k++) ammo += col[k].ammo; });
+    if (ammo !== s.left) problems.push('shots went missing in a rush');
+  }
+
+  const tag = lv.hard ? 'HARD' : '    ';
+  const extras = `${pairs.size ? `${pairs.size} chained ` : ''}${lv.locks ? `${lv.locks} locked ` : ''}${all.some((c) => c.hid) ? 'mystery' : ''}`;
+  const line = `L${String(n).padStart(4)} ${tag} ${lv.name.padEnd(13)} ${String(lv.w).padStart(2)}x${String(lv.h).padEnd(2)} ${blocks.size} colours, ${String(all.length).padStart(2)} cannons in ${lv.cols.length}, ${String(lv.solution.length).padStart(2)} moves, loses: careless ${String(Math.round(lv.fail * 100)).padStart(3)}% sensible ${String(Math.round(sensibleFails(lv) * 100)).padStart(3)}%, ${ms.toFixed(0).padStart(4)} ms  ${extras}`;
+  if (problems.length) { failures++; console.log(`${line}\n   FAIL: ${problems.join('; ')}`); }
+  else if (n === from || n === to || n % 10 === 0 || n <= 25) console.log(line);
+}
+
+console.log(`\n${to - from + 1} levels, ${failures} failed, slowest ${slowest.toFixed(0)} ms, average ${(total / (to - from + 1)).toFixed(0)} ms, ${names.size} different pictures`);
+process.exit(failures ? 1 : 0);

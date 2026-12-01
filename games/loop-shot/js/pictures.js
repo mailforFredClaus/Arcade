@@ -1,0 +1,571 @@
+// Loop Shot pictures: every level's picture is drawn here, block by block.
+//
+// A recipe draws with plain shapes on a grid of any size, so the same
+// picture works small or large. A level number has to give the same picture
+// on every device, so recipes only use + − × ÷, comparisons and Math.sqrt
+// (browsers may round sines and powers each in their own way).
+
+export const PALETTE = [
+  null,
+  '#f4f6fa', // 1 white
+  '#2e3344', // 2 ink
+  '#e8413c', // 3 red
+  '#ff8f1f', // 4 orange
+  '#ffd426', // 5 yellow
+  '#43c152', // 6 green
+  '#14b5a4', // 7 teal
+  '#74c8ff', // 8 sky
+  '#2f5bd9', // 9 blue
+  '#9250dc', // 10 purple
+  '#ff86bb', // 11 pink
+  '#9a6238', // 12 brown
+  '#9ca6b8', // 13 grey
+  '#1d7d4c', // 14 dark green
+  '#f3dca6', // 15 cream
+  '#1c2760', // 16 navy
+];
+export const COLOUR_NAMES = [
+  '', 'white', 'black', 'red', 'orange', 'yellow', 'green', 'teal', 'light blue', 'blue', 'purple', 'pink', 'brown', 'grey', 'dark green', 'cream', 'navy',
+];
+
+const W = 1, K = 2, R = 3, O = 4, Y = 5, G = 6, T = 7, S = 8, B = 9, P = 10, N = 11, BR = 12, GY = 13, DG = 14, C = 15, NV = 16;
+
+// Colours too alike to tell apart at a glance: never both in a pattern.
+const CLASH = [[T, G], [T, S], [T, DG], [K, NV], [B, NV], [G, DG], [W, C], [C, Y], [GY, W], [GY, S], [P, NV], [K, BR], [B, P], [R, O], [O, Y], [N, R], [BR, O]];
+const clash = (a, b) => a === b || CLASH.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+
+// k colours that go together, picked at random.
+// (r.from, if set, is the colours to pick from.)
+function tones(r, k, from = r.from || [W, K, R, O, Y, G, T, S, B, P, N, BR, DG, C, NV, GY]) {
+  for (let tries = 0; tries < 200; tries++) {
+    const out = [];
+    const pool = from.slice();
+    while (out.length < k && pool.length) {
+      const c = pool.splice(Math.floor(r() * pool.length), 1)[0];
+      if (!out.some((o) => clash(o, c))) out.push(c);
+    }
+    if (out.length === k) return out;
+  }
+  return from.slice(0, k);
+}
+
+const sq = (x) => x * x;
+const abs = Math.abs;
+
+class Pic {
+  constructor(w, h) {
+    this.w = w;
+    this.h = h;
+    this.px = new Uint8Array(w * h);
+  }
+  // fn(u, v, x, y) gives a colour for the block, or 0 to leave it. u and v
+  // run 0..1 across and down the picture; x and y count blocks.
+  each(fn) {
+    const { w, h, px } = this;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const c = fn((x + 0.5) / w, (y + 0.5) / h, x, y);
+      if (c) px[y * w + x] = c;
+    }
+  }
+  fill(c) { this.px.fill(c); }
+  rect(x0, y0, x1, y1, c) { this.each((u, v) => (u >= x0 && u < x1 && v >= y0 && v < y1 ? c : 0)); }
+  rows(v0, v1, c) { this.rect(0, v0, 1, v1, c); }
+  ell(cx, cy, rx, ry, c) { this.each((u, v) => (sq((u - cx) / rx) + sq((v - cy) / ry) <= 1 ? c : 0)); }
+  // A round disc whatever the picture's shape: r is a share of the width.
+  disc(cx, cy, r, c) {
+    const { w, h } = this;
+    this.each((u, v) => (sq((u - cx) * w) + sq((v - cy) * h) <= sq(r * w) ? c : 0));
+  }
+  tri(ax, ay, bx, by, cx, cy, c) {
+    const side = (px, py, qx, qy, u, v) => (u - qx) * (py - qy) - (px - qx) * (v - qy);
+    this.each((u, v) => {
+      const d1 = side(ax, ay, bx, by, u, v), d2 = side(bx, by, cx, cy, u, v), d3 = side(cx, cy, ax, ay, u, v);
+      const neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
+      return neg && pos ? 0 : c;
+    });
+  }
+  // The one block under a point.
+  cell(u, v, c) {
+    const x = Math.min(this.w - 1, Math.max(0, Math.floor(u * this.w)));
+    const y = Math.min(this.h - 1, Math.max(0, Math.floor(v * this.h)));
+    this.px[y * this.w + x] = c;
+  }
+  cells(points, c) { for (const [u, v] of points) this.cell(u, v, c); }
+  frame(c, t = 1) {
+    const { w, h } = this;
+    this.each((u, v, x, y) => (Math.min(x, y, w - 1 - x, h - 1 - y) < t ? c : 0));
+  }
+  // Copy the left half onto the right, mirrored.
+  mirror() {
+    const { w, h, px } = this;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w >> 1; x++) px[y * w + w - 1 - x] = px[y * w + x];
+  }
+}
+
+// ---- patterns: for the small early levels, and now and then after ------------------
+
+const band = (p) => Math.max(1, Math.round(Math.min(p.w, p.h) / 7));
+
+const PATTERNS = [
+  { name: 'Rings', draw(p, r, k) {
+    const col = tones(r, k), t = p.w >= 11 ? 2 : 1;
+    p.each((u, v, x, y) => col[Math.floor(Math.min(x, y, p.w - 1 - x, p.h - 1 - y) / t) % k]);
+  } },
+  { name: 'Diamond', draw(p, r, k) {
+    const col = tones(r, k), t = p.w >= 8 ? 2 : 1;
+    p.each((u, v, x, y) => col[Math.floor((abs(x - (p.w - 1) / 2) + abs(y - (p.h - 1) / 2)) / t) % k]);
+  } },
+  { name: 'Target', draw(p, r, k) {
+    const col = tones(r, k), t = Math.max(1.2, p.w / 7);
+    p.each((u, v, x, y) => col[Math.floor(Math.sqrt(sq(x - (p.w - 1) / 2) + sq(y - (p.h - 1) / 2)) / t) % k]);
+  } },
+  { name: 'Quarters', draw(p, r, k) {
+    const col = tones(r, k);
+    p.each((u, v) => col[((u < 0.5 ? 0 : 1) + (v < 0.5 ? 0 : 2)) % (k - 1)]);
+    p.each((u, v) => (abs(u - 0.5) + abs(v - 0.5) < 0.27 ? col[k - 1] : 0));
+  } },
+  { name: 'Stripes', draw(p, r, k) {
+    const col = tones(r, k), t = band(p), across = r() < 0.5;
+    p.each((u, v, x, y) => col[Math.floor((across ? y : x) / t) % k]);
+  } },
+  { name: 'Slants', draw(p, r, k) {
+    const col = tones(r, k), t = p.w >= 11 ? 3 : 2, flip = r() < 0.5;
+    p.each((u, v, x, y) => col[Math.floor(((flip ? p.w - 1 - x : x) + y) / t) % k]);
+  } },
+  { name: 'Checks', draw(p, r, k) {
+    const col = tones(r, k), t = p.w >= 10 ? 3 : 2;
+    p.each((u, v, x, y) => col[(Math.floor(x / t) + Math.floor(y / t)) % Math.max(2, k - 1)]);
+    if (k > 2) p.frame(col[k - 1], p.w >= 12 ? 2 : 1);
+  } },
+  { name: 'Plus', draw(p, r, k) {
+    const col = tones(r, k);
+    p.fill(col[0]);
+    p.rect(0.34, 0, 0.66, 1, col[1]);
+    p.rect(0, 0.34, 1, 0.66, col[1]);
+    p.rect(0.34, 0.34, 0.66, 0.66, col[2 % k]);
+    if (k > 3) { p.rect(0, 0, 0.17, 0.17, col[3]); p.rect(0.83, 0, 1, 0.17, col[3]); p.rect(0, 0.83, 0.17, 1, col[3]); p.rect(0.83, 0.83, 1, 1, col[3]); }
+  } },
+  { name: 'Pinwheel', draw(p, r, k) {
+    const col = tones(r, k);
+    p.each((u, v) => {
+      const dx = u - 0.5, dy = v - 0.5;
+      return col[((dx > dy ? 1 : 0) + (dx > -dy ? 2 : 0)) % (k > 3 ? 4 : 2)];
+    });
+    if (k === 3 || k > 4) p.each((u, v) => (sq(u - 0.5) + sq(v - 0.5) < 0.045 ? col[k - 1] : 0));
+  } },
+  { name: 'Zigzag', draw(p, r, k) {
+    const col = tones(r, k), t = band(p) + 1;
+    p.each((u, v, x, y) => col[Math.floor((y + abs(x - (p.w - 1) / 2)) / t) % k]);
+  } },
+  { name: 'Steps', draw(p, r, k) {
+    const col = tones(r, k), t = band(p), fx = r() < 0.5, fy = r() < 0.5;
+    p.each((u, v, x, y) => col[Math.floor(Math.max(fx ? p.w - 1 - x : x, fy ? p.h - 1 - y : y) / t) % k]);
+  } },
+  { name: 'Patchwork', draw(p, r, k) {
+    const col = tones(r, k), t = p.w >= 12 ? 4 : p.w >= 8 ? 3 : 2;
+    const nx = Math.ceil(p.w / t), ny = Math.ceil(p.h / t), tile = [];
+    for (let i = 0; i < nx * ny; i++) {
+      let c;
+      do c = Math.floor(r() * k); while ((i % nx && c === tile[i - 1]) || (i >= nx && c === tile[i - nx]));
+      tile.push(c);
+    }
+    p.each((u, v, x, y) => col[tile[Math.floor(y / t) * nx + Math.floor(x / t)]]);
+  } },
+];
+
+// ---- pictures -------------------------------------------------------------------------
+// min: the smallest width it still reads at. tall: extra rows it likes.
+
+const PICTURES = [
+  { name: 'Heart', min: 9, draw(p, r) {
+    const [bg, col] = r.pick([[S, R], [W, R], [C, P], [T, N], [NV, R], [W, N]]);
+    p.fill(bg);
+    p.each((u, v) => {
+      const x = (u - 0.5) * 2.7, y = (0.47 - v) * 2.7 + 0.1, a = x * x + y * y - 1;
+      return a * a * a - x * x * y * y * y <= 0 ? col : 0;
+    });
+    p.ell(0.33, 0.34, 0.07, 0.08, col === N ? W : bg === W ? N : W);
+    if (p.w >= 12) p.frame(bg === NV ? P : K);
+  } },
+  { name: 'Sunny Hills', min: 10, draw(p) {
+    p.fill(S);
+    p.disc(0.74, 0.24, 0.14, Y);
+    p.ell(0.24, 0.2, 0.15, 0.06, W);
+    p.ell(0.32, 0.15, 0.09, 0.06, W);
+    p.ell(0.22, 1.02, 0.5, 0.46, DG);
+    p.ell(0.8, 1.06, 0.6, 0.4, G);
+  } },
+  { name: 'Cottage', min: 11, draw(p) {
+    p.fill(S);
+    p.disc(0.14, 0.14, 0.09, Y);
+    p.rows(0.84, 1, G);
+    p.rect(0.66, 0.2, 0.76, 0.4, K);
+    p.rect(0.2, 0.46, 0.8, 0.84, C);
+    p.tri(0.08, 0.48, 0.5, 0.13, 0.92, 0.48, R);
+    p.rect(0.43, 0.6, 0.57, 0.84, BR);
+    p.rect(0.25, 0.55, 0.37, 0.68, B);
+    p.rect(0.63, 0.55, 0.75, 0.68, B);
+  } },
+  { name: 'Apple Tree', min: 10, draw(p) {
+    p.fill(S);
+    p.rows(0.86, 1, G);
+    p.rect(0.43, 0.5, 0.57, 0.88, BR);
+    p.ell(0.5, 0.36, 0.36, 0.3, DG);
+    p.cells([[0.34, 0.3], [0.6, 0.22], [0.5, 0.46], [0.7, 0.42], [0.26, 0.44], [0.46, 0.14]], R);
+  } },
+  { name: 'Fish', min: 11, draw(p, r) {
+    const col = r.pick([O, Y, R, N]);
+    p.fill(B);
+    p.rows(0.88, 1, C);
+    p.rect(0.08, 0.7, 0.14, 0.9, DG);
+    p.rect(0.86, 0.76, 0.92, 0.9, DG);
+    p.tri(0.66, 0.5, 0.9, 0.3, 0.9, 0.7, col);
+    p.ell(0.44, 0.5, 0.3, 0.2, col);
+    p.each((u, v) => (sq((u - 0.44) / 0.3) + sq((v - 0.5) / 0.2) <= 1 && ((u > 0.4 && u < 0.48) || (u > 0.56 && u < 0.62)) ? W : 0));
+    p.cell(0.25, 0.45, K);
+    p.cells([[0.1, 0.3], [0.15, 0.16], [0.07, 0.08]], S);
+  } },
+  { name: 'Rocket', min: 11, tall: 3, draw(p) {
+    p.fill(NV);
+    p.cells([[0.1, 0.12], [0.86, 0.08], [0.92, 0.5], [0.08, 0.6], [0.8, 0.3], [0.16, 0.36], [0.9, 0.84], [0.1, 0.9]], Y);
+    p.tri(0.34, 0.56, 0.16, 0.8, 0.36, 0.76, R);
+    p.tri(0.66, 0.56, 0.84, 0.8, 0.64, 0.76, R);
+    p.tri(0.38, 0.74, 0.62, 0.74, 0.5, 0.99, O);
+    p.tri(0.44, 0.74, 0.56, 0.74, 0.5, 0.88, Y);
+    p.ell(0.5, 0.42, 0.18, 0.34, W);
+    p.each((u, v) => (sq((u - 0.5) / 0.18) + sq((v - 0.42) / 0.34) <= 1 && v < 0.23 ? R : 0));
+    p.disc(0.5, 0.4, 0.075, S);
+    p.mirror();
+  } },
+  { name: 'Flower', min: 11, tall: 2, draw(p, r) {
+    const col = r.pick([N, R, P, W, O]);
+    p.fill(S);
+    p.rows(0.88, 1, G);
+    p.rect(0.47, 0.44, 0.54, 0.9, DG);
+    p.ell(0.66, 0.7, 0.12, 0.05, DG);
+    p.ell(0.34, 0.78, 0.12, 0.05, DG);
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7], [-0.7, -0.7]]) {
+      p.disc(0.5 + dx * 0.17, 0.32 + (dy * 0.17 * p.w) / p.h, 0.1, col);
+    }
+    p.disc(0.5, 0.32, 0.1, Y);
+  } },
+  { name: 'Toadstool', min: 10, draw(p, r) {
+    const bg = r.pick([S, T, NV]);
+    p.fill(bg);
+    p.rows(0.86, 1, G);
+    p.rect(0.38, 0.5, 0.62, 0.88, C);
+    p.each((u, v) => (sq((u - 0.5) / 0.42) + sq((v - 0.54) / 0.4) <= 1 && v < 0.56 ? R : 0));
+    p.disc(0.5, 0.28, 0.075, W);
+    p.disc(0.27, 0.44, 0.055, W);
+    p.disc(0.73, 0.44, 0.055, W);
+  } },
+  { name: 'Sailing Boat', min: 11, draw(p) {
+    p.fill(S);
+    p.disc(0.84, 0.16, 0.09, Y);
+    p.rows(0.8, 1, B);
+    p.each((u, v) => (v >= 0.66 && v < 0.84 && u > 0.14 + (v - 0.66) * 0.8 && u < 0.86 - (v - 0.66) * 0.8 ? BR : 0));
+    p.rect(0.47, 0.14, 0.53, 0.66, K);
+    p.tri(0.55, 0.18, 0.55, 0.6, 0.86, 0.6, W);
+    p.tri(0.45, 0.28, 0.45, 0.6, 0.2, 0.6, R);
+  } },
+  { name: 'Rainbow', min: 13, draw(p) {
+    const arcs = [R, O, Y, G, B, P];
+    p.fill(S);
+    p.each((u, v) => {
+      if (v > 0.84) return 0;
+      const d = Math.sqrt(sq((u - 0.5) * p.w) + sq((v - 0.84) * p.h)) / p.w;
+      const i = Math.floor((0.5 - d) / 0.05);
+      return i >= 0 && i < arcs.length ? arcs[i] : 0;
+    });
+    p.ell(0.14, 0.86, 0.15, 0.09, W);
+    p.ell(0.86, 0.86, 0.15, 0.09, W);
+    p.ell(0.24, 0.92, 0.12, 0.07, W);
+    p.ell(0.76, 0.92, 0.12, 0.07, W);
+  } },
+  { name: 'Cat', min: 11, draw(p, r) {
+    const [bg, fur] = r.pick([[T, O], [P, GY], [S, K], [N, W], [B, O]]);
+    p.fill(bg);
+    p.tri(0.16, 0.44, 0.2, 0.1, 0.44, 0.28, fur);
+    p.tri(0.22, 0.34, 0.24, 0.18, 0.36, 0.28, fur === W ? R : N);
+    p.ell(0.5, 0.56, 0.38, 0.33, fur);
+    p.ell(0.5, 0.7, 0.15, 0.1, fur === W ? C : W);
+    p.ell(0.34, 0.5, 0.055, 0.075, fur === K ? Y : K);
+    p.cell(0.48, 0.62, fur === W ? R : N);
+    p.mirror();
+  } },
+  { name: 'Apple', min: 9, draw(p, r) {
+    const [bg, col] = r.pick([[S, R], [W, R], [C, G], [T, R], [W, G]]);
+    p.fill(bg);
+    p.rect(0.47, 0.12, 0.54, 0.32, BR);
+    p.ell(0.66, 0.2, 0.12, 0.07, col === G ? DG : G);
+    p.ell(0.5, 0.6, 0.36, 0.33, col);
+    p.ell(0.34, 0.5, 0.06, 0.09, W);
+    if (p.w >= 12) p.rows(0.93, 1, BR);
+  } },
+  { name: 'Ice Cream', min: 11, tall: 3, draw(p, r) {
+    const [a, b] = r.pick([[N, C], [BR, N], [C, G], [P, Y]]);
+    p.fill(S);
+    p.tri(0.3, 0.56, 0.7, 0.56, 0.5, 0.97, O);
+    p.disc(0.5, 0.46, 0.23, a);
+    p.disc(0.5, 0.26, 0.18, b);
+    p.disc(0.5, 0.1, 0.06, R);
+    p.rect(0.28, 0.54, 0.72, 0.6, BR);
+  } },
+  { name: 'Umbrella', min: 11, draw(p, r) {
+    const [a, b] = r.pick([[R, Y], [P, N], [O, W], [G, Y]]);
+    p.fill(S);
+    p.cells([[0.08, 0.1], [0.3, 0.06], [0.7, 0.08], [0.92, 0.14], [0.06, 0.6], [0.94, 0.56], [0.14, 0.82], [0.86, 0.8], [0.26, 0.68], [0.74, 0.7]], B);
+    p.rect(0.47, 0.5, 0.53, 0.86, K);
+    p.rect(0.36, 0.8, 0.5, 0.86, K);
+    p.rect(0.36, 0.72, 0.42, 0.86, K);
+    p.each((u, v) => (sq((u - 0.5) / 0.44) + sq((v - 0.52) / 0.38) <= 1 && v < 0.52 ? (Math.floor(u * 5) % 2 ? b : a) : 0));
+    p.rows(0.94, 1, B);
+  } },
+  { name: 'Watermelon', min: 11, draw(p, r) {
+    p.fill(r.pick([C, W, S]));
+    p.each((u, v) => {
+      if (v < 0.3) return 0;
+      const d = Math.sqrt(sq((u - 0.5) * p.w) + sq((v - 0.3) * p.h)) / p.w;
+      return d > 0.47 ? 0 : d > 0.41 ? DG : d > 0.35 ? G : R;
+    });
+    p.cells([[0.3, 0.4], [0.5, 0.38], [0.7, 0.4], [0.4, 0.52], [0.6, 0.52], [0.5, 0.62]], K);
+  } },
+  { name: 'Butterfly', min: 14, draw(p, r) {
+    const [a, b, c] = r.pick([[P, N, Y], [O, Y, K], [B, S, W], [R, O, Y]]);
+    p.fill(a === B ? C : S);
+    p.rows(0.93, 1, G);
+    p.ell(0.27, 0.36, 0.23, 0.23, a);
+    p.ell(0.31, 0.68, 0.18, 0.17, b);
+    p.disc(0.26, 0.36, 0.085, c === K ? W : c);
+    p.cell(0.4, 0.1, K);
+    p.cell(0.44, 0.16, K);
+    p.rect(0.46, 0.2, 0.54, 0.84, K);
+    p.mirror();
+  } },
+  { name: 'Penguin', min: 11, tall: 2, draw(p) {
+    p.fill(S);
+    p.rows(0.88, 1, W);
+    p.ell(0.5, 0.52, 0.31, 0.4, K);
+    p.ell(0.5, 0.62, 0.2, 0.27, W);
+    p.cell(0.4, 0.28, W);
+    p.tri(0.42, 0.36, 0.58, 0.36, 0.5, 0.46, O);
+    p.ell(0.36, 0.92, 0.1, 0.04, O);
+    p.mirror();
+  } },
+  { name: 'Cactus', min: 11, draw(p) {
+    p.fill(S);
+    p.disc(0.82, 0.16, 0.1, O);
+    p.rows(0.82, 1, C);
+    p.rect(0.42, 0.26, 0.58, 0.84, G);
+    p.ell(0.5, 0.26, 0.08, 0.07, G);
+    p.rect(0.2, 0.4, 0.3, 0.62, G);
+    p.rect(0.2, 0.54, 0.44, 0.64, G);
+    p.rect(0.7, 0.32, 0.8, 0.54, G);
+    p.rect(0.56, 0.46, 0.8, 0.56, G);
+    p.cell(0.5, 0.16, N);
+    p.cell(0.25, 0.36, N);
+    p.rect(0.36, 0.84, 0.64, 0.9, BR);
+  } },
+  { name: 'Castle', min: 13, draw(p) {
+    p.fill(S);
+    p.rows(0.88, 1, G);
+    p.rect(0.24, 0.46, 0.76, 0.88, GY);
+    p.rect(0.1, 0.32, 0.3, 0.88, GY);
+    p.rect(0.7, 0.32, 0.9, 0.88, GY);
+    p.tri(0.06, 0.33, 0.2, 0.1, 0.34, 0.33, R);
+    p.tri(0.66, 0.33, 0.8, 0.1, 0.94, 0.33, R);
+    p.ell(0.5, 0.76, 0.1, 0.14, BR);
+    p.rect(0.4, 0.76, 0.6, 0.88, BR);
+    p.cells([[0.2, 0.46], [0.8, 0.46], [0.36, 0.56], [0.64, 0.56], [0.2, 0.66], [0.8, 0.66]], K);
+    p.rect(0.47, 0.22, 0.53, 0.46, K);
+    p.tri(0.53, 0.22, 0.53, 0.34, 0.72, 0.28, Y);
+  } },
+  { name: 'Balloon', min: 11, tall: 3, draw(p, r) {
+    const [a, b] = r.pick([[R, Y], [P, N], [O, W], [B, Y], [G, W]]);
+    p.fill(S);
+    p.ell(0.16, 0.16, 0.14, 0.05, W);
+    p.ell(0.86, 0.5, 0.13, 0.05, W);
+    p.rows(0.94, 1, G);
+    p.cells([[0.4, 0.7], [0.6, 0.7], [0.42, 0.75], [0.58, 0.75]], K);
+    p.rect(0.4, 0.78, 0.6, 0.9, BR);
+    p.each((u, v) => (sq((u - 0.5) / 0.34) + sq((v - 0.36) / 0.32) <= 1 ? (Math.floor((u - 0.16) / 0.136) % 2 ? b : a) : 0));
+  } },
+  { name: 'Duck', min: 14, draw(p) {
+    p.fill(S);
+    p.rows(0.74, 1, B);
+    p.tri(0.8, 0.32, 0.97, 0.4, 0.8, 0.46, O);
+    p.ell(0.46, 0.62, 0.32, 0.19, Y);
+    p.disc(0.68, 0.36, 0.15, Y);
+    p.ell(0.4, 0.62, 0.15, 0.08, C);
+    p.cell(0.7, 0.31, K);
+    p.tri(0.12, 0.46, 0.14, 0.64, 0.3, 0.6, Y);
+  } },
+  { name: 'Planet', min: 12, draw(p, r) {
+    const [a, b] = r.pick([[O, Y], [T, W], [P, N], [R, O]]);
+    p.fill(NV);
+    p.cells([[0.08, 0.1], [0.9, 0.12], [0.94, 0.7], [0.1, 0.88], [0.5, 0.06], [0.3, 0.94], [0.8, 0.9], [0.06, 0.44]], W);
+    const ring = (u, v) => { const d = sq((u - 0.5) / 0.48) + sq((v - 0.52) / 0.13); return d <= 1 && d > 0.5; };
+    p.each((u, v) => (ring(u, v) ? C : 0));
+    p.each((u, v) => (sq((u - 0.5) * p.w) + sq((v - 0.5) * p.h) <= sq(0.28 * p.w) && !(v > 0.5 && ring(u, v)) ? (v > 0.3 && v < 0.4) || (v > 0.66 && v < 0.74) ? b : a : 0));
+  } },
+  { name: 'Ladybird', min: 10, draw(p, r) {
+    p.fill(r.pick([G, C, S]));
+    p.cell(0.36, 0.08, K);
+    p.cell(0.64, 0.08, K);
+    p.ell(0.5, 0.24, 0.2, 0.14, K);
+    p.ell(0.5, 0.58, 0.38, 0.36, R);
+    p.rect(0.46, 0.26, 0.54, 0.95, K);
+    p.disc(0.3, 0.46, 0.07, K);
+    p.disc(0.26, 0.7, 0.06, K);
+    p.cell(0.4, 0.28, W);
+    p.mirror();
+  } },
+  { name: 'Frog', min: 12, draw(p) {
+    p.fill(B);
+    p.ell(0.5, 0.84, 0.46, 0.13, DG);
+    p.ell(0.5, 0.6, 0.36, 0.26, G);
+    p.disc(0.3, 0.32, 0.13, G);
+    p.disc(0.3, 0.31, 0.075, W);
+    p.cell(0.31, 0.31, K);
+    p.rect(0.3, 0.64, 0.5, 0.69, K);
+    p.cell(0.22, 0.58, N);
+    p.mirror();
+  } },
+  { name: 'Strawberry', min: 10, tall: 1, draw(p, r) {
+    p.fill(r.pick([S, W, C]));
+    p.tri(0.16, 0.5, 0.84, 0.5, 0.5, 0.97, R);
+    p.ell(0.5, 0.48, 0.34, 0.22, R);
+    p.cells([[0.34, 0.46], [0.5, 0.5], [0.66, 0.46], [0.42, 0.62], [0.58, 0.62], [0.5, 0.76]], Y);
+    p.ell(0.5, 0.24, 0.3, 0.08, G);
+    p.tri(0.3, 0.24, 0.7, 0.24, 0.5, 0.4, G);
+    p.rect(0.47, 0.06, 0.53, 0.22, DG);
+  } },
+  { name: 'Smiley', min: 10, draw(p, r) {
+    p.fill(r.pick([B, P, T, NV]));
+    p.disc(0.5, 0.5, 0.43, Y);
+    p.ell(0.35, 0.4, 0.055, 0.085, K);
+    p.each((u, v) => {
+      const d = Math.sqrt(sq((u - 0.5) * p.w) + sq((v - 0.48) * p.h)) / p.w;
+      return v > 0.6 && d > 0.2 && d < 0.29 ? K : 0;
+    });
+    p.cell(0.22, 0.56, N);
+    p.mirror();
+  } },
+  { name: 'Pumpkin', min: 14, draw(p, r) {
+    p.fill(r.pick([P, NV, S]));
+    p.rect(0.45, 0.14, 0.55, 0.34, DG);
+    p.ell(0.5, 0.6, 0.42, 0.32, O);
+    p.tri(0.26, 0.54, 0.42, 0.54, 0.34, 0.4, K);
+    p.rect(0.3, 0.68, 0.5, 0.75, K);
+    p.cell(0.4, 0.69, O);
+    p.rows(0.94, 1, G);
+    p.mirror();
+  } },
+  { name: 'Snowman', min: 11, tall: 3, draw(p, r) {
+    p.fill(r.pick([S, NV, T]));
+    p.rows(0.9, 1, W);
+    p.disc(0.5, 0.7, 0.26, W);
+    p.disc(0.5, 0.38, 0.18, W);
+    p.rect(0.34, 0.1, 0.66, 0.22, K);
+    p.rect(0.26, 0.2, 0.74, 0.25, K);
+    p.rect(0.32, 0.49, 0.68, 0.55, R);
+    p.rect(0.6, 0.53, 0.68, 0.66, R);
+    p.cell(0.42, 0.34, K);
+    p.cell(0.58, 0.34, K);
+    p.cell(0.5, 0.41, O);
+    p.cells([[0.5, 0.64], [0.5, 0.74]], K);
+  } },
+  { name: 'Lighthouse', min: 11, tall: 4, draw(p) {
+    p.fill(S);
+    p.disc(0.16, 0.14, 0.09, Y);
+    p.rows(0.84, 1, B);
+    p.ell(0.5, 0.88, 0.34, 0.09, GY);
+    p.each((u, v) => {
+      if (v < 0.3 || v > 0.86) return 0;
+      const half = 0.12 + (v - 0.3) * 0.16;
+      return abs(u - 0.5) < half ? (Math.floor((v - 0.3) / 0.112) % 2 ? W : R) : 0;
+    });
+    p.rect(0.36, 0.18, 0.64, 0.3, Y);
+    p.rect(0.32, 0.27, 0.68, 0.31, K);
+    p.tri(0.32, 0.19, 0.68, 0.19, 0.5, 0.06, K);
+  } },
+  { name: 'Cupcake', min: 11, tall: 1, draw(p, r) {
+    const [a, b] = r.pick([[N, B], [W, R], [BR, T], [P, O]]);
+    p.fill(a === W ? S : C);
+    p.each((u, v) => (v >= 0.58 && v < 0.94 && abs(u - 0.5) < 0.34 - (v - 0.58) * 0.3 ? (Math.floor(u * 8) % 2 ? b : K) : 0));
+    p.ell(0.5, 0.52, 0.38, 0.13, a);
+    p.ell(0.5, 0.38, 0.28, 0.12, a);
+    p.ell(0.5, 0.26, 0.17, 0.09, a);
+    p.disc(0.5, 0.13, 0.07, R);
+    p.cells([[0.34, 0.48], [0.6, 0.4], [0.5, 0.56], [0.7, 0.54], [0.42, 0.34]], Y);
+  } },
+  { name: 'Night Sky', min: 10, draw(p) {
+    p.fill(NV);
+    p.each((u, v) => (sq((u - 0.6) * p.w) + sq((v - 0.34) * p.h) <= sq(0.24 * p.w) && sq((u - 0.72) * p.w) + sq((v - 0.28) * p.h) > sq(0.2 * p.w) ? Y : 0));
+    p.cells([[0.12, 0.12], [0.3, 0.3], [0.9, 0.62], [0.16, 0.56], [0.82, 0.08], [0.34, 0.08]], W);
+    p.ell(0.2, 1.02, 0.4, 0.3, P);
+    p.ell(0.78, 1.04, 0.5, 0.26, DG);
+  } },
+  { name: 'Robot', min: 12, draw(p, r) {
+    const bg = r.pick([T, Y, N, S]);
+    p.fill(bg);
+    p.rect(0.47, 0.06, 0.53, 0.2, K);
+    p.cell(0.5, 0.05, R);
+    p.rect(0.18, 0.2, 0.82, 0.74, GY);
+    p.rect(0.08, 0.38, 0.18, 0.56, K);
+    p.rect(0.26, 0.3, 0.44, 0.46, W);
+    p.cell(0.36, 0.38, B);
+    p.rect(0.3, 0.56, 0.5, 0.64, K);
+    p.cell(0.4, 0.58, W);
+    p.rect(0.3, 0.74, 0.5, 0.86, K);
+    p.rect(0.14, 0.86, 0.5, 1, B);
+    p.mirror();
+  } },
+];
+
+// ---- choosing and tidying -----------------------------------------------------------
+
+// Blend away colours with only a block or two (a far-off star, an eye on a
+// tiny picture), so no cannon carries a single shot for no reason.
+function tidy(p, maxColours) {
+  const { w, h, px } = p;
+  const few = Math.max(2, Math.round((w * h) / 70));
+  for (let pass = 0; pass < 12; pass++) {
+    const n = new Array(PALETTE.length).fill(0);
+    for (const c of px) n[c]++;
+    const used = n.map((k, c) => [k, c]).filter(([k]) => k > 0).sort((a, b) => a[0] - b[0]);
+    const [k, c] = used[0];
+    if (k >= few && used.length <= maxColours) break;
+    if (used.length < 2) break;
+    // Each block of the colour takes after its most common neighbour.
+    const next = px.slice();
+    for (let i = 0; i < px.length; i++) {
+      if (px[i] !== c) continue;
+      const x = i % w, y = (i - x) / w, votes = new Map();
+      for (let d = 1; d < Math.max(w, h) && !votes.size; d++) {
+        for (let yy = Math.max(0, y - d); yy <= Math.min(h - 1, y + d); yy++) for (let xx = Math.max(0, x - d); xx <= Math.min(w - 1, x + d); xx++) {
+          const o = px[yy * w + xx];
+          if (o !== c) votes.set(o, (votes.get(o) || 0) + 1);
+        }
+      }
+      let best = c, top = 0;
+      for (const [o, v] of votes) if (v > top || (v === top && o < best)) { best = o; top = v; }
+      next[i] = best;
+    }
+    px.set(next);
+  }
+}
+
+// The names of everything that can be drawn, for the tests.
+export const ALL = [...PATTERNS.map((m) => ({ ...m, pattern: true, min: 5 })), ...PICTURES];
+
+// Draw recipe m on a grid w wide. r is a random number source with r.pick.
+// Returns { name, w, h, cells }.
+export function paint(m, w, r, maxColours = 8, tallOk = true) {
+  const h = w + (tallOk && m.tall ? Math.min(m.tall, Math.round(w / 5)) : 0);
+  const p = new Pic(w, h);
+  if (m.pattern) m.draw(p, r, Math.max(2, Math.min(maxColours, 3 + Math.floor(r() * 2.2), w >= 9 ? 5 : 4)));
+  else m.draw(p, r);
+  tidy(p, maxColours);
+  return { name: m.name, w, h, cells: p.px, pattern: !!m.pattern };
+}

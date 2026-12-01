@@ -248,6 +248,35 @@
         </div>
       </a>
 
+      <a class="game game-main" href="games/loop-shot/index.html">
+        <div class="thumb" aria-hidden="true">
+          <svg viewBox="0 0 100 100">
+            <rect x="6" y="6" width="88" height="88" rx="18" fill="#39427c"/>
+            <rect x="17" y="17" width="66" height="66" rx="13" fill="none" stroke="#4b5699" stroke-width="13"/>
+            <rect x="17" y="17" width="66" height="66" rx="13" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1.500" stroke-dasharray="3 6" stroke-linecap="round"/>
+            <rect x="29" y="29" width="42" height="42" rx="3" fill="#6a74ae"/>
+            <g>
+              <rect x="30" y="30" width="9" height="9" rx="1.500" fill="#74c8ff"/><rect x="40" y="30" width="9" height="9" rx="1.500" fill="#74c8ff"/><rect x="50" y="30" width="9" height="9" rx="1.500" fill="#ffd426"/><rect x="60" y="30" width="9" height="9" rx="1.500" fill="#ffd426"/>
+              <rect x="30" y="40" width="9" height="9" rx="1.500" fill="#74c8ff"/><rect x="40" y="40" width="9" height="9" rx="1.500" fill="#e8413c"/><rect x="50" y="40" width="9" height="9" rx="1.500" fill="#74c8ff"/><rect x="60" y="40" width="9" height="9" rx="1.500" fill="#ffd426"/>
+              <rect x="30" y="50" width="9" height="9" rx="1.500" fill="#e8413c"/><rect x="40" y="50" width="9" height="9" rx="1.500" fill="#e8413c"/><rect x="50" y="50" width="9" height="9" rx="1.500" fill="#e8413c"/>
+              <rect x="30" y="60" width="9" height="9" rx="1.500" fill="#43c152"/><rect x="40" y="60" width="9" height="9" rx="1.500" fill="#43c152"/>
+            </g>
+            <path d="M70 64.500H78" stroke="#fff" stroke-width="2.500" stroke-linecap="round" stroke-dasharray="1 4.500"/>
+            <rect x="72" y="61.500" width="8" height="6" rx="1.500" fill="#2a7a35"/>
+            <circle cx="84" cy="64.500" r="8.500" fill="#43c152" stroke="#2a7a35" stroke-width="2"/>
+            <text x="84" y="68.200" text-anchor="middle" font-size="10" font-weight="900" fill="#fff" font-family="system-ui, sans-serif">3</text>
+            <rect x="52.500" y="72" width="6" height="8" rx="1.500" fill="#95282a"/>
+            <circle cx="55.500" cy="84" r="8.500" fill="#e8413c" stroke="#95282a" stroke-width="2"/>
+            <text x="55.500" y="87.700" text-anchor="middle" font-size="10" font-weight="900" fill="#fff" font-family="system-ui, sans-serif">5</text>
+          </svg>
+        </div>
+        <div>
+          <h2>Loop Shot</h2>
+          <p>Send cannons round the picture to shoot away the blocks of their own colour.</p>
+          <div class="meta"><span class="pill" id="lsLevel">Level 1</span></div>
+        </div>
+      </a>
+
       <div class="game">
       <a class="game-main" href="games/car-park/index.html">
         <div class="thumb" aria-hidden="true">
@@ -542,6 +571,10 @@
     // Water Sort: the level you're on.
     const ws = store.get('watersort', null) || {};
     document.getElementById('wsLevel').textContent = `Level ${(ws.play && ws.play.n) || ws.n || 1}`;
+
+    // Loop Shot: the level you're on.
+    const ls = store.get('loopshot', null) || {};
+    document.getElementById('lsLevel').textContent = `Level ${(ls.play && ls.play.n) || ls.n || 1}`;
 
     // Sudoku: the puzzle you're on in each difficulty, and how many solved.
     const sd = store.get('sudoku', null) || {};
