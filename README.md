@@ -111,6 +111,23 @@ Tap a tube to pick it up, then tap another to pour. The colour on top pours acro
 
 Every level is solved by the computer before you see it. `node tools/test-water-sort.mjs 1 500` re-checks levels 1–500.
 
+## Loop Shot
+
+A picture made of coloured blocks sits inside a loop of track, and cannons wait in columns below it. Tap a cannon at the front of a column and it rides once round the picture: along the bottom, up the right side, back along the top and down the left. At every row and column it passes it looks straight in, and if the first block it sees is its own colour, it shoots it. One shot per row or column, so blocks behind other blocks have to wait until the ones in front are gone.
+
+The number on a cannon is how many shots it has, and there is exactly one shot for every block. A cannon that uses its last shot is done. One that gets all the way round with shots left over waits in one of five spots beside the track until you tap it again. If a cannon comes back and every spot is taken, you're out of room. Clear every block to win.
+
+Up to five cannons can be on the loop at once, so you can send several in a row and let the ones behind mop up what the ones in front uncover.
+
+- **Endless levels.** The pictures start as small patterns of 6 by 6 blocks in three colours and grow to proper pictures (a rocket, a lighthouse, a frog and about thirty more) of 18 by 18 and up, in as many as eight colours. The columns grow from two to four.
+- **Mystery cannons** (from level 8) are grey, and keep their colour and their shots to themselves until they reach the front.
+- **Chained cannons** (from level 14) set off together. Both have to be at the front, and the loop needs room for two.
+- **Locks and keys** (from level 22): a padlocked cannon can't set off, and holds up everything behind it, until you shoot the block with the key in it.
+- **Hard levels** come every 5th level from level 10, with a bigger picture and the cannons in an awkward order. From level 20 they have only four waiting spots.
+- **Help:** Undo takes back your last tap, as many times as you like, and puts everything back exactly as it was at that moment. Hint points at a cannon that leads to a finish. Each level gives you one spare waiting spot, which can also rescue you when you've just run out of room. If you get into a position that can't be finished the game tells you, so you're never stuck without knowing.
+
+Every level is built by playing it through, so there is always a way to finish, and one you could find by sending a single cannon (or chained pair) at a time and waiting for it to come round. `node tools/test-loop-shot.mjs 1 500` re-checks levels 1–500.
+
 ## Car Park
 
 Slide the cars and trucks out of the way and drive the red car out through the gap on the right. Drag a vehicle to drive it: it only goes forwards or backwards along its length, never round a corner. One move is one vehicle driven any distance, and driving the same one again straight away still counts as the same move.
@@ -361,6 +378,7 @@ A first-person shooter for the computer: it needs a mouse and a keyboard, so it 
 - `games/hexit/`: Hexit (`hex.js` is the honeycomb geometry and board shapes, `rules.js` holds the rules, `levels.js` builds the boards backwards, `draw.js` draws the tiles, `game.js` is the screen)
 - `games/gem-swap/`: Gem Swap (`engine.js` has the rules: matches, power-ups, combos, falling gems and everything in the way; `levels.js` builds the levels and `bot.js` is the practice player that sets their moves; `art.js` draws the gems and power-ups and `scenes.js` the places behind the board; `game.js` plays it all out on screen)
 - `games/water-sort/`: Water Sort (`logic.js` has the rules, level generator and solver; `game.js` draws and animates the tubes)
+- `games/loop-shot/`: Loop Shot (`engine.js` has the rules, stepped in ticks with no screen, and the solver behind Hint; `pictures.js` draws every picture from plain shapes, at whatever size the level wants; `levels.js` builds a level by playing it through and dealing the cannons into columns; `worker.js` gets the next level ready in the background; `game.js` draws and animates it all)
 - `games/car-park/`: Car Park (`logic.js` has the rules, the exact solver and the puzzle maker, `seeds.js` the bank of hard and expert car parks, `worker.js` builds puzzles off the main thread, `game.js` draws the car park and handles dragging)
 - `games/sudoku/`: Sudoku (`logic.js` makes and grades puzzles; `game.js` is the board)
 - `games/nonogram/`: Nonogram (`logic.js` has the rules, the line-by-line solver, the hints and the puzzle maker; `pictures.js` draws the pictures, including the hand-drawn 10×10 icons; `game.js` is the board)

@@ -1,0 +1,18 @@
+/* Loop Shot: the few bits of screen that aren't drawn on the canvas. */
+
+#loopStat.full { color: #ffe08a; }
+
+/* The picture, shown again once it's been cleared. */
+.pic {
+  display: block;
+  width: 132px;
+  height: auto;
+  margin: 4px auto 12px;
+  border-radius: 10px;
+  border: 5px solid #2c3463;
+  background: #2c3463;
+  image-rendering: pixelated;
+  box-shadow: 0 6px 16px rgba(30, 40, 110, .25);
+}
+
+.rules svg { width: 64px; height: 52px; }
