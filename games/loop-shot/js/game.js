@@ -25,23 +25,26 @@ function shade(hex, k) {
   const f = (v) => Math.max(0, Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k))));
   return `rgb(${f(n >> 16)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
 }
-const LIGHT = PALETTE.map((c) => c && shade(c, 0.26));
-const DARK = PALETTE.map((c) => c && shade(c, -0.2));
-const RIM = PALETTE.map((c) => c && shade(c, -0.36));
+const LIGHT = PALETTE.map((c) => c && shade(c, 0.4));
+const DARK = PALETTE.map((c) => c && shade(c, -0.28));
+const RIM = PALETTE.map((c) => c && shade(c, -0.5));
 // Pale colours get dark numbers.
 const PALE = PALETTE.map((c) => {
   if (!c) return false;
   const n = parseInt(c.slice(1), 16);
   return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.66;
 });
-const PANEL = '#39427c', RAIL = '#4b5699', MAT = '#6a74ae', MYSTERY = '#7a7f9e', INK = '#1d2340';
+const INK = '#14163a';
+const TARP = '#585d92', TARP_LIGHT = '#7b80b4', TARP_RIM = '#2b2e58'; // a mystery cannon, under its cover
+const WOOD = '#9a6638', WOOD_DARK = '#4c2f18', TYRE = '#2a1d15';
+const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
 
 // ---- saved progress ----------------------------------------------------------
 
-// n: the level you're up to. done: the highest level cleared.
-// play: the level in progress, exactly as it stood.
+// n: the level you're up to. done: the highest level cleared. stars: the
+// most stars won on each level. play: the level in progress, as it stood.
 const SAVE_KEY = 'loopshot';
-const save = Object.assign({ n: 1, done: 0, seen: {}, play: null }, store.get(SAVE_KEY, {}) || {});
+const save = Object.assign({ n: 1, done: 0, seen: {}, stars: {}, play: null }, store.get(SAVE_KEY, {}) || {});
 const writeSave = () => store.set(SAVE_KEY, save);
 
 // ---- the game ------------------------------------------------------------------
@@ -56,24 +59,28 @@ let hintMove = null; // { a, at }
 let warned = false; // already said this position is a dead end
 let ahead = null; // the next level, built in the background while this one is played
 let moveCount = 0;
+let aids = { undo: false, help: false }; // what's been leaned on this level (it costs stars)
 
 // Things in motion.
 const bullets = []; // { cell, c, x, y, t0, dur }
 const pops = []; // { cell, c, t0 }
 const poofs = []; // { x, y, c, t0 }
+const flares = []; // { x, y, t0 }: a puff at the muzzle
 const keysFlying = []; // { cell, lock, t0 }
 const hops = new Map(); // cannon id -> { x, y, d, t0 }: where it jumped from
 const shakes = new Map(); // cannon id -> when it shook "no"
 const flashes = new Map(); // cannon id -> when a mystery showed itself
+const kicks = new Map(); // cannon id -> when it last fired (for the recoil)
 let slide = []; // per column: how far its cannons still have to shuffle up (rows)
 let acc = 0, lastT = 0, tps = 60;
 let streak = 0, lastShot = 0, lastSound = 0;
 
 function resetMotion() {
-  bullets.length = pops.length = poofs.length = keysFlying.length = 0;
+  bullets.length = pops.length = poofs.length = flares.length = keysFlying.length = 0;
   hops.clear();
   shakes.clear();
   flashes.clear();
+  kicks.clear();
   slide = level.cols.map(() => 0);
   acc = 0;
   vis = state.cells.slice();
@@ -93,6 +100,7 @@ function startLevel(n, resume = false) {
   if (fresh) state = newGame(level);
   plan = fresh ? level.solution.slice() : null;
   moveCount = fresh ? 0 : (p.moves || 0);
+  aids = fresh ? { undo: false, help: false } : Object.assign({ undo: false, help: false }, p.aids);
   undoStack = [];
   warned = false;
   resetMotion();
@@ -127,12 +135,15 @@ function buildAhead(n) {
 
 function savePlay() {
   if (!level || !state) return;
-  save.play = state.over === 'won' ? null : { n: level.n, v: VERSION, st: pack(state), moves: moveCount };
+  save.play = state.over === 'won' ? null : { n: level.n, v: VERSION, st: pack(state), moves: moveCount, aids };
   writeSave();
 }
 
 const spareUsed = () => state.slots.length > level.slots;
 const same = (a, b) => a && b && a.k === b.k && a.i === b.i;
+// Three stars for a level cleared with no help: one goes for using Undo,
+// and one for using Hint or the spare spot.
+const starsNow = () => 3 - (aids.undo ? 1 : 0) - (aids.help ? 1 : 0);
 
 function remember() {
   undoStack.push({ s: clone(state), plan: plan && plan.slice(), moves: moveCount });
@@ -168,7 +179,7 @@ function tapColumn(j) {
   const sent = launch(state, j);
   follow({ k: 'c', i: j }, busy);
   const now = performance.now();
-  sent.forEach((cart, i) => hops.set(cart.id, { x: from[i].x, y: from[i].y, d: geo.q, t0: now + i * 70 }));
+  sent.forEach((cart, i) => hops.set(cart.id, { x: from[i].x, y: from[i].y, d: geo.q * 0.86, t0: now + i * 70 }));
   for (const col of m >= 0 ? [j, m] : [j]) {
     slide[col] += 1;
     const next = front(state, col);
@@ -196,7 +207,7 @@ function tapSlot(k) {
   remember();
   relaunch(state, k);
   follow({ k: 's', i: k }, busy);
-  hops.set(c.id, { x: p.x, y: p.y, d: geo.q, t0: performance.now() });
+  hops.set(c.id, { x: p.x, y: p.y, d: geo.q * 0.76, t0: performance.now() });
   sfx('hop');
   haptic();
   updateHud();
@@ -210,6 +221,7 @@ function undo() {
   state = u.s;
   plan = u.plan;
   moveCount = u.moves;
+  aids.undo = true;
   warned = false;
   resetMotion();
   ui.close();
@@ -224,6 +236,7 @@ function useSpare() {
   if (spareUsed() || state.over === 'won') return false;
   remember();
   addSlot(state);
+  aids.help = true;
   plan = null;
   warned = false;
   layout();
@@ -267,8 +280,11 @@ function happen(now) {
   for (const e of ev) {
     if (e.t === 'shot') {
       const p = trackXY(e.pos), q = cellXY(e.cell);
-      const dist = Math.hypot(q.x - p.x, q.y - p.y);
-      bullets.push({ cell: e.cell, c: e.c, x: p.x, y: p.y, t0: now, dur: clamp(dist / 0.85, 55, 190) });
+      const mx = p.x + Math.cos(p.ang) * geo.bc * 0.55, my = p.y + Math.sin(p.ang) * geo.bc * 0.55;
+      const dist = Math.hypot(q.x - mx, q.y - my);
+      bullets.push({ cell: e.cell, c: e.c, x: mx, y: my, t0: now, dur: clamp(dist / 0.85, 55, 190) });
+      flares.push({ x: mx, y: my, t0: now });
+      kicks.set(e.id, now);
       streak = now - lastShot < 420 ? Math.min(18, streak + 1) : 0;
       lastShot = now;
       if (now - lastSound > 42) { sfx('brick', streak); lastSound = now; }
@@ -280,11 +296,13 @@ function happen(now) {
       const c = bullets.length ? bullets[bullets.length - 1].c : 1;
       poofs.push({ x: p.x, y: p.y, c, t0: now });
       hops.delete(e.id);
+      kicks.delete(e.id);
       sfx('pop');
       quiet = true;
     } else if (e.t === 'park') {
       const p = trackXY(state.tr.total);
       hops.set(e.id, { x: p.x, y: p.y, d: geo.bc, t0: now });
+      kicks.delete(e.id);
       sfx('clack');
       quiet = true;
     } else if (e.t === 'lost') {
@@ -313,9 +331,13 @@ function checkDeadEnd() {
   }
 }
 
+const STAR = (on) => `<svg viewBox="0 0 24 24" class="star${on ? ' on' : ''}"><path d="M12 2.300l2.900 6.200 6.800.800-5 4.700 1.300 6.700-6-3.400-6 3.400 1.300-6.700-5-4.700 6.800-.800z"/></svg>`;
+
 function win() {
+  const stars = starsNow();
   save.done = Math.max(save.done, level.n);
   save.n = Math.max(save.n, level.n + 1);
+  save.stars[level.n] = Math.max(save.stars[level.n] || 0, stars);
   save.play = null;
   writeSave();
   updateHud();
@@ -329,9 +351,12 @@ function win() {
     if (level !== lv) return;
     const what = lv.hard ? 'Hard level' : 'Level';
     const said = lv.pattern ? ['Lovely.', 'Clean sweep.', 'All gone.'][lv.n % 3] : `That was the ${lv.name}.`;
-    ui.show(`<h2>${what} ${lv.n} cleared!</h2><img class="pic" alt="" src="${thumb(lv)}">
-      <p>${said} ${moveCount} moves.</p>
-      <div class="actions"><button class="btn btn-primary" data-action="next">Next level</button></div>`);
+    const how = stars === 3 ? 'No Undo and no help: three stars.' : aids.undo && aids.help ? 'A star each went on Undo and on help.' : aids.undo ? 'One star went on Undo.' : 'One star went on help.';
+    ui.show(`<h2>${what} ${lv.n} cleared!</h2><div class="stars">${STAR(true)}${STAR(stars > 1)}${STAR(stars > 2)}</div>
+      <img class="pic" alt="" src="${thumb(lv)}">
+      <p>${said} ${moveCount} moves. ${how}</p>
+      <div class="actions"><button class="btn btn-primary" data-action="next">Next level</button>
+      ${stars < 3 ? '<button class="btn btn-soft" data-action="restart">Try for three stars</button>' : ''}</div>`);
   }, 1250);
 }
 
@@ -366,7 +391,7 @@ function hint() {
     // Too deep to see the end: point at whatever does the most good now.
     let top = -1e9;
     for (const a of moves(base)) {
-      const t = settle(clone(base));
+      const t = clone(base);
       play(t, a);
       settle(t);
       if (t.over === 'lost') continue;
@@ -382,8 +407,10 @@ function hint() {
     toast('Let the loop clear first.');
     return;
   }
+  aids.help = true;
   hintMove = { a, at: performance.now() };
   sfx('hint');
+  savePlay();
   requestDraw();
 }
 
@@ -408,13 +435,13 @@ function layout() {
   const { w, h } = state, C = level.cols.length, S = state.slots.length;
   const deepest = Math.max(...level.cols.map((col) => col.length));
   // Cannons in the queue: as big as fits across, smaller if the picture would be squeezed.
-  let q = clamp((cw - 24) / Math.max(S + 0.7, 6.4), 30, 56);
+  let q = clamp((cw - 24) / Math.max(S + 0.7, C + 1.2, 6.2), 30, 58);
   let rows, rowH, slotH, queueH, panelH;
   for (let i = 0; i < 6; i++) {
-    rowH = q * 1.04 + 5;
-    slotH = q + 18;
+    rowH = q * 1.0 + 4;
+    slotH = q + 14;
     rows = Math.min(3, deepest);
-    queueH = rows * rowH + 18;
+    queueH = rows * rowH + 16;
     panelH = availH - slotH - queueH - 8;
     if (panelH >= availH * 0.5 || q <= 30) break;
     q = Math.max(30, q * 0.92);
@@ -422,14 +449,14 @@ function layout() {
   // Room round the picture for the loop: less on a big picture, where every bit counts.
   const pad = Math.max(w, h) > 20 ? 37 : 44;
   const cell = Math.min((cw - 12 - 2 * pad) / w, (panelH - 2 * pad) / h, 46);
-  const bc = clamp(cell * 1.5, 22, 32); // a cannon on the loop
-  const o = bc / 2 + (pad < 40 ? 5.5 : 7); // the loop's distance from the picture
+  const bc = clamp(cell * 1.5, 22, 30); // a cannon on the loop
+  const o = bc / 2 + (pad < 40 ? 6 : 8); // the loop's distance from the picture
   const bw = cell * w, bh = cell * h;
   const pw = bw + 2 * pad, ph = bh + 2 * pad;
   const px = x0 + (cw - pw) / 2, py = top + Math.max(0, (panelH - ph) / 2);
   const slotY = py + ph + 8 + slotH / 2;
   const slotGap = Math.min(q + 10, (cw - 20) / S);
-  const colGap = Math.min(q + 26, (cw - 20) / C);
+  const colGap = Math.min(q + 24, (cw - 16) / C);
   const queueY = slotY + slotH / 2 + 8 + q / 2;
   const fit = Math.max(1, Math.floor((bottom - (queueY - q / 2)) / rowH + 0.25));
   geo = {
@@ -509,25 +536,44 @@ function rr(x, y, w, h, r) {
   g.roundRect(x, y, w, h, r);
 }
 
-function paintBoard() {
-  const { cell, bw, bh } = geo, { w, h } = state;
-  boardCanvas.width = Math.max(1, Math.ceil(bw * dpr));
-  boardCanvas.height = Math.max(1, Math.ceil(bh * dpr));
-  const s = cell * dpr, gap = s >= 9 ? Math.max(1, Math.round(s * 0.035)) : 0, e = Math.max(1, Math.round(s * 0.085));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const c = vis[y * w + x];
-    if (!c) continue;
-    const x0 = Math.round(x * s), y0 = Math.round(y * s);
-    const ww = Math.round((x + 1) * s) - x0 - gap, hh = Math.round((y + 1) * s) - y0 - gap;
-    bg.fillStyle = PALETTE[c];
-    bg.fillRect(x0, y0, ww, hh);
-    bg.fillStyle = LIGHT[c];
-    bg.fillRect(x0, y0, ww, e);
-    bg.fillRect(x0, y0, e, hh);
-    bg.fillStyle = DARK[c];
-    bg.fillRect(x0, y0 + hh - e, ww, e);
-    bg.fillRect(x0 + ww - e, y0, e, hh);
+// The picture is kept on a canvas of its own and only touched when a block goes.
+function cellBox(p) {
+  const s = geo.cell * dpr, x = p % state.w, y = (p - x) / state.w;
+  const x0 = Math.round(x * s), y0 = Math.round(y * s);
+  return [x0, y0, Math.round((x + 1) * s) - x0, Math.round((y + 1) * s) - y0];
+}
+
+// A block, like a glossy sweet: lit along the top, shaded along the bottom.
+function paintCell(p) {
+  const c = vis[p], s = geo.cell * dpr;
+  const [x0, y0, bw, bh] = cellBox(p);
+  bg.clearRect(x0, y0, bw, bh);
+  if (!c) return;
+  const gap = s >= 9 ? Math.max(1, Math.round(s * 0.05)) : s >= 6.5 ? 1 : 0;
+  const ww = bw - gap, hh = bh - gap, rad = s >= 11 ? s * 0.2 : 0;
+  bg.fillStyle = PALETTE[c];
+  if (rad) {
+    bg.beginPath();
+    bg.roundRect(x0, y0, ww, hh, rad);
+    bg.fill();
+  } else bg.fillRect(x0, y0, ww, hh);
+  const top = Math.max(1, Math.round(s * 0.17)), bot = Math.max(1, Math.round(s * 0.2)), in_ = Math.round(rad * 0.6);
+  bg.fillStyle = LIGHT[c];
+  bg.fillRect(x0 + in_, y0 + (rad ? 1 : 0), ww - 2 * in_, top);
+  bg.fillStyle = DARK[c];
+  bg.fillRect(x0 + in_, y0 + hh - bot - (rad ? 1 : 0), ww - 2 * in_, bot);
+  if (s >= 15) {
+    bg.fillStyle = 'rgba(255, 255, 255, .6)';
+    bg.beginPath();
+    bg.roundRect(x0 + s * 0.16, y0 + s * 0.13, s * 0.24, s * 0.1, s * 0.05);
+    bg.fill();
   }
+}
+
+function paintBoard() {
+  boardCanvas.width = Math.max(1, Math.ceil(geo.bw * dpr));
+  boardCanvas.height = Math.max(1, Math.ceil(geo.bh * dpr));
+  for (let p = 0; p < vis.length; p++) if (vis[p]) paintCell(p);
   boardDirty = false;
 }
 
@@ -539,8 +585,11 @@ function drawKey(x, y, s) {
   g.beginPath();
   g.arc(0, 0, s * 0.62, 0, TAU);
   g.fill();
+  g.lineWidth = 1.5;
+  g.strokeStyle = 'rgba(255, 221, 43, .8)';
+  g.stroke();
   g.rotate(-PI / 4);
-  g.strokeStyle = '#ffd12e';
+  g.strokeStyle = '#ffdd2b';
   g.lineCap = 'round';
   g.lineWidth = s * 0.17;
   g.beginPath();
@@ -557,7 +606,7 @@ function drawPadlock(x, y, s) {
   g.save();
   g.translate(x, y);
   g.lineWidth = s * 0.13;
-  g.strokeStyle = '#c98f10';
+  g.strokeStyle = '#d9dcec';
   g.beginPath();
   g.arc(0, -s * 0.1, s * 0.2, PI, 0);
   g.lineTo(s * 0.2, s * 0.02);
@@ -567,6 +616,9 @@ function drawPadlock(x, y, s) {
   g.fillStyle = '#ffc93c';
   rr(-s * 0.32, -s * 0.04, s * 0.64, s * 0.46, s * 0.1);
   g.fill();
+  g.lineWidth = Math.max(1, s * 0.05);
+  g.strokeStyle = '#8a5a00';
+  g.stroke();
   g.fillStyle = '#7a5200';
   g.beginPath();
   g.arc(0, s * 0.15, s * 0.07, 0, TAU);
@@ -575,64 +627,117 @@ function drawPadlock(x, y, s) {
   g.restore();
 }
 
-// A cannon: d across, facing ang (up, when it's waiting).
-// o: { ang, label, mystery, faded, locked, shadow }
+// A cannon seen from above: a fat barrel on a wooden carriage with a wheel
+// each side. d is how wide it is across the wheels; it points along ang
+// (up, when it's waiting).
+// o: { ang, label, mystery, dim, locked, shadow, kick: 0..1 of a recoil }
 function drawCannon(x, y, d, c, o) {
-  const r = (d / 2) * 0.86;
-  const col = o.mystery ? MYSTERY : PALETTE[c], rim = o.mystery ? '#4f5373' : RIM[c];
+  const r = d / 2, ang = o.ang ?? -PI / 2;
+  const col = o.mystery ? TARP : PALETTE[c];
+  const rim = o.mystery ? TARP_RIM : RIM[c], lite = o.mystery ? TARP_LIGHT : LIGHT[c], dark = o.mystery ? '#3f4372' : DARK[c];
+  const line = Math.max(1.1, r * 0.1);
   g.save();
   g.translate(x, y);
+  if (o.dim) g.globalAlpha = o.dim;
   if (o.shadow) {
-    g.fillStyle = 'rgba(24, 32, 80, .2)';
+    g.fillStyle = 'rgba(5, 6, 28, .32)';
     g.beginPath();
-    g.ellipse(0, r * 1.02, r * 0.82, r * 0.24, 0, 0, TAU);
+    g.ellipse(0, r * 0.2, r * 1.02, r * 1.0, 0, 0, TAU);
     g.fill();
   }
-  g.save();
-  g.rotate(o.ang ?? -PI / 2);
+  g.rotate(ang);
+  g.translate(r * 0.1, 0);
+  // Wheels (with treads), and the carriage between them.
+  for (const side of [-1, 1]) {
+    g.fillStyle = TYRE;
+    rr(-r * 0.8, side * r * 0.8 - r * 0.23, r * 1.24, r * 0.46, r * 0.2);
+    g.fill();
+    g.fillStyle = WOOD;
+    rr(-r * 0.66, side * r * 0.8 - r * 0.12, r * 0.96, r * 0.24, r * 0.1);
+    g.fill();
+    g.fillStyle = '#d9dcec';
+    g.beginPath();
+    g.arc(-r * 0.18, side * r * 0.8, r * 0.1, 0, TAU);
+    g.fill();
+  }
+  g.fillStyle = WOOD;
+  rr(-r * 0.84, -r * 0.62, r * 1.06, r * 1.24, r * 0.18);
+  g.fill();
+  g.lineWidth = line;
+  g.strokeStyle = WOOD_DARK;
+  g.stroke();
+  // The barrel, kicked back a little when it has just fired: a knob and a
+  // fuse at the back, a fat body, and a flared mouth you can see into.
+  g.translate(-(o.kick || 0) * r * 0.2, 0);
+  if (d >= 30 && !o.mystery) {
+    g.strokeStyle = '#3a2a1c';
+    g.lineWidth = Math.max(1, r * 0.07);
+    g.beginPath();
+    g.moveTo(-r * 1.0, 0);
+    g.quadraticCurveTo(-r * 1.2, r * 0.2, -r * 1.28, -r * 0.06);
+    g.stroke();
+    g.fillStyle = '#ffdd2b';
+    g.beginPath();
+    g.arc(-r * 1.28, -r * 0.08, r * 0.09, 0, TAU);
+    g.fill();
+  }
   g.fillStyle = rim;
-  rr(r * 0.3, -r * 0.34, r * 0.98, r * 0.68, r * 0.16);
-  g.fill();
-  g.fillStyle = o.mystery ? '#3f425e' : shade(PALETTE[c], -0.52);
-  rr(r * 1.06, -r * 0.42, r * 0.26, r * 0.84, r * 0.1);
-  g.fill();
-  g.restore();
   g.beginPath();
-  g.arc(0, 0, r, 0, TAU);
-  g.fillStyle = col;
+  g.arc(-r * 1.02, 0, r * 0.16, 0, TAU);
   g.fill();
-  g.lineWidth = Math.max(1.5, d * 0.065);
+  const body = g.createLinearGradient(0, -r * 0.52, 0, r * 0.52);
+  body.addColorStop(0, lite);
+  body.addColorStop(0.42, col);
+  body.addColorStop(1, dark);
+  g.beginPath();
+  g.moveTo(-r * 0.5, -r * 0.52);
+  g.lineTo(r * 0.78, -r * 0.43);
+  g.lineTo(r * 0.78, r * 0.43);
+  g.lineTo(-r * 0.5, r * 0.52);
+  g.arc(-r * 0.5, 0, r * 0.52, PI / 2, PI * 1.5);
+  g.closePath();
+  g.fillStyle = body;
+  g.fill();
+  g.lineWidth = line;
   g.strokeStyle = rim;
+  g.lineJoin = 'round';
   g.stroke();
   g.beginPath();
-  g.arc(0, 0, r * 0.66, PI * 1.08, PI * 1.5);
-  g.lineWidth = r * 0.15;
-  g.lineCap = 'round';
-  g.strokeStyle = 'rgba(255, 255, 255, .42)';
+  g.ellipse(r * 0.8, 0, r * 0.2, r * 0.56, 0, 0, TAU);
+  g.fill();
   g.stroke();
+  g.fillStyle = 'rgba(8, 8, 20, .82)';
+  g.beginPath();
+  g.ellipse(r * 0.84, 0, r * 0.11, r * 0.36, 0, 0, TAU);
+  g.fill();
+  g.strokeStyle = 'rgba(255, 255, 255, .55)';
+  g.lineCap = 'round';
+  g.lineWidth = r * 0.1;
+  g.beginPath();
+  g.moveTo(-r * 0.5, -r * 0.31);
+  g.lineTo(r * 0.42, -r * 0.27);
+  g.stroke();
+  g.restore();
+
+  g.save();
+  g.translate(x, y);
+  if (o.dim) g.globalAlpha = o.dim;
   const label = o.mystery ? '?' : o.label;
   if (label !== undefined && label !== '') {
-    const size = Math.round(r * (String(label).length > 2 ? 0.82 : 1.02));
-    g.font = `900 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
+    const size = Math.round(r * (String(label).length > 2 ? 0.8 : 1.0));
+    g.font = `900 ${size}px ${FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     const pale = !o.mystery && PALE[c];
-    if (!pale) {
-      g.lineWidth = size * 0.2;
-      g.lineJoin = 'round';
-      g.strokeStyle = o.mystery ? '#3f425e' : shade(PALETTE[c], -0.55);
-      g.strokeText(label, 0, size * 0.06);
-    }
-    g.fillStyle = pale ? INK : '#fff';
-    g.fillText(label, 0, size * 0.06);
+    const tx = Math.cos(ang) * -r * 0.04, ty = Math.sin(ang) * -r * 0.04 + size * 0.06;
+    g.lineWidth = size * 0.22;
+    g.lineJoin = 'round';
+    g.strokeStyle = pale ? 'rgba(255, 255, 255, .85)' : rim;
+    g.strokeText(label, tx, ty);
+    g.fillStyle = o.mystery ? '#ffe08a' : pale ? INK : '#fff';
+    g.fillText(label, tx, ty);
   }
-  if (o.faded) {
-    g.beginPath();
-    g.arc(0, 0, r * 1.5, 0, TAU);
-    g.fillStyle = `rgba(214, 227, 248, ${o.faded})`;
-    g.fill();
-  }
-  if (o.locked) drawPadlock(0, 0, d * 0.78);
+  if (o.locked) drawPadlock(0, 0, d * 0.8);
   g.restore();
 }
 
@@ -646,59 +751,95 @@ function hopped(id, x, y, d, now) {
   return { x: lerp(hp.x, x, t), y: lerp(hp.y, y, t) - Math.sin(Math.max(0, k) * PI) * 26, d: lerp(hp.d, d, t), moving: true };
 }
 
+const kickOf = (id, now) => {
+  const t = kicks.get(id);
+  return t === undefined ? 0 : Math.max(0, 1 - (now - t) / 130);
+};
+
 function draw(now) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
   if (!state || !geo) return false;
   let moving = false;
   const { bx, by, bw, bh, cell, o, bc, q, px, py, pw, ph } = geo;
+  const hard = level.hard, half = bc / 2 + 4;
 
-  // The tray, the loop and the mat under the picture.
-  g.fillStyle = 'rgba(30, 40, 110, .2)';
-  rr(px, py + 5, pw, ph, 28);
+  // The tray everything sits in.
+  g.fillStyle = 'rgba(4, 5, 26, .4)';
+  rr(px, py + 6, pw, ph, 30);
   g.fill();
-  g.fillStyle = PANEL;
-  rr(px, py, pw, ph, 28);
+  const tray = g.createLinearGradient(0, py, 0, py + ph);
+  tray.addColorStop(0, hard ? '#5a2f6a' : '#3c4296');
+  tray.addColorStop(1, hard ? '#3d1f52' : '#2a2e74');
+  g.fillStyle = tray;
+  rr(px, py, pw, ph, 30);
   g.fill();
-  g.lineWidth = bc + 9;
-  g.strokeStyle = RAIL;
+  g.strokeStyle = 'rgba(255, 255, 255, .14)';
+  g.lineWidth = 1.5;
+  rr(px + 1, py + 1, pw - 2, ph - 2, 29);
+  g.stroke();
+
+  // The loop: a sunk track with a bright lip either side, and arrows along it.
+  g.lineWidth = 2 * half;
+  g.strokeStyle = hard ? '#27123c' : '#191c50';
   rr(bx - o, by - o, bw + 2 * o, bh + 2 * o, o);
   g.stroke();
-  g.lineWidth = 2.5;
-  g.lineCap = 'round';
-  g.strokeStyle = 'rgba(255, 255, 255, .2)';
-  g.setLineDash([5, 13]);
-  g.lineDashOffset = running() ? (now * 0.05) % 18 : 0;
+  g.lineWidth = 2;
+  g.strokeStyle = hard ? 'rgba(236, 170, 255, .5)' : 'rgba(150, 165, 255, .55)';
+  rr(bx - o - half, by - o - half, bw + 2 * (o + half), bh + 2 * (o + half), o + half);
   g.stroke();
-  g.setLineDash([]);
-  g.fillStyle = MAT;
-  rr(bx - 3, by - 3, bw + 6, bh + 6, 5);
-  g.fill();
-  // The station, where cannons get on and off.
-  const st = trackXY(0);
-  g.fillStyle = '#6370b8';
-  g.beginPath();
-  g.arc(st.x, st.y, bc * 0.62, 0, TAU);
-  g.fill();
-  g.strokeStyle = 'rgba(255, 255, 255, .55)';
-  g.lineWidth = 2.5;
+  rr(bx - o + half, by - o + half, bw + 2 * (o - half), bh + 2 * (o - half), Math.max(2, o - half));
+  g.stroke();
+  const tr = state.tr, perPx = TPL / cell, gapT = 30 * perPx;
+  const phase = running() ? ((now * 0.06 * perPx) % gapT) : 0;
+  g.strokeStyle = 'rgba(255, 255, 255, .2)';
+  g.lineWidth = 2;
+  g.lineCap = 'round';
   g.lineJoin = 'round';
   g.beginPath();
-  g.moveTo(st.x - 2, st.y - 5);
-  g.lineTo(st.x + 4, st.y + 1);
-  g.lineTo(st.x - 2, st.y + 7);
+  for (let pos = phase + gapT * 0.5; pos < tr.total; pos += gapT) {
+    const p = trackXY(pos), a = p.ang + PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+    g.moveTo(p.x - 3 * ca + 4 * sa, p.y - 3 * sa - 4 * ca);
+    g.lineTo(p.x + 2.5 * ca, p.y + 2.5 * sa);
+    g.lineTo(p.x - 3 * ca - 4 * sa, p.y - 3 * sa + 4 * ca);
+  }
   g.stroke();
+  // The gatehouse, where cannons get on and off.
+  const st = trackXY(0), hs = half + 1.5;
+  g.save();
+  g.translate(st.x, st.y);
+  g.rotate(-PI / 4);
+  const house = g.createLinearGradient(0, -hs, 0, hs);
+  house.addColorStop(0, hard ? '#d39af5' : '#9aa6ff');
+  house.addColorStop(1, hard ? '#7d44b8' : '#4b55c9');
+  g.fillStyle = house;
+  rr(-hs, -hs, 2 * hs, 2 * hs, hs * 0.45);
+  g.fill();
+  g.strokeStyle = 'rgba(255, 255, 255, .5)';
+  g.lineWidth = 1.5;
+  g.stroke();
+  g.fillStyle = 'rgba(10, 12, 50, .4)';
+  for (let i = -1; i <= 1; i++) {
+    rr(i * hs * 0.44 - hs * 0.11, -hs * 0.6, hs * 0.22, hs * 1.2, hs * 0.1);
+    g.fill();
+  }
+  g.restore();
+
+  // The mat the picture stands on.
+  g.fillStyle = hard ? '#1d0d2e' : '#12143c';
+  rr(bx - 3, by - 3, bw + 6, bh + 6, 6);
+  g.fill();
 
   // Shots landing.
+  if (boardDirty) paintBoard();
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     if (now - b.t0 >= b.dur) {
       bullets.splice(i, 1);
-      if (vis[b.cell]) { vis[b.cell] = 0; boardDirty = true; }
+      if (vis[b.cell]) { vis[b.cell] = 0; paintCell(b.cell); }
       pops.push({ cell: b.cell, c: b.c, t0: now });
     }
   }
-  if (boardDirty) paintBoard();
   g.drawImage(boardCanvas, bx, by, bw, bh);
 
   // Keys sitting in blocks.
@@ -710,35 +851,57 @@ function draw(now) {
   }
 
   for (let i = pops.length - 1; i >= 0; i--) {
-    const p = pops[i], k = (now - p.t0) / 230;
+    const p = pops[i], k = (now - p.t0) / 260;
     if (k >= 1) { pops.splice(i, 1); continue; }
     moving = true;
-    const c = cellXY(p.cell), s = cell * (1 + k * 0.7);
-    g.globalAlpha = 1 - k;
-    g.fillStyle = LIGHT[p.c];
-    g.fillRect(c.x - s / 2, c.y - s / 2, s, s);
+    const c = cellXY(p.cell), s = cell * (1 + k * 0.9);
+    g.globalAlpha = (1 - k) * 0.9;
+    g.fillStyle = '#fff';
+    rr(c.x - s / 2, c.y - s / 2, s, s, s * 0.25);
+    g.fill();
+    g.globalAlpha = 1 - k * k;
     g.fillStyle = PALETTE[p.c];
-    for (let j = 0; j < 4; j++) {
-      const a = j * (PI / 2) + (p.cell % 7), d = cell * (0.4 + k * 1.3), z = Math.max(2, cell * 0.24 * (1 - k));
-      g.fillRect(c.x + Math.cos(a) * d - z / 2, c.y + Math.sin(a) * d - z / 2, z, z);
+    for (let j = 0; j < 5; j++) {
+      const a = j * (TAU / 5) + (p.cell % 7), d = cell * (0.5 + k * 1.7), z = Math.max(2, cell * 0.3 * (1 - k));
+      g.fillRect(c.x + Math.cos(a) * d - z / 2, c.y + Math.sin(a) * d + k * k * cell * 0.9 - z / 2, z, z);
     }
     g.globalAlpha = 1;
   }
 
+  // Cannonballs in flight, and the puff where each was fired.
+  const ball = Math.max(2.6, bc * 0.15);
   for (const b of bullets) {
     moving = true;
     const k = (now - b.t0) / b.dur, c = cellXY(b.cell);
-    g.fillStyle = '#fff';
+    const x = lerp(b.x, c.x, k), y = lerp(b.y, c.y, k);
+    g.fillStyle = 'rgba(255, 255, 255, .35)';
     g.beginPath();
-    g.arc(lerp(b.x, c.x, k), lerp(b.y, c.y, k), Math.max(2.6, bc * 0.15), 0, TAU);
+    g.arc(lerp(b.x, c.x, k - 0.18), lerp(b.y, c.y, k - 0.18), ball * 0.8, 0, TAU);
+    g.fill();
+    g.fillStyle = RIM[b.c];
+    g.beginPath();
+    g.arc(x, y, ball + 1, 0, TAU);
     g.fill();
     g.fillStyle = PALETTE[b.c];
     g.beginPath();
-    g.arc(lerp(b.x, c.x, k), lerp(b.y, c.y, k), Math.max(1.8, bc * 0.1), 0, TAU);
+    g.arc(x, y, ball, 0, TAU);
+    g.fill();
+    g.fillStyle = 'rgba(255, 255, 255, .8)';
+    g.beginPath();
+    g.arc(x - ball * 0.3, y - ball * 0.3, ball * 0.35, 0, TAU);
+    g.fill();
+  }
+  for (let i = flares.length - 1; i >= 0; i--) {
+    const f = flares[i], k = (now - f.t0) / 140;
+    if (k >= 1) { flares.splice(i, 1); continue; }
+    moving = true;
+    g.fillStyle = `rgba(255, 244, 200, ${0.85 * (1 - k)})`;
+    g.beginPath();
+    g.arc(f.x, f.y, bc * (0.14 + k * 0.26), 0, TAU);
     g.fill();
   }
 
-  // Cannons on the loop (and those about to set off, at the station).
+  // Cannons on the loop (and those about to set off, at the gatehouse).
   const frac = running() ? Math.min(1, acc) : 0;
   for (let i = state.pending.length - 1; i >= 0; i--) {
     const c = state.pending[i];
@@ -749,12 +912,13 @@ function draw(now) {
   for (const b of state.belt) {
     const p = trackXY(b.pos + (state.over ? 0 : frac));
     const hp = hopped(b.id, p.x, p.y, bc, now);
-    moving = moving || hp.moving;
-    drawCannon(hp.x, hp.y, hp.d, b.c, { ang: p.ang, label: b.ammo });
+    const kick = kickOf(b.id, now);
+    moving = moving || hp.moving || kick > 0;
+    drawCannon(hp.x, hp.y, hp.d, b.c, { ang: p.ang, label: b.ammo, kick });
   }
 
   for (let i = poofs.length - 1; i >= 0; i--) {
-    const p = poofs[i], k = (now - p.t0) / 380;
+    const p = poofs[i], k = (now - p.t0) / 420;
     if (k >= 1) { poofs.splice(i, 1); continue; }
     moving = true;
     g.globalAlpha = 1 - k;
@@ -763,28 +927,34 @@ function draw(now) {
     g.beginPath();
     g.arc(p.x, p.y, bc * (0.4 + k * 0.9), 0, TAU);
     g.stroke();
-    g.fillStyle = PALETTE[p.c];
-    for (let j = 0; j < 6; j++) {
-      const a = j * (TAU / 6) + 0.4, d = bc * (0.3 + k * 1.1);
+    for (let j = 0; j < 7; j++) {
+      const a = j * (TAU / 7) + 0.4, d = bc * (0.3 + k * 1.2);
+      g.fillStyle = j % 2 ? '#fff' : PALETTE[p.c];
       g.beginPath();
-      g.arc(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 3 * (1 - k) + 1, 0, TAU);
+      g.arc(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 3.2 * (1 - k) + 1, 0, TAU);
       g.fill();
     }
     g.globalAlpha = 1;
   }
 
-  // Waiting spots.
+  // Waiting spots: hollows for cannons to come back to.
   const S = state.slots.length;
   for (let k = 0; k < S; k++) {
-    const p = slotPos(k), z = q * 0.98;
-    g.fillStyle = 'rgba(255, 255, 255, .5)';
+    const p = slotPos(k), z = q * 0.98, spare = k >= level.slots;
+    g.fillStyle = 'rgba(6, 8, 36, .5)';
     rr(p.x - z / 2, p.y - z / 2, z, z, z * 0.26);
     g.fill();
-    g.strokeStyle = k >= level.slots ? 'rgba(255, 176, 32, .95)' : 'rgba(93, 108, 190, .5)';
-    g.lineWidth = 2;
-    g.setLineDash([5, 5]);
+    g.strokeStyle = spare ? 'rgba(255, 200, 60, .95)' : 'rgba(170, 180, 255, .3)';
+    g.lineWidth = spare ? 2 : 1.5;
+    if (spare) g.setLineDash([5, 5]);
     g.stroke();
     g.setLineDash([]);
+    g.strokeStyle = 'rgba(0, 0, 0, .35)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(p.x - z * 0.3, p.y - z / 2 + 2.5);
+    g.lineTo(p.x + z * 0.3, p.y - z / 2 + 2.5);
+    g.stroke();
   }
   for (let k = 0; k < S; k++) {
     const c = state.slots[k];
@@ -797,12 +967,12 @@ function draw(now) {
       if (t >= 1) shakes.delete(c.id);
       else { dx = Math.sin(t * PI * 6) * (1 - t) * 5; moving = true; }
     }
-    const hp = hopped(c.id, p.x + dx, p.y, q * 0.84, now);
+    const hp = hopped(c.id, p.x + dx, p.y + q * 0.04, q * 0.76, now);
     moving = moving || hp.moving;
-    drawCannon(hp.x, hp.y, hp.d, c.c, { label: c.ammo, shadow: !hp.moving });
+    drawCannon(hp.x, hp.y, hp.d, c.c, { label: c.ammo });
   }
 
-  // The queue.
+  // The queue: a lane for each column.
   const at = new Map(); // cannon id -> where it's drawn
   for (let j = 0; j < level.cols.length; j++) {
     if (slide[j] > 0) {
@@ -811,8 +981,11 @@ function draw(now) {
     }
     const col = level.cols[j], head = state.heads[j], left = col.length - head;
     const top = queuePos(j, 0);
-    g.fillStyle = 'rgba(255, 255, 255, .34)';
-    rr(top.x - q * 0.56, top.y - q * 0.56, q * 1.12, Math.min(geo.fit, 3) * geo.rowH + q * 0.08, q * 0.3);
+    const lane = g.createLinearGradient(0, top.y - q * 0.56, 0, top.y + 3 * geo.rowH);
+    lane.addColorStop(0, 'rgba(160, 172, 255, .2)');
+    lane.addColorStop(1, 'rgba(160, 172, 255, .03)');
+    g.fillStyle = lane;
+    rr(top.x - q * 0.58, top.y - q * 0.58, q * 1.16, Math.min(geo.fit, 3) * geo.rowH + q * 0.12, q * 0.3);
     g.fill();
     for (let r = 0; r < Math.min(left, geo.fit + 1); r++) {
       const c = col[head + r], p = queuePos(j, r);
@@ -822,11 +995,11 @@ function draw(now) {
     }
     if (left > geo.fit) {
       const p = queuePos(j, geo.fit);
-      g.fillStyle = '#6b75a0';
-      g.font = '800 12px ui-rounded, system-ui, sans-serif';
+      g.fillStyle = 'rgba(205, 212, 255, .75)';
+      g.font = `800 12px ${FONT}`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(`+${left - geo.fit}`, p.x, Math.min(geo.bottom - 2, p.y - geo.rowH / 2 + 5));
+      g.fillText(`+${left - geo.fit}`, p.x, Math.min(geo.bottom - 2, p.y - geo.rowH / 2 + 6));
     }
   }
   // Chains first, so they run behind the cannons.
@@ -837,21 +1010,23 @@ function draw(now) {
       if (b === a || b.c.pair !== a.c.pair) continue;
       done.add(a.c.pair);
       g.lineCap = 'round';
-      g.strokeStyle = '#fff';
-      g.lineWidth = 9;
+      g.strokeStyle = '#14163a';
+      g.lineWidth = 10;
       g.beginPath();
       g.moveTo(a.x, a.y);
       g.lineTo(b.x, b.y);
       g.stroke();
-      g.strokeStyle = '#6b75a0';
-      g.lineWidth = 4.5;
-      g.setLineDash([7, 5]);
+      g.strokeStyle = '#dfe3f5';
+      g.lineWidth = 5;
+      g.setLineDash([7, 6]);
       g.stroke();
       g.setLineDash([]);
     }
   }
-  for (const [id, a] of at) {
+  // Back rows first, so the front row sits on top.
+  for (const pass of [1, 0]) for (const [id, a] of at) {
     const c = a.c, isFront = a.r === 0;
+    if ((isFront ? 0 : 1) !== pass) continue;
     let dx = 0;
     const sh = shakes.get(id);
     if (sh !== undefined) {
@@ -862,9 +1037,8 @@ function draw(now) {
     const fl = flashes.get(id);
     const hid = c.hid && (!isFront || (fl !== undefined && now < fl));
     const lockedNow = !!c.lock && ((visLocked >> c.lock) & 1) === 1;
-    drawCannon(a.x + dx, a.y, q * (isFront ? 0.9 : 0.8), c.c, {
-      label: c.ammo, mystery: hid, shadow: true, locked: lockedNow,
-      faded: lockedNow ? 0.5 : isFront ? 0 : hid ? 0.12 : 0.34,
+    drawCannon(a.x + dx, a.y + q * 0.04, q * (isFront ? 0.86 : 0.72), c.c, {
+      label: c.ammo, mystery: hid, shadow: isFront, locked: lockedNow, dim: isFront ? 0 : 0.72,
     });
     if (fl !== undefined && now >= fl) {
       const k = (now - fl) / 450;
@@ -902,14 +1076,17 @@ function draw(now) {
     else {
       const p = hintMove.a.k === 's' ? slotPos(hintMove.a.i) : queuePos(hintMove.a.i, 0);
       const pulse = 0.55 + 0.45 * Math.sin((now - hintMove.at) / 170);
-      g.strokeStyle = `rgba(255, 56, 150, ${0.45 + 0.45 * pulse})`;
+      g.strokeStyle = `rgba(255, 221, 43, ${0.5 + 0.45 * pulse})`;
       g.lineWidth = 4;
       g.beginPath();
-      g.arc(p.x, p.y, q * 0.52, 0, TAU);
+      g.arc(p.x, p.y, q * 0.56, 0, TAU);
       g.stroke();
       const bob = Math.sin((now - hintMove.at) / 150) * 4;
-      const x = p.x, y = p.y - q * 0.6 + bob, s = q * 0.3;
-      g.fillStyle = '#ff3896';
+      const x = p.x, y = p.y - q * 0.62 + bob, s = q * 0.3;
+      g.fillStyle = '#ffdd2b';
+      g.strokeStyle = INK;
+      g.lineWidth = 2.5;
+      g.lineJoin = 'round';
       g.beginPath();
       g.moveTo(x, y);
       g.lineTo(x - s, y - s * 1.1);
@@ -919,6 +1096,7 @@ function draw(now) {
       g.lineTo(x + s * 0.4, y - s * 1.1);
       g.lineTo(x + s, y - s * 1.1);
       g.closePath();
+      g.stroke();
       g.fill();
     }
   }
@@ -941,23 +1119,29 @@ function thumb(lv) {
   return c.toDataURL();
 }
 
-const CANNON_ART = (x, y, col, n, r = 12) => `<g transform="translate(${x} ${y})"><rect x="${-r * 0.32}" y="${-r * 1.45}" width="${r * 0.64}" height="${r}" rx="2" fill="${shade(col, -0.36)}"/>
-  <circle r="${r}" fill="${col}" stroke="${shade(col, -0.36)}" stroke-width="2"/>${n === '' ? '' : `<text y="${r * 0.36}" text-anchor="middle" font-size="${r}" font-weight="900" fill="#fff">${n}</text>`}</g>`;
-const BLOCKS_ART = (x, y, rows) => rows.map((row, j) => [...row].map((ch, i) => (ch === '.' ? '' : `<rect x="${x + i * 9}" y="${y + j * 9}" width="8" height="8" rx="1.500" fill="${{ r: '#e8413c', b: '#2f5bd9', y: '#ffd426', g: '#43c152' }[ch]}"/>`)).join('')).join('');
+// A cannon for the cards, pointing up (or turned `turn` degrees).
+const CANNON_ART = (x, y, col, n, r = 12, turn = 0) => `<g transform="translate(${x} ${y}) rotate(${turn})">
+  <rect x="${-r * 1.02}" y="${-r * 0.5}" width="${r * 0.44}" height="${r * 1.1}" rx="${r * 0.16}" fill="${TYRE}"/><rect x="${r * 0.58}" y="${-r * 0.5}" width="${r * 0.44}" height="${r * 1.1}" rx="${r * 0.16}" fill="${TYRE}"/>
+  <rect x="${-r * 0.62}" y="${-r * 0.3}" width="${r * 1.24}" height="${r * 1.06}" rx="${r * 0.18}" fill="${WOOD}" stroke="${WOOD_DARK}" stroke-width="${r * 0.1}"/>
+  <circle cy="${r * 0.94}" r="${r * 0.16}" fill="${shade(col, -0.5)}"/>
+  <path d="M${-r * 0.52} ${r * 0.42}A${r * 0.52} ${r * 0.52} 0 0 0 ${r * 0.52} ${r * 0.42}L${r * 0.43} ${-r * 0.86}H${-r * 0.43}Z" fill="${col}" stroke="${shade(col, -0.5)}" stroke-width="${r * 0.12}" stroke-linejoin="round"/>
+  <ellipse cy="${-r * 0.88}" rx="${r * 0.56}" ry="${r * 0.2}" fill="${col}" stroke="${shade(col, -0.5)}" stroke-width="${r * 0.12}"/><ellipse cy="${-r * 0.92}" rx="${r * 0.36}" ry="${r * 0.11}" fill="#0c0c18" fill-opacity=".82"/>
+  ${n === '' ? '' : `<text y="${r * 0.4}" text-anchor="middle" font-size="${r * 0.95}" font-weight="900" fill="${n === '?' ? '#ffe08a' : '#fff'}" stroke="${shade(col, -0.5)}" stroke-width="${r * 0.2}" paint-order="stroke" transform="rotate(${-turn})">${n}</text>`}</g>`;
+const BLOCKS_ART = (x, y, rows) => rows.map((row, j) => [...row].map((ch, i) => (ch === '.' ? '' : `<rect x="${x + i * 9}" y="${y + j * 9}" width="8" height="8" rx="2" fill="${{ r: PALETTE[3], b: PALETTE[9], y: PALETTE[5], g: PALETTE[6] }[ch]}"/>`)).join('')).join('');
 
 function showRules() {
   ui.show(`<h2>How to play</h2>
     <div class="rules">
-      <div class="rule"><svg viewBox="0 0 64 52">${BLOCKS_ART(19, 2, ['rrr', 'rbr', 'rrr'])}${CANNON_ART(14, 40, '#e8413c', 8, 9)}${CANNON_ART(34, 40, '#2f5bd9', 1, 9)}${CANNON_ART(54, 40, '#e8413c', 4, 9)}</svg>
+      <div class="rule"><svg viewBox="0 0 64 56">${BLOCKS_ART(19, 0, ['rrr', 'rbr', 'rrr'])}${CANNON_ART(12, 44, PALETTE[3], 8, 9)}${CANNON_ART(32, 44, PALETTE[9], 1, 9)}${CANNON_ART(52, 44, PALETTE[3], 4, 9)}</svg>
         <div><b>Tap a cannon at the front</b><span>It rides once round the picture and shoots blocks of its own colour.</span></div></div>
-      <div class="rule"><svg viewBox="0 0 64 52">${BLOCKS_ART(28, 8, ['bry', 'bry', 'bry', 'bry'])}${CANNON_ART(12, 26, '#ffd426', '', 9).replace('<g transform="translate(12 26)">', '<g transform="translate(12 26) rotate(90)">')}<path d="M22 26h4" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/></svg>
+      <div class="rule"><svg viewBox="0 0 64 56">${BLOCKS_ART(32, 10, ['bry', 'bry', 'bry', 'bry'])}${CANNON_ART(13, 28, PALETTE[5], '', 9, 90)}<path d="M25 28h4" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/></svg>
         <div><b>Only what it can see</b><span>It looks straight in along each row and column, and shoots the first block if the colour matches. One shot each.</span></div></div>
-      <div class="rule"><svg viewBox="0 0 64 52">${CANNON_ART(32, 30, '#43c152', 12, 17)}</svg>
+      <div class="rule"><svg viewBox="0 0 64 56">${CANNON_ART(32, 32, PALETTE[6], 12, 17)}</svg>
         <div><b>The number is its shots</b><span>At zero the cannon is done. There's exactly one shot for every block.</span></div></div>
-      <div class="rule"><svg viewBox="0 0 64 52"><g fill="#eef2fb" stroke="#8d99d6" stroke-width="2" stroke-dasharray="4 3"><rect x="3" y="14" width="26" height="26" rx="7"/><rect x="35" y="14" width="26" height="26" rx="7"/></g>${CANNON_ART(16, 29, '#2f5bd9', 3, 9)}</svg>
+      <div class="rule"><svg viewBox="0 0 64 56"><g fill="#e3e7fa" stroke="#8d99d6" stroke-width="2"><rect x="3" y="14" width="27" height="29" rx="7"/><rect x="35" y="14" width="27" height="29" rx="7"/></g>${CANNON_ART(16.500, 31, PALETTE[9], 3, 9)}</svg>
         <div><b>Shots left over?</b><span>It waits in a spot until you tap it again. If it comes back and every spot is taken, you're out of room.</span></div></div>
     </div>
-    <p class="tip">You can send up to five at once. Undo takes back your last tap.</p>
+    <p class="tip">So look before you tap: send a cannon when you can see blocks of its colour, and count the ones that will be coming back. Three stars for a level cleared with no Undo and no help.</p>
     <div class="actions"><button class="btn btn-primary" data-action="close">Got it</button></div>`);
 }
 
@@ -976,25 +1160,27 @@ function intro() {
     return showRules();
   }
   const go = (label) => `<div class="actions"><button class="btn btn-primary" data-action="close">${label}</button></div>`;
-  first('mystery', all.some((c) => c.hid), `<h2>Mystery cannons</h2><svg class="tut-art" viewBox="0 0 64 44">${CANNON_ART(32, 26, MYSTERY, '?', 15)}</svg>
-    <p>A grey cannon keeps its colour and its shots to itself until it reaches the front.</p>${go('Let’s go')}`)
-  || first('chain', all.some((c) => c.pair), `<h2>Chained cannons</h2><svg class="tut-art" viewBox="0 0 64 44"><path d="M18 24h28" stroke="#6b75a0" stroke-width="5" stroke-dasharray="6 4" stroke-linecap="round"/>${CANNON_ART(16, 26, '#ff8f1f', 8, 12)}${CANNON_ART(48, 26, '#14b5a4', 6, 12)}</svg>
+  first('framed', level.framed, `<h2>Framed</h2><p>The picture has a frame round it now. Nothing inside can be shot until the frame in front of it has gone, so a cannon sent too early comes straight back with all its shots.</p>${go('Got it')}`)
+  || first(`spots${level.slots}`, level.slots < 5, `<h2>${level.slots === 4 ? 'Four' : 'Three'} waiting spots</h2><p>${level.slots === 4 ? 'From here on there are four waiting spots, not five.' : 'Hard levels now have only three waiting spots.'} Tapping whatever is at the front won't do: send a cannon when you can see blocks of its colour, and keep count of the ones that will come back.</p>${go('Bring it on')}`)
+  || first('mystery', all.some((c) => c.hid), `<h2>Mystery cannons</h2><svg class="tut-art" viewBox="0 0 64 44">${CANNON_ART(32, 26, TARP, '?', 15)}</svg>
+    <p>A cannon under a cover keeps its colour and its shots to itself until it reaches the front.</p>${go('Let’s go')}`)
+  || first('chain', all.some((c) => c.pair), `<h2>Chained cannons</h2><svg class="tut-art" viewBox="0 0 64 44"><path d="M18 26h28" stroke="#6b75a0" stroke-width="5" stroke-dasharray="6 4" stroke-linecap="round"/>${CANNON_ART(16, 26, PALETTE[4], 8, 12)}${CANNON_ART(48, 26, PALETTE[7], 6, 12)}</svg>
     <p>Two cannons joined by a chain set off together. Both have to be at the front, and the loop needs room for two.</p>${go('Got it')}`)
-  || first('lock', level.locks > 0, `<h2>Locks and keys</h2><svg class="tut-art" viewBox="0 0 64 44"><rect x="6" y="12" width="22" height="22" rx="4" fill="#43c152"/><circle cx="17" cy="23" r="8" fill="#1d2340"/><path d="M13 26l7-7m-2 5 2 2" stroke="#ffd12e" stroke-width="2.500" stroke-linecap="round" fill="none"/><circle cx="13.500" cy="26.500" r="2.200" fill="none" stroke="#ffd12e" stroke-width="2"/>
-    <path d="M32 23h6" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/><rect x="44" y="20" width="16" height="13" rx="3" fill="#ffc93c"/><path d="M47.500 20v-3a4.500 4.500 0 0 1 9 0v3" fill="none" stroke="#c98f10" stroke-width="3"/></svg>
+  || first('lock', level.locks > 0, `<h2>Locks and keys</h2><svg class="tut-art" viewBox="0 0 64 44"><rect x="6" y="12" width="22" height="22" rx="4" fill="${PALETTE[6]}"/><circle cx="17" cy="23" r="8" fill="#14163a"/><path d="M13 26l7-7m-2 5 2 2" stroke="#ffdd2b" stroke-width="2.500" stroke-linecap="round" fill="none"/><circle cx="13.500" cy="26.500" r="2.200" fill="none" stroke="#ffdd2b" stroke-width="2"/>
+    <path d="M32 23h6" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/><rect x="44" y="20" width="16" height="13" rx="3" fill="#ffc93c"/><path d="M47.500 20v-3a4.500 4.500 0 0 1 9 0v3" fill="none" stroke="#9aa0bd" stroke-width="3"/></svg>
     <p>A padlocked cannon can't set off, and holds up everything behind it. Shoot the block with the key in it to open the lock.</p>${go('Got it')}`)
-  || first('hard', level.hard, `<h2>Hard level!</h2><p>Every 5th level is a bigger picture with the cannons in an awkward order. ${level.slots < 5 ? 'And there are only four waiting spots.' : 'Think before you send one that can’t finish.'}</p>${go('Bring it on')}`)
-  || first('four', level.slots < 5, `<h2>Four spots</h2><p>From here on, hard levels have only four waiting spots. The spare spot is still there if you need it.</p>${go('Bring it on')}`);
+  || first('hard', level.hard, `<h2>Hard level!</h2><p>Every 5th level is a bigger picture with the cannons in a more awkward order.</p>${go('Bring it on')}`);
 }
 
 function showSettings() {
+  const stars = Object.values(save.stars).reduce((a, b) => a + b, 0);
   ui.show(`<h2>Settings</h2>
     ${switchRow('Sound', 'sound')}
     ${switchRow('Haptics', 'haptics')}
     <div class="row">Level <span class="stepper"><button class="btn btn-soft" data-action="lvl-down" aria-label="Previous">−</button>
       <input id="lvlInput" type="number" inputmode="numeric" min="1" value="${level.n}">
       <button class="btn btn-soft" data-action="lvl-up" aria-label="Next">+</button></span></div>
-    <p class="seg-note tip">You're up to level ${save.n}.</p>
+    <p class="seg-note tip">You're up to level ${save.n}, with ${stars} star${stars === 1 ? '' : 's'}.</p>
     <div class="actions">
       <button class="btn btn-primary" data-action="go-level">Play this level</button>
       <button class="btn btn-soft" data-action="rules">How to play</button>
@@ -1024,7 +1210,7 @@ $('restartBtn').addEventListener('click', () => {
   if (state.over === 'won') return;
   sfx('tap');
   if (!undoStack.length && !state.over) return;
-  ui.show(`<h2>Start again?</h2><p>The picture and all the cannons go back to how they started.</p>
+  ui.show(`<h2>Start again?</h2><p>The picture and all the cannons go back to how they started, and so do your three stars.</p>
     <div class="actions"><button class="btn btn-primary" data-action="restart">Restart level</button>
     <button class="btn btn-soft" data-action="close">Keep going</button></div>`);
 });
@@ -1054,7 +1240,7 @@ if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
   window.loopShot = {
     startLevel, tapColumn, tapSlot, hint, undo, useSpare, queuePos, slotPos,
     set speed(k) { tps *= k; },
-    get state() { return state; }, get level() { return level; }, get geo() { return geo; }, get plan() { return plan; },
+    get state() { return state; }, get level() { return level; }, get geo() { return geo; }, get plan() { return plan; }, get aids() { return aids; },
   };
 }
 

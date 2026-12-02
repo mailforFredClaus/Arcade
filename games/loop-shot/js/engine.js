@@ -91,7 +91,7 @@ export function newGame(level) {
     slots: new Array(level.slots || SLOTS).fill(null), // { id, c, ammo } or null
     belt: [], // { id, c, ammo, pos } in the order they set off
     pending: [], // { id, c, ammo } waiting for room to set off
-    cap: BELT, tick: 0, over: null, // over: 'won' or 'lost'
+    cap: level.cap || BELT, tick: 0, over: null, // over: 'won' or 'lost'
   };
 }
 
