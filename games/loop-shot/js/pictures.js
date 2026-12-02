@@ -23,12 +23,14 @@ export const PALETTE = [
   '#1d7d4c', // 14 dark green
   '#f3dca6', // 15 cream
   '#1c2760', // 16 navy
+  '#9c2433', // 17 maroon
+  '#d6399c', // 18 magenta
 ];
 export const COLOUR_NAMES = [
-  '', 'white', 'black', 'red', 'orange', 'yellow', 'green', 'teal', 'light blue', 'blue', 'purple', 'pink', 'brown', 'grey', 'dark green', 'cream', 'navy',
+  '', 'white', 'black', 'red', 'orange', 'yellow', 'green', 'teal', 'light blue', 'blue', 'purple', 'pink', 'brown', 'grey', 'dark green', 'cream', 'navy', 'maroon', 'magenta',
 ];
 
-const W = 1, K = 2, R = 3, O = 4, Y = 5, G = 6, T = 7, S = 8, B = 9, P = 10, N = 11, BR = 12, GY = 13, DG = 14, C = 15, NV = 16;
+const W = 1, K = 2, R = 3, O = 4, Y = 5, G = 6, T = 7, S = 8, B = 9, P = 10, N = 11, BR = 12, GY = 13, DG = 14, C = 15, NV = 16, MR = 17, MG = 18;
 
 // Colours too alike to tell apart at a glance: never both in a pattern.
 const CLASH = [[T, G], [T, S], [T, DG], [K, NV], [B, NV], [G, DG], [W, C], [C, Y], [GY, W], [GY, S], [P, NV], [K, BR], [B, P], [R, O], [O, Y], [N, R], [BR, O]];
@@ -84,11 +86,12 @@ class Pic {
       return neg && pos ? 0 : c;
     });
   }
-  // The one block under a point.
+  // A dot at a point: one block on a small picture, a few on a big one.
   cell(u, v, c) {
-    const x = Math.min(this.w - 1, Math.max(0, Math.floor(u * this.w)));
-    const y = Math.min(this.h - 1, Math.max(0, Math.floor(v * this.h)));
-    this.px[y * this.w + x] = c;
+    const { w, h, px } = this, k = Math.max(1, Math.round(w / 13));
+    const x0 = Math.min(w - k, Math.max(0, Math.round(u * w - k / 2)));
+    const y0 = Math.min(h - k, Math.max(0, Math.round(v * h - k / 2)));
+    for (let y = y0; y < y0 + k; y++) for (let x = x0; x < x0 + k; x++) px[y * w + x] = c;
   }
   cells(points, c) { for (const [u, v] of points) this.cell(u, v, c); }
   frame(c, t = 1) {
@@ -177,7 +180,7 @@ const PATTERNS = [
 // min: the smallest width it still reads at. tall: extra rows it likes.
 
 const PICTURES = [
-  { name: 'Heart', min: 9, draw(p, r) {
+  { name: 'Heart', alone: true, min: 9, draw(p, r) {
     const [bg, col] = r.pick([[S, R], [W, R], [C, P], [T, N], [NV, R], [W, N]]);
     p.fill(bg);
     p.each((u, v) => {
@@ -185,9 +188,9 @@ const PICTURES = [
       return a * a * a - x * x * y * y * y <= 0 ? col : 0;
     });
     p.ell(0.33, 0.34, 0.07, 0.08, col === N ? W : bg === W ? N : W);
-    if (p.w >= 12) p.frame(bg === NV ? P : K);
+    if (p.w >= 12 && !r.cut) p.frame(bg === NV ? P : K);
   } },
-  { name: 'Sunny Hills', min: 10, draw(p) {
+  { name: 'Sunny Hills', soft: true, min: 10, draw(p) {
     p.fill(S);
     p.disc(0.74, 0.24, 0.14, Y);
     p.ell(0.24, 0.2, 0.15, 0.06, W);
@@ -225,7 +228,7 @@ const PICTURES = [
     p.cell(0.25, 0.45, K);
     p.cells([[0.1, 0.3], [0.15, 0.16], [0.07, 0.08]], S);
   } },
-  { name: 'Rocket', min: 11, tall: 3, draw(p) {
+  { name: 'Rocket', alone: true, min: 11, tall: 3, draw(p) {
     p.fill(NV);
     p.cells([[0.1, 0.12], [0.86, 0.08], [0.92, 0.5], [0.08, 0.6], [0.8, 0.3], [0.16, 0.36], [0.9, 0.84], [0.1, 0.9]], Y);
     p.tri(0.34, 0.56, 0.16, 0.8, 0.36, 0.76, R);
@@ -249,10 +252,10 @@ const PICTURES = [
     }
     p.disc(0.5, 0.32, 0.1, Y);
   } },
-  { name: 'Toadstool', min: 10, draw(p, r) {
+  { name: 'Toadstool', alone: true, min: 10, draw(p, r) {
     const bg = r.pick([S, T, NV]);
     p.fill(bg);
-    p.rows(0.86, 1, G);
+    if (!r.cut) p.rows(0.86, 1, G);
     p.rect(0.38, 0.5, 0.62, 0.88, C);
     p.each((u, v) => (sq((u - 0.5) / 0.42) + sq((v - 0.54) / 0.4) <= 1 && v < 0.56 ? R : 0));
     p.disc(0.5, 0.28, 0.075, W);
@@ -282,7 +285,7 @@ const PICTURES = [
     p.ell(0.24, 0.92, 0.12, 0.07, W);
     p.ell(0.76, 0.92, 0.12, 0.07, W);
   } },
-  { name: 'Cat', min: 11, draw(p, r) {
+  { name: 'Cat', alone: true, min: 11, draw(p, r) {
     const [bg, fur] = r.pick([[T, O], [P, GY], [S, K], [N, W], [B, O]]);
     p.fill(bg);
     p.tri(0.16, 0.44, 0.2, 0.1, 0.44, 0.28, fur);
@@ -293,16 +296,16 @@ const PICTURES = [
     p.cell(0.48, 0.62, fur === W ? R : N);
     p.mirror();
   } },
-  { name: 'Apple', min: 9, draw(p, r) {
+  { name: 'Apple', alone: true, min: 9, draw(p, r) {
     const [bg, col] = r.pick([[S, R], [W, R], [C, G], [T, R], [W, G]]);
     p.fill(bg);
     p.rect(0.47, 0.12, 0.54, 0.32, BR);
     p.ell(0.66, 0.2, 0.12, 0.07, col === G ? DG : G);
     p.ell(0.5, 0.6, 0.36, 0.33, col);
     p.ell(0.34, 0.5, 0.06, 0.09, W);
-    if (p.w >= 12) p.rows(0.93, 1, BR);
+    if (p.w >= 12 && !r.cut) p.rows(0.93, 1, BR);
   } },
-  { name: 'Ice Cream', min: 11, tall: 3, draw(p, r) {
+  { name: 'Ice Cream', alone: true, min: 11, tall: 3, draw(p, r) {
     const [a, b] = r.pick([[N, C], [BR, N], [C, G], [P, Y]]);
     p.fill(S);
     p.tri(0.3, 0.56, 0.7, 0.56, 0.5, 0.97, O);
@@ -321,7 +324,7 @@ const PICTURES = [
     p.each((u, v) => (sq((u - 0.5) / 0.44) + sq((v - 0.52) / 0.38) <= 1 && v < 0.52 ? (Math.floor(u * 5) % 2 ? b : a) : 0));
     p.rows(0.94, 1, B);
   } },
-  { name: 'Watermelon', min: 11, draw(p, r) {
+  { name: 'Watermelon', alone: true, min: 11, draw(p, r) {
     p.fill(r.pick([C, W, S]));
     p.each((u, v) => {
       if (v < 0.3) return 0;
@@ -330,10 +333,10 @@ const PICTURES = [
     });
     p.cells([[0.3, 0.4], [0.5, 0.38], [0.7, 0.4], [0.4, 0.52], [0.6, 0.52], [0.5, 0.62]], K);
   } },
-  { name: 'Butterfly', min: 14, draw(p, r) {
+  { name: 'Butterfly', alone: true, min: 14, draw(p, r) {
     const [a, b, c] = r.pick([[P, N, Y], [O, Y, K], [B, S, W], [R, O, Y]]);
     p.fill(a === B ? C : S);
-    p.rows(0.93, 1, G);
+    if (!r.cut) p.rows(0.93, 1, G);
     p.ell(0.27, 0.36, 0.23, 0.23, a);
     p.ell(0.31, 0.68, 0.18, 0.17, b);
     p.disc(0.26, 0.36, 0.085, c === K ? W : c);
@@ -342,9 +345,9 @@ const PICTURES = [
     p.rect(0.46, 0.2, 0.54, 0.84, K);
     p.mirror();
   } },
-  { name: 'Penguin', min: 11, tall: 2, draw(p) {
+  { name: 'Penguin', alone: true, min: 11, tall: 2, draw(p, r) {
     p.fill(S);
-    p.rows(0.88, 1, W);
+    if (!r.cut) p.rows(0.88, 1, W);
     p.ell(0.5, 0.52, 0.31, 0.4, K);
     p.ell(0.5, 0.62, 0.2, 0.27, W);
     p.cell(0.4, 0.28, W);
@@ -400,7 +403,7 @@ const PICTURES = [
     p.cell(0.7, 0.31, K);
     p.tri(0.12, 0.46, 0.14, 0.64, 0.3, 0.6, Y);
   } },
-  { name: 'Planet', min: 12, draw(p, r) {
+  { name: 'Planet', alone: true, min: 12, draw(p, r) {
     const [a, b] = r.pick([[O, Y], [T, W], [P, N], [R, O]]);
     p.fill(NV);
     p.cells([[0.08, 0.1], [0.9, 0.12], [0.94, 0.7], [0.1, 0.88], [0.5, 0.06], [0.3, 0.94], [0.8, 0.9], [0.06, 0.44]], W);
@@ -408,7 +411,7 @@ const PICTURES = [
     p.each((u, v) => (ring(u, v) ? C : 0));
     p.each((u, v) => (sq((u - 0.5) * p.w) + sq((v - 0.5) * p.h) <= sq(0.28 * p.w) && !(v > 0.5 && ring(u, v)) ? (v > 0.3 && v < 0.4) || (v > 0.66 && v < 0.74) ? b : a : 0));
   } },
-  { name: 'Ladybird', min: 10, draw(p, r) {
+  { name: 'Ladybird', alone: true, min: 10, draw(p, r) {
     p.fill(r.pick([G, C, S]));
     p.cell(0.36, 0.08, K);
     p.cell(0.64, 0.08, K);
@@ -420,7 +423,7 @@ const PICTURES = [
     p.cell(0.4, 0.28, W);
     p.mirror();
   } },
-  { name: 'Frog', min: 12, draw(p) {
+  { name: 'Frog', alone: true, min: 12, draw(p) {
     p.fill(B);
     p.ell(0.5, 0.84, 0.46, 0.13, DG);
     p.ell(0.5, 0.6, 0.36, 0.26, G);
@@ -431,7 +434,7 @@ const PICTURES = [
     p.cell(0.22, 0.58, N);
     p.mirror();
   } },
-  { name: 'Strawberry', min: 10, tall: 1, draw(p, r) {
+  { name: 'Strawberry', alone: true, min: 10, tall: 1, draw(p, r) {
     p.fill(r.pick([S, W, C]));
     p.tri(0.16, 0.5, 0.84, 0.5, 0.5, 0.97, R);
     p.ell(0.5, 0.48, 0.34, 0.22, R);
@@ -440,7 +443,7 @@ const PICTURES = [
     p.tri(0.3, 0.24, 0.7, 0.24, 0.5, 0.4, G);
     p.rect(0.47, 0.06, 0.53, 0.22, DG);
   } },
-  { name: 'Smiley', min: 10, draw(p, r) {
+  { name: 'Smiley', alone: true, min: 10, draw(p, r) {
     p.fill(r.pick([B, P, T, NV]));
     p.disc(0.5, 0.5, 0.43, Y);
     p.ell(0.35, 0.4, 0.055, 0.085, K);
@@ -451,19 +454,19 @@ const PICTURES = [
     p.cell(0.22, 0.56, N);
     p.mirror();
   } },
-  { name: 'Pumpkin', min: 14, draw(p, r) {
+  { name: 'Pumpkin', alone: true, min: 14, draw(p, r) {
     p.fill(r.pick([P, NV, S]));
     p.rect(0.45, 0.14, 0.55, 0.34, DG);
     p.ell(0.5, 0.6, 0.42, 0.32, O);
     p.tri(0.26, 0.54, 0.42, 0.54, 0.34, 0.4, K);
     p.rect(0.3, 0.68, 0.5, 0.75, K);
     p.cell(0.4, 0.69, O);
-    p.rows(0.94, 1, G);
+    if (!r.cut) p.rows(0.94, 1, G);
     p.mirror();
   } },
-  { name: 'Snowman', min: 11, tall: 3, draw(p, r) {
+  { name: 'Snowman', alone: true, min: 11, tall: 3, draw(p, r) {
     p.fill(r.pick([S, NV, T]));
-    p.rows(0.9, 1, W);
+    if (!r.cut) p.rows(0.9, 1, W);
     p.disc(0.5, 0.7, 0.26, W);
     p.disc(0.5, 0.38, 0.18, W);
     p.rect(0.34, 0.1, 0.66, 0.22, K);
@@ -489,7 +492,7 @@ const PICTURES = [
     p.rect(0.32, 0.27, 0.68, 0.31, K);
     p.tri(0.32, 0.19, 0.68, 0.19, 0.5, 0.06, K);
   } },
-  { name: 'Cupcake', min: 11, tall: 1, draw(p, r) {
+  { name: 'Cupcake', alone: true, min: 11, tall: 1, draw(p, r) {
     const [a, b] = r.pick([[N, B], [W, R], [BR, T], [P, O]]);
     p.fill(a === W ? S : C);
     p.each((u, v) => (v >= 0.58 && v < 0.94 && abs(u - 0.5) < 0.34 - (v - 0.58) * 0.3 ? (Math.floor(u * 8) % 2 ? b : K) : 0));
@@ -499,14 +502,14 @@ const PICTURES = [
     p.disc(0.5, 0.13, 0.07, R);
     p.cells([[0.34, 0.48], [0.6, 0.4], [0.5, 0.56], [0.7, 0.54], [0.42, 0.34]], Y);
   } },
-  { name: 'Night Sky', min: 10, draw(p) {
+  { name: 'Night Sky', soft: true, min: 10, draw(p) {
     p.fill(NV);
     p.each((u, v) => (sq((u - 0.6) * p.w) + sq((v - 0.34) * p.h) <= sq(0.24 * p.w) && sq((u - 0.72) * p.w) + sq((v - 0.28) * p.h) > sq(0.2 * p.w) ? Y : 0));
     p.cells([[0.12, 0.12], [0.3, 0.3], [0.9, 0.62], [0.16, 0.56], [0.82, 0.08], [0.34, 0.08]], W);
     p.ell(0.2, 1.02, 0.4, 0.3, P);
     p.ell(0.78, 1.04, 0.5, 0.26, DG);
   } },
-  { name: 'Robot', min: 12, draw(p, r) {
+  { name: 'Robot', alone: true, min: 12, draw(p, r) {
     const bg = r.pick([T, Y, N, S]);
     p.fill(bg);
     p.rect(0.47, 0.06, 0.53, 0.2, K);
@@ -525,18 +528,18 @@ const PICTURES = [
 
 // ---- choosing and tidying -----------------------------------------------------------
 
-// Blend away colours with only a block or two (a far-off star, an eye on a
-// tiny picture), so no cannon carries a single shot for no reason.
+// Blend away colours with only a block or two, so no cannon carries a
+// single shot for no reason, and keep within the number of colours allowed.
 function tidy(p, maxColours) {
   const { w, h, px } = p;
-  const few = Math.max(2, Math.round((w * h) / 70));
+  const few = Math.max(2, Math.min(4, Math.round((w * h) / 70)));
   for (let pass = 0; pass < 12; pass++) {
     const n = new Array(PALETTE.length).fill(0);
     for (const c of px) n[c]++;
-    const used = n.map((k, c) => [k, c]).filter(([k]) => k > 0).sort((a, b) => a[0] - b[0]);
+    const used = n.map((k, c) => [k, c]).filter(([k, c]) => k > 0 && c).sort((a, b) => a[0] - b[0]);
+    if (used.length < 2) break;
     const [k, c] = used[0];
     if (k >= few && used.length <= maxColours) break;
-    if (used.length < 2) break;
     // Each block of the colour takes after its most common neighbour.
     const next = px.slice();
     for (let i = 0; i < px.length; i++) {
@@ -545,7 +548,7 @@ function tidy(p, maxColours) {
       for (let d = 1; d < Math.max(w, h) && !votes.size; d++) {
         for (let yy = Math.max(0, y - d); yy <= Math.min(h - 1, y + d); yy++) for (let xx = Math.max(0, x - d); xx <= Math.min(w - 1, x + d); xx++) {
           const o = px[yy * w + xx];
-          if (o !== c) votes.set(o, (votes.get(o) || 0) + 1);
+          if (o && o !== c) votes.set(o, (votes.get(o) || 0) + 1);
         }
       }
       let best = c, top = 0;
@@ -556,16 +559,188 @@ function tidy(p, maxColours) {
   }
 }
 
+// Take the backdrop away, leaving the thing itself standing alone: every
+// block of the corner's colour that can be reached from the edge goes.
+function cutOut(p) {
+  const { w, h, px } = p, bg = px[0], todo = [];
+  const visit = (x, y) => {
+    if (x < 0 || y < 0 || x >= w || y >= h || px[y * w + x] !== bg) return;
+    px[y * w + x] = 0;
+    todo.push(x, y);
+  };
+  for (let x = 0; x < w; x++) { visit(x, 0); visit(x, h - 1); }
+  for (let y = 0; y < h; y++) { visit(0, y); visit(w - 1, y); }
+  while (todo.length) {
+    const y = todo.pop(), x = todo.pop();
+    visit(x + 1, y); visit(x - 1, y); visit(x, y + 1); visit(x, y - 1);
+  }
+}
+
+// Trim empty rows and columns off the outside.
+function crop(p) {
+  const { w, h, px } = p;
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let i = 0; i < px.length; i++) if (px[i]) {
+    const x = i % w, y = (i - x) / w;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x1 < 0 || (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1)) return p;
+  const q = new Pic(x1 - x0 + 1, y1 - y0 + 1);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) q.px[(y - y0) * q.w + x - x0] = px[y * w + x];
+  return q;
+}
+
+// The colour each colour is shaded with, along its lower right.
+const SHADE = [];
+SHADE[W] = GY; SHADE[R] = MR; SHADE[O] = R; SHADE[Y] = O; SHADE[G] = DG; SHADE[T] = DG; SHADE[S] = B;
+SHADE[B] = NV; SHADE[P] = NV; SHADE[N] = MG; SHADE[C] = BR;
+
+// Make a big picture look drawn rather than cut from flat card: a dark
+// outline round whatever stands in front of the backdrop, and a band of
+// shade inside its lower right. Only as far as the colours allowed stretch.
+function detail(p, maxColours, alone) {
+  const { w, h, px } = p, n = w * h;
+  const back = new Set([0]);
+  if (!alone) {
+    // The backdrop is whatever runs along a good part of the edge.
+    const ring = new Map();
+    const see = (c) => ring.set(c, (ring.get(c) || 0) + 1);
+    for (let x = 0; x < w; x++) { see(px[x]); see(px[(h - 1) * w + x]); }
+    for (let y = 1; y < h - 1; y++) { see(px[y * w]); see(px[y * w + w - 1]); }
+    for (const [c, k] of ring) if (k >= (w + h) * 0.2) back.add(c);
+  }
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? (alone ? 0 : -1) : px[y * w + x]);
+  const isBack = (c) => c >= 0 && back.has(c);
+  const used = new Set(px);
+  used.delete(0);
+  // Blocks on the rim of the thing in front; a rim block with something
+  // further in beside it becomes outline (so thin lines keep their colour).
+  const rim = new Uint8Array(n), line = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (back.has(px[i])) continue;
+    const x = i % w, y = (i - x) / w;
+    if (isBack(at(x + 1, y)) || isBack(at(x - 1, y)) || isBack(at(x, y + 1)) || isBack(at(x, y - 1))) rim[i] = 1;
+  }
+  if (used.has(K) || used.size < maxColours) {
+    for (let i = 0; i < n; i++) {
+      if (!rim[i]) continue;
+      const x = i % w, y = (i - x) / w;
+      let inner = false;
+      for (let dy = -1; dy <= 1 && !inner; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const j = yy * w + xx;
+        if (!back.has(px[j]) && !rim[j]) { inner = true; break; }
+      }
+      if (inner) line[i] = 1;
+    }
+    let any = false;
+    for (let i = 0; i < n; i++) if (line[i]) { px[i] = K; any = true; }
+    if (any) used.add(K);
+  }
+  // Shade, biggest colour first.
+  const area = new Map();
+  for (let i = 0; i < n; i++) if (!back.has(px[i]) && !line[i]) area.set(px[i], (area.get(px[i]) || 0) + 1);
+  const depth = Math.max(1, Math.round(w / 16));
+  // (Only against the outline, so that loose dots and thin lines stay as they are.)
+  const edgeAt = (x, y) => x >= 0 && y >= 0 && x < w && y < h && line[y * w + x] === 1;
+  const before = px.slice();
+  for (const [c, k] of [...area].sort((a, b) => b[1] - a[1] || a[0] - b[0])) {
+    const sh = SHADE[c];
+    if (!sh || k < n * 0.04) continue;
+    if (!used.has(sh) && used.size >= maxColours) continue;
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      if (before[i] !== c || line[i]) continue;
+      const x = i % w, y = (i - x) / w;
+      let hit = false;
+      for (let d = 1; d <= depth && !hit; d++) hit = edgeAt(x + d, y) || edgeAt(x, y + d);
+      if (hit) { px[i] = sh; any = true; }
+    }
+    if (any) used.add(sh);
+  }
+}
+
+// Nudge the picture so that each colour has a round number of blocks (a
+// cannon with 20 shots reads better than one with 23): a colour gives a few
+// blocks along its border to a bigger neighbour, or takes a few. Colours
+// with only a handful of blocks are left as they are.
+function roundOff(p, unit) {
+  const { w, h, px } = p, n = w * h;
+  const count = new Map();
+  for (const c of px) count.set(c, (count.get(c) || 0) + 1);
+  const hasGaps = count.has(0);
+  const order = [...count.keys()].filter((c) => c).sort((a, b) => count.get(a) - count.get(b) || a - b);
+  const settled = new Set();
+  const STEP = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const around = (i) => {
+    const x = i % w, y = (i - x) / w, out = [];
+    for (const [dx, dy] of STEP) {
+      const xx = x + dx, yy = y + dy;
+      out.push(xx < 0 || yy < 0 || xx >= w || yy >= h ? -1 : px[yy * w + xx]);
+    }
+    return out;
+  };
+  // A colour that may still change: empty space (if the picture has any), or one not yet settled.
+  const open = (c) => (c === 0 ? hasGaps : c > 0 && !settled.has(c));
+  for (const a of order) {
+    const have = count.get(a);
+    if (have >= unit * 1.5) {
+      let d = Math.round(have / unit) * unit - have;
+      for (let guard = 0; d !== 0 && guard < unit; guard++) {
+        let best = -1, bestTo = 0, top = -1e9;
+        for (let i = 0; i < n; i++) {
+          const here = px[i];
+          if (d < 0 ? here !== a : here === a || !open(here) || (here && count.get(here) <= unit * 1.5)) continue;
+          const nb = around(i);
+          const mine = nb.filter((c) => c === a).length;
+          let to = -1;
+          if (d < 0) {
+            // Give this block of ours to a neighbour that may still change.
+            for (const c of nb) if (c !== a && c >= 0 && open(c) && (to < 0 || c > to)) to = c;
+            if (to < 0) continue;
+          } else if (!mine) continue;
+          // Prefer the block that smooths the border, then one picked evenly from all over.
+          const score = (d < 0 ? -mine : mine) * 1000 + ((i * 7919) % 997);
+          if (score > top) { top = score; best = i; bestTo = d < 0 ? to : a; }
+        }
+        if (best < 0) break;
+        const was = px[best];
+        px[best] = bestTo;
+        count.set(was, count.get(was) - 1);
+        count.set(bestTo, (count.get(bestTo) || 0) + 1);
+        d += d < 0 ? 1 : -1;
+      }
+    }
+    settled.add(a);
+  }
+}
+
 // The names of everything that can be drawn, for the tests.
 export const ALL = [...PATTERNS.map((m) => ({ ...m, pattern: true, min: 5 })), ...PICTURES];
 
 // Draw recipe m on a grid w wide. r is a random number source with r.pick.
-// Returns { name, w, h, cells }.
-export function paint(m, w, r, maxColours = 8, tallOk = true) {
-  const h = w + (tallOk && m.tall ? Math.min(m.tall, Math.round(w / 5)) : 0);
-  const p = new Pic(w, h);
+// o: { maxColours, alone: take the backdrop away (for recipes that allow it),
+//      fine: outline and shade it, unit: round each colour to so many blocks }
+// Returns { name, w, h, cells } (a cell of 0 is an empty space).
+export function paint(m, w, r, o = {}) {
+  const maxColours = o.maxColours || 8, alone = !!(o.alone && m.alone);
+  const h = w + (m.tall ? Math.min(m.tall, Math.round(w / 5)) : 0);
+  let p = new Pic(w, h);
+  r.cut = alone;
   if (m.pattern) m.draw(p, r, Math.max(2, Math.min(maxColours, 3 + Math.floor(r() * 2.2), w >= 9 ? 5 : 4)));
   else m.draw(p, r);
   tidy(p, maxColours);
-  return { name: m.name, w, h, cells: p.px, pattern: !!m.pattern };
+  if (alone) cutOut(p);
+  if (o.fine && !m.pattern && !m.soft) {
+    detail(p, maxColours, alone);
+    tidy(p, maxColours);
+  }
+  if (alone) p = crop(p);
+  if (o.unit) roundOff(p, o.unit);
+  if (alone) p = crop(p); // rounding may have cleared an outside row
+  return { name: m.name, w: p.w, h: p.h, cells: p.px, pattern: !!m.pattern, alone };
 }
