@@ -1,5 +1,13 @@
 /* Loop Shot: the few bits of screen that aren't drawn on the canvas. */
 
+/* A deep blue stage, so the colours of the picture stand out. */
+body {
+  background: radial-gradient(130% 75% at 50% 0%, #343a8c 0%, #1e2159 48%, #121336 100%) fixed;
+}
+body.theme-red {
+  background: radial-gradient(130% 75% at 50% 0%, #6a2f72 0%, #3a1a4f 48%, #1c0d2c 100%) fixed;
+}
+
 #loopStat.full { color: #ffe08a; }
 
 /* The picture, shown again once it's been cleared. */
@@ -9,10 +17,15 @@
   height: auto;
   margin: 4px auto 12px;
   border-radius: 10px;
-  border: 5px solid #2c3463;
-  background: #2c3463;
+  border: 5px solid #1e2159;
+  background: #1e2159;
   image-rendering: pixelated;
-  box-shadow: 0 6px 16px rgba(30, 40, 110, .25);
+  box-shadow: 0 6px 16px rgba(20, 22, 70, .3);
 }
 
-.rules svg { width: 64px; height: 52px; }
+.stars { display: flex; justify-content: center; gap: 4px; margin: 0 0 8px; }
+.star { width: 38px; height: 38px; fill: #e1e5f2; }
+.star.on { fill: #ffc93c; filter: drop-shadow(0 2px 0 #c98f10); }
+.star:nth-child(2) { transform: translateY(-5px) scale(1.12); }
+
+.rules svg { width: 64px; height: 56px; }

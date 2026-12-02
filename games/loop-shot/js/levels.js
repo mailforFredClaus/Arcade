@@ -8,12 +8,12 @@
 // made, a careless player is tried on each, and the one that trips it up
 // about as often as the level number calls for is kept.
 
-import { newGame, clone, settle, moves, play, relaunch, waiting, SLOTS } from './engine.js';
+import { newGame, clone, step, settle, moves, play, relaunch, waiting, SLOTS } from './engine.js';
 import { ALL, paint } from './pictures.js';
 
 // Raise this whenever a change would give a different puzzle for the same
 // number, so a half-played level saved by the old version isn't resumed.
-export const VERSION = 2;
+export const VERSION = 3;
 
 function mix(a, b) {
   let x = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
@@ -55,6 +55,10 @@ export function specFor(n) {
   let side = 8;
   for (const [from, s] of SIDE) if (n >= from) side = s;
   if (hard) side = Math.min(WIDEST, side + (n % 25 === 0 ? 4 : 2));
+  // The first six levels are a gentle start. From level 5 there are four
+  // waiting spots rather than five, and three on hard levels from level 20.
+  const real = n >= 7;
+  const slots = n < 5 ? SLOTS : hard && n >= 20 ? SLOTS - 2 : SLOTS - 1;
   return {
     n, hard, side,
     maxColours: side <= 8 ? 3 : side <= 10 ? 4 : side <= 12 ? 5 : side <= 14 ? 6 : side <= 20 ? 7 : 8,
@@ -65,18 +69,24 @@ export function specFor(n) {
     unit: side >= 16 ? 10 : side >= 12 ? 5 : 0,
     // How often the builder sends a cannon before it can finish (or before
     // it can hit anything at all), so that it has to wait.
-    mess: n < 4 ? 0 : hard ? 0.9 : Math.min(0.6, 0.15 + n * 0.008),
-    // How often the cannon after an early one is put behind it.
-    bury: n < 8 ? 0 : hard ? 0.6 : Math.min(0.6, 0.2 + n * 0.01),
-    // Waiting spots (hard levels have one fewer), and how many of them the
-    // builder lets itself use.
-    slots: hard && n >= 20 ? SLOTS - 1 : SLOTS,
-    soft: n < 6 ? 2 : hard && n >= 20 ? SLOTS - 2 : n < 20 && !hard ? 3 : 4,
+    mess: n < 4 ? 0 : real ? 0.9 : 0.6,
+    // How often a cannon is dealt into the same column as the one before,
+    // and how often the cannon after an early one is put behind it.
+    run: n < 4 ? 0 : real ? 0.7 : 0.4,
+    bury: real ? 0.6 : 0,
+    // How many ways of playing it out are tried, how many deals of each, and
+    // how many different pictures if the first doesn't make a good puzzle.
+    orders: real ? 2 : 1, deals: real ? 6 : 4, pictures: real ? 3 : n < 4 ? 1 : 2,
+    // Bands of frame round the picture (when it has a backdrop): nothing
+    // inside can be shot until the frame in front of it has gone.
+    frame: n < 4 ? 0 : n < 6 ? 1 : n % 4 === 0 ? 3 : 2,
+    // Waiting spots, and how many of them the builder lets itself use.
+    slots, soft: n < 6 ? 2 : slots - 1,
     mystery: n < 8 ? 0 : n === 8 ? 0.5 : Math.min(0.4, 0.12 + n * 0.004) + (hard ? 0.1 : 0),
     pairs: n < 14 ? 0 : n === 14 ? 1 : (n * 7) % 3 === 0 ? 0 : n > 30 ? 2 : 1,
     locks: n < 22 ? 0 : n === 22 ? 1 : (n * 5) % 4 === 0 ? 0 : n > 50 && hard ? 2 : 1,
-    // How often a careless player should lose.
-    target: n < 8 ? 0 : hard ? 1 : Math.min(0.7, 0.15 + n * 0.006),
+    // How often someone tapping at random should lose.
+    target: n < 4 ? 0 : real ? 1 : 0.5,
   };
 }
 
@@ -93,19 +103,20 @@ function turn(list, n, salt) {
   return shuffle(list.slice(), rngFor(mix(lap, salt)))[n % list.length];
 }
 
-function pickPicture(n, spec) {
+// The picture for level n. try_ (0, 1, 2...) asks for a different one each time.
+function pickPicture(n, spec, try_ = 0) {
   const { side, maxColours } = spec;
   const fresh = () => {
-    const r = rngFor(mix(n, 99));
+    const r = rngFor(mix(n, 99 + try_ * 131));
     if (n <= 6) r.from = [3, 5, 9, 6, 4, 10, 11, 1]; // the first few in plain bright colours
     return r;
   };
   let m;
   if (n <= 3) m = named(['Rings', 'Quarters', 'Plus'][n - 1]);
-  else if (n % 7 === 3) m = turn(PATTERNS, n, 5);
-  else m = turn(PICTURES.filter((p) => p.min <= side), n, 6);
+  else if (n % 7 === 3) m = turn(PATTERNS, n + try_ * 5, 5);
+  else m = turn(PICTURES.filter((p) => p.min <= side), n + try_ * 5, 6);
   // About half the pictures that can are shown standing alone, with no backdrop.
-  const o = { maxColours, fine: spec.fine, unit: spec.unit, alone: spec.fine && rngFor(mix(n, 98))() < 0.5 };
+  const o = { maxColours, fine: spec.fine, unit: spec.unit, frame: spec.frame, alone: spec.fine && rngFor(mix(n, 98 + try_ * 17))() < 0.5 };
   let pic = paint(m, side, fresh(), o);
   // (Not the wide flat ones, which would leave half the screen empty.)
   if (pic.alone && pic.h < pic.w * 0.75) {
@@ -131,13 +142,13 @@ function cannonsFor(pic, spec, r) {
   const counts = new Map();
   let blocks = 0;
   for (const c of pic.cells) if (c) { counts.set(c, (counts.get(c) || 0) + 1); blocks++; }
-  const S = blocks < 90 ? 8 : blocks < 280 ? 10 : blocks < 700 ? 20 : 40, out = [];
+  const S = (blocks < 90 ? 8 : blocks < 280 ? 10 : blocks < 700 ? 20 : 40) * (spec.heft || 1), out = [];
   for (const c of [...counts.keys()].sort((a, b) => a - b)) {
     const total = counts.get(c);
     const k = Math.max(1, Math.round(total / S));
     const sizes = new Array(k).fill(S);
     sizes[k - 1] = total - S * (k - 1);
-    if (S < 40) {
+    if (S < 40 || spec.heft) {
       // Now and then two are joined into a big one.
       if (k >= 3 && r() < 0.5) sizes.splice(0, 2, 2 * S);
       if (k >= 6 && r() < 0.5) sizes.splice(1, 2, 2 * S);
@@ -153,7 +164,7 @@ function cannonsFor(pic, spec, r) {
 // they went in, or null if this try painted itself into a corner.
 function arrange(pic, cannons, spec, r) {
   const { w, h } = pic;
-  let s = newGame({ w, h, cells: pic.cells, cols: [], slots: spec.slots });
+  let s = newGame({ w, h, cells: pic.cells, cols: [], slots: spec.slots, cap: spec.cap });
   const pool = shuffle(cannons.map((c) => ({ ...c })), r);
   const order = []; // cannons in the order they first set off
   const stepOf = []; // ... and the move each one set off on
@@ -245,9 +256,13 @@ function deal(played, spec, r) {
   const { pic, stepOf, sol, death } = played;
   const { w, h } = pic;
   const order = played.order.map((c) => ({ ...c }));
-  // Deal them out, keeping the columns about the same length. A cannon that
-  // was sent early tends to get the next one put behind it, so that it has
-  // to be moved out of the way. Chained cannons go in neighbouring columns.
+  // Deal them out, keeping the columns about the same length. They go in
+  // runs: a few in a row into one column, then on to another. So the
+  // cannon wanted next is at the front of one column, and the fronts of
+  // the others are mostly cannons for much later, which can't do anything
+  // yet. A cannon that was sent early is especially likely to get the next
+  // one put behind it, so that it has to be moved out of the way.
+  // Chained cannons go in neighbouring columns.
   const cols = Array.from({ length: spec.cols }, () => []);
   const all = cols.map((_, j) => j);
   const where = [];
@@ -260,8 +275,12 @@ function deal(played, spec, r) {
       const ok = all.filter((k) => k === last - 1 || k === last + 1);
       const even = ok.filter((k) => cols[k].length <= shortest + 1);
       j = r.pick(even.length ? even : ok);
-    } else if (prev && prev.early && !prev.pair && cols[last].length <= shortest + 2 && r() < spec.bury) j = last;
-    else j = r.pick(all.filter((k) => cols[k].length <= shortest + 1));
+    } else if (prev && !prev.pair && cols[last].length <= shortest + 2 && r() < (prev.early ? Math.max(spec.run, spec.bury) : spec.run)) j = last;
+    else {
+      const even = all.filter((k) => cols[k].length <= shortest + 1);
+      const other = even.filter((k) => k !== last);
+      j = r.pick(other.length && spec.run ? other : even);
+    }
     where.push(j);
     c.id = i + 1;
     cols[j].push(c);
@@ -288,7 +307,7 @@ function deal(played, spec, r) {
   }
 
   const level = {
-    w, h, cells: pic.cells, cols, slots: spec.slots,
+    w, h, cells: pic.cells, cols, slots: spec.slots, cap: spec.cap,
     keyAt: locks ? keyAt : null, locks,
     solution: sol.map((m) => (m.s === undefined ? { k: 'c', i: where[m.n] } : { k: 's', i: m.s })),
   };
@@ -306,30 +325,24 @@ export function plays(level) {
   return s.over === 'won';
 }
 
-// How often a careless player loses: one who sends anything that can see a
-// block of its own colour, without working out whether it will use all its
-// shots or whether there'll be a spot for it when it comes back. When
-// nothing can hit, a cannon is parked to see what's behind it.
-export function carelessFails(level, r, runs = 10) {
-  let fails = 0;
+// How often someone who just taps things wins: a tap every 0.6 seconds on
+// anything that can go, cannons in the columns and cannons waiting alike,
+// with no thought for what's in the picture.
+export function masherWins(level, r, runs = 10) {
+  let wins = 0;
+  const cannons = level.cols.reduce((k, col) => k + col.length, 0);
   for (let k = 0; k < runs; k++) {
-    let s = newGame(level);
-    for (let turns = 0; !s.over && turns < 400; turns++) {
-      const good = [], park = [];
-      for (const a of moves(s)) {
-        const t = clone(s);
-        play(t, a);
-        settle(t);
-        if (t.left < s.left) good.push(t);
-        else if (a.k === 'c') park.push(t);
-      }
-      if (good.length) s = r.pick(good);
-      else if (park.length) s = r.pick(park);
-      else break;
+    const s = newGame(level);
+    const lap = Math.max(4, Math.min(6.5, 3.4 + s.tr.L / 30));
+    const wait = Math.max(1, Math.round((0.6 * s.tr.total) / lap));
+    for (let taps = 0; !s.over && taps < cannons * 14; taps++) {
+      const ms = moves(s);
+      if (ms.length) play(s, r.pick(ms));
+      for (let i = 0; i < wait && !s.over; i++) step(s);
     }
-    if (s.over !== 'won') fails++;
+    if (s.over === 'won') wins++;
   }
-  return fails / runs;
+  return wins / runs;
 }
 
 // ---- a level ---------------------------------------------------------------------
@@ -337,34 +350,43 @@ export function carelessFails(level, r, runs = 10) {
 // tweak (for trying things out) overrides parts of the level's recipe.
 export function makeLevel(n, tweak) {
   n = Math.max(1, Math.floor(n) || 1);
-  const spec = { ...specFor(n), ...tweak };
-  const pic = pickPicture(n, spec);
-  const cannons = cannonsFor(pic, spec, rngFor(mix(n, 7)));
-  spec.cols = Math.max(2, Math.min(spec.cols, Math.floor(cannons.length / 3)));
-  const orders = n < 8 ? 1 : 2, deals = n < 8 ? 3 : spec.hard ? 5 : 4;
-  let best = null, made = 0;
-  for (let t = 0; t < orders * 5 && made < orders; t++) {
-    const r = rngFor(mix(n, 1000 + t));
-    const played = arrange(pic, cannons, spec, r);
-    if (!played) continue;
-    made++;
-    for (let d = 0; d < deals; d++) {
-      const lv = deal(played, spec, r);
-      if (!lv) continue;
-      lv.fail = carelessFails(lv, r, 8);
-      lv.off = Math.abs(lv.fail - spec.target);
-      if (!best || lv.off < best.off) best = lv;
+  const base = { ...specFor(n), ...tweak };
+  // Some pictures make an easier puzzle than others whatever is done with
+  // the cannons, so a few pictures are tried and the best fit kept.
+  let best = null;
+  for (let p = 0; p < base.pictures; p++) {
+    const spec = { ...base };
+    const pic = pickPicture(n, spec, p);
+    const cannons = cannonsFor(pic, spec, rngFor(mix(n, 7 + p)));
+    spec.cols = Math.max(2, Math.min(spec.cols, Math.floor(cannons.length / 3)));
+    let made = 0;
+    for (let t = 0; t < spec.orders * 5 && made < spec.orders; t++) {
+      const r = rngFor(mix(n, 1000 + t + p * 100));
+      const played = arrange(pic, cannons, spec, r);
+      if (!played) continue;
+      made++;
+      for (let d = 0; d < spec.deals; d++) {
+        const lv = deal(played, spec, r);
+        if (!lv) continue;
+        lv.mash = masherWins(lv, r, 8);
+        lv.off = Math.abs(1 - lv.mash - spec.target);
+        if (!best || lv.off < best.off) best = Object.assign(lv, { name: pic.name, pattern: pic.pattern, alone: pic.alone, framed: pic.framed });
+      }
     }
+    if (best && best.off <= 0.13) break; // near enough
   }
   // Nothing worked out: build it the plain way, with no surprises.
-  const plain = { ...spec, mess: 0, soft: spec.slots - 1, pairs: 0, locks: 0 };
+  const plain = { ...base, mess: 0, soft: base.slots - 1, pairs: 0, locks: 0 };
   for (let t = 0; !best && t < 60; t++) {
     const r = rngFor(mix(n, 5000 + t));
+    const pic = pickPicture(n, plain, 0);
+    const cannons = cannonsFor(pic, plain, rngFor(mix(n, 7)));
+    plain.cols = Math.max(2, Math.min(base.cols, Math.floor(cannons.length / 3)));
     const played = arrange(pic, cannons, plain, r);
     best = played && deal(played, plain, r);
-    if (best) best.fail = 0;
+    if (best) Object.assign(best, { mash: 1, name: pic.name, pattern: pic.pattern, alone: pic.alone, framed: pic.framed });
   }
   if (!best) throw new Error(`Loop Shot level ${n} could not be built`);
   delete best.off;
-  return { n, v: VERSION, hard: spec.hard, name: pic.name, pattern: pic.pattern, alone: pic.alone, ...best };
+  return { n, v: VERSION, hard: base.hard, ...best };
 }

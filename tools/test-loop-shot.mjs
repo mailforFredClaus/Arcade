@@ -3,7 +3,7 @@
 
 import { makeLevel, plays, specFor } from '../games/loop-shot/js/levels.js';
 import { newGame, clone, step, settle, solve, play, moves, launch, front, pack, unpack, whyNot, trackFor, firstBlock, addSlot, SLOTS } from '../games/loop-shot/js/engine.js';
-import { ALL, PALETTE, paint } from '../games/loop-shot/js/pictures.js';
+import { ALL, PALETTE, COLOUR_NAMES, TOO_CLOSE, tooClose, paint } from '../games/loop-shot/js/pictures.js';
 
 // A sensible player who sees one lap ahead but no further: never sends a
 // cannon that would come back to no spot, sends whatever uses fewest
@@ -37,7 +37,7 @@ function sensibleFails(level, runs = 8) {
 
 const from = Number(process.argv[2] || 1);
 const to = Number(process.argv[3] || 150);
-let failures = 0, slowest = 0, total = 0, cells = 0, odd = 0, cannonCount = 0;
+let failures = 0, slowest = 0, total = 0, cells = 0, odd = 0, cannonCount = 0, mashed = 0, mashedOf = 0;
 const names = new Map();
 const fail = (what) => { failures++; console.log(`   FAIL: ${what}`); };
 
@@ -89,6 +89,28 @@ const fail = (what) => { failures++; console.log(`   FAIL: ${what}`); };
   if (f.over || f.slots.filter(Boolean).length !== 6) fail('an extra spot should rescue it');
 }
 
+// ---- colours ---------------------------------------------------------------------------
+
+// How different two colours look, measured the way the eye sees it (OKLab).
+function lab(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const r = lin(n >> 16), g = lin((n >> 8) & 255), b = lin(n & 255);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const k = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * k, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * k, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * k];
+}
+const apart = (a, b) => { const p = lab(PALETTE[a]), q = lab(PALETTE[b]); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+// Any two colours closer than this must be on the list of pairs that never
+// share a picture. (Brown and dark green come in just under, but are
+// different enough in hue to tell apart, and a tree needs both.)
+const NEAR = 0.16;
+for (let a = 1; a < PALETTE.length; a++) for (let b = a + 1; b < PALETTE.length; b++) {
+  if (apart(a, b) < NEAR && !tooClose(a, b) && !(a === 12 && b === 14)) fail(`${COLOUR_NAMES[a]} and ${COLOUR_NAMES[b]} look alike (${apart(a, b).toFixed(3)}) but may share a picture`);
+}
+if (TOO_CLOSE.some(([a, b]) => !PALETTE[a] || !PALETTE[b])) fail('the list of look-alike colours names a colour that is not there');
+
 // ---- pictures ------------------------------------------------------------------------
 
 for (const m of ALL) {
@@ -97,7 +119,7 @@ for (const m of ALL) {
     let a = 1;
     const r = () => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return a / 4294967296; };
     r.pick = (l) => l[Math.floor(r() * l.length)];
-    for (const o of [{ maxColours: 8 }, { maxColours: 7, fine: true, unit: 10 }, { maxColours: 8, fine: true, unit: 10, alone: true }]) {
+    for (const o of [{ maxColours: 8 }, { maxColours: 7, fine: true, unit: 10 }, { maxColours: 8, fine: true, unit: 10, alone: true }, { maxColours: 8, fine: true, unit: 10, frame: 2 }]) {
       const pic = paint(m, w, r, o);
       const what = `${m.name} at ${w}${o.alone ? ' alone' : ''}`;
       if (pic.cells.length !== pic.w * pic.h) fail(`${what} is the wrong size`);
@@ -107,6 +129,7 @@ for (const m of ALL) {
       colours.delete(0);
       if (colours.size < 2) fail(`${what} is one colour`);
       if (colours.size > o.maxColours) fail(`${what} has ${colours.size} colours`);
+      for (const a of colours) for (const b of colours) if (a < b && tooClose(a, b)) fail(`${what} has ${COLOUR_NAMES[a]} and ${COLOUR_NAMES[b]}, which look alike`);
       if (pic.alone) {
         // Trimmed: something in every outside row and column.
         const row = (y) => pic.cells.subarray(y * pic.w, (y + 1) * pic.w).some((c) => c);
@@ -140,6 +163,8 @@ for (let n = from; n <= to; n++) {
   for (const c of all) shots.set(c.c, (shots.get(c.c) || 0) + c.ammo);
   if (blocks.size !== shots.size || [...blocks].some(([c, k]) => shots.get(c) !== k)) problems.push('shots and blocks do not match');
   if (blocks.size > spec.maxColours) problems.push('too many colours');
+  for (const a of blocks.keys()) for (const b of blocks.keys()) if (a < b && tooClose(a, b)) problems.push(`${COLOUR_NAMES[a]} and ${COLOUR_NAMES[b]} look alike`);
+  if (lv.slots !== spec.slots || (n >= 5 && lv.slots > 4)) problems.push('the wrong number of waiting spots');
   if (new Set(all.map((c) => c.id)).size !== all.length) problems.push('two cannons share a number');
   if (lv.cols.some((col) => !col.length)) problems.push('an empty column');
   if (lv.w > 32 || lv.h > 36) problems.push('too big for the screen');
@@ -147,6 +172,7 @@ for (let n = from; n <= to; n++) {
   cells += blocks.size && [...blocks.values()].reduce((a, b) => a + b, 0);
   odd += all.filter((c) => c.ammo % 5).length;
   cannonCount += all.length;
+  if (n >= 7) { mashed += lv.mash; mashedOf++; }
 
   // Chains come in twos, in different columns; mysteries are never at the front.
   const pairs = new Map();
@@ -216,10 +242,10 @@ for (let n = from; n <= to; n++) {
 
   const tag = lv.hard ? 'HARD' : '    ';
   const extras = `${pairs.size ? `${pairs.size} chained ` : ''}${lv.locks ? `${lv.locks} locked ` : ''}${all.some((c) => c.hid) ? 'mystery' : ''}`;
-  const line = `L${String(n).padStart(4)} ${tag} ${(lv.name + (lv.alone ? ' (alone)' : '')).padEnd(20)} ${String(lv.w).padStart(2)}x${String(lv.h).padEnd(2)} ${String(lv.cells.filter((c) => c).length).padStart(4)} blocks, ${blocks.size} colours, ${String(all.length).padStart(2)} cannons in ${lv.cols.length}, ${String(lv.solution.length).padStart(2)} moves, loses: careless ${String(Math.round(lv.fail * 100)).padStart(3)}% sensible ${String(Math.round(sensibleFails(lv) * 100)).padStart(3)}%, ${ms.toFixed(0).padStart(4)} ms  ${extras}`;
+  const line = `L${String(n).padStart(4)} ${tag} ${(lv.name + (lv.alone ? ' (alone)' : '')).padEnd(20)} ${String(lv.w).padStart(2)}x${String(lv.h).padEnd(2)} ${String(lv.cells.filter((c) => c).length).padStart(4)} blocks, ${blocks.size} colours, ${String(all.length).padStart(2)} cannons in ${lv.cols.length}, ${String(lv.solution.length).padStart(2)} moves, ${lv.slots} spots, loses: random tapper ${String(Math.round((1 - lv.mash) * 100)).padStart(3)}% sensible ${String(Math.round(sensibleFails(lv) * 100)).padStart(3)}%, ${ms.toFixed(0).padStart(4)} ms  ${extras}`;
   if (problems.length) { failures++; console.log(`${line}\n   FAIL: ${problems.join('; ')}`); }
   else if (n === from || n === to || n % 10 === 0 || n <= 25) console.log(line);
 }
 
-console.log(`\n${to - from + 1} levels, ${failures} failed, slowest ${slowest.toFixed(0)} ms, average ${(total / (to - from + 1)).toFixed(0)} ms, ${names.size} different pictures, ${Math.round(cells / (to - from + 1))} blocks a level, ${Math.round((100 * odd) / cannonCount)}% of cannons with an odd number of shots`);
+console.log(`\n${to - from + 1} levels, ${failures} failed, slowest ${slowest.toFixed(0)} ms, average ${(total / (to - from + 1)).toFixed(0)} ms, ${names.size} different pictures, ${Math.round(cells / (to - from + 1))} blocks a level, ${Math.round((100 * odd) / cannonCount)}% of cannons with an odd number of shots, random tapping wins ${mashedOf ? Math.round((100 * mashed) / mashedOf) : 0}% of the time from level 7`);
 process.exit(failures ? 1 : 0);
