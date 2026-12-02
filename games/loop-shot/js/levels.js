@@ -13,7 +13,7 @@ import { ALL, paint } from './pictures.js';
 
 // Raise this whenever a change would give a different puzzle for the same
 // number, so a half-played level saved by the old version isn't resumed.
-export const VERSION = 1;
+export const VERSION = 2;
 
 function mix(a, b) {
   let x = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
@@ -45,19 +45,24 @@ function shuffle(list, r) {
 
 // ---- how big and how hard ----------------------------------------------------
 
-const SIDE = [[1, 6], [2, 7], [3, 8], [6, 9], [9, 10], [12, 11], [16, 12], [23, 13], [31, 14], [44, 15], [60, 16], [85, 17], [120, 18]];
+// How many blocks across, from which level. It grows quickly: by level 10
+// a picture has a few hundred blocks, and later ones close to a thousand.
+const SIDE = [[1, 8], [2, 9], [3, 10], [4, 12], [5, 14], [7, 16], [9, 18], [12, 20], [16, 22], [22, 24], [30, 26], [45, 28], [70, 30]];
+const WIDEST = 32, TALLEST = 36;
 
 export function specFor(n) {
   const hard = n >= 10 && n % 5 === 0;
-  let side = 6;
+  let side = 8;
   for (const [from, s] of SIDE) if (n >= from) side = s;
-  if (hard) side = Math.min(22, side + (n % 25 === 0 ? 4 : 2));
+  if (hard) side = Math.min(WIDEST, side + (n % 25 === 0 ? 4 : 2));
   return {
     n, hard, side,
-    maxColours: side <= 6 ? 3 : side <= 8 ? 4 : side <= 10 ? 5 : side <= 12 ? 6 : 8,
-    cols: n <= 2 ? 2 : n < 26 ? 3 : 4,
-    // How many shots a cannon usually carries.
-    chunk: side <= 7 ? 6 : side <= 9 ? 8 : side <= 12 ? 10 : side <= 15 ? 15 : 20,
+    maxColours: side <= 8 ? 3 : side <= 10 ? 4 : side <= 12 ? 5 : side <= 14 ? 6 : side <= 20 ? 7 : 8,
+    cols: n <= 2 ? 2 : n < 6 ? 3 : n < 20 || n % 3 ? 4 : 5,
+    // Bigger pictures are outlined and shaded, and each colour is nudged to
+    // a round number of blocks (so cannons carry 20 or 40 shots, not 23).
+    fine: side >= 16,
+    unit: side >= 16 ? 10 : side >= 12 ? 5 : 0,
     // How often the builder sends a cannon before it can finish (or before
     // it can hit anything at all), so that it has to wait.
     mess: n < 4 ? 0 : hard ? 0.9 : Math.min(0.6, 0.15 + n * 0.008),
@@ -89,30 +94,54 @@ function turn(list, n, salt) {
 }
 
 function pickPicture(n, spec) {
-  const r = rngFor(mix(n, 99));
   const { side, maxColours } = spec;
+  const fresh = () => {
+    const r = rngFor(mix(n, 99));
+    if (n <= 6) r.from = [3, 5, 9, 6, 4, 10, 11, 1]; // the first few in plain bright colours
+    return r;
+  };
   let m;
-  if (n <= 6) r.from = [3, 5, 9, 6, 4, 10, 11, 1]; // the first few in plain bright colours
   if (n <= 3) m = named(['Rings', 'Quarters', 'Plus'][n - 1]);
-  else if (side < 10 || n % 7 === 3) m = turn(PATTERNS, n, 5);
+  else if (n % 7 === 3) m = turn(PATTERNS, n, 5);
   else m = turn(PICTURES.filter((p) => p.min <= side), n, 6);
-  return paint(m, side, r, maxColours);
+  // About half the pictures that can are shown standing alone, with no backdrop.
+  const o = { maxColours, fine: spec.fine, unit: spec.unit, alone: spec.fine && rngFor(mix(n, 98))() < 0.5 };
+  let pic = paint(m, side, fresh(), o);
+  // (Not the wide flat ones, which would leave half the screen empty.)
+  if (pic.alone && pic.h < pic.w * 0.75) {
+    o.alone = false;
+    pic = paint(m, side, fresh(), o);
+  }
+  if (pic.alone) {
+    // Without its backdrop it has fewer blocks: draw it bigger to make up.
+    const grow = Math.sqrt((side * side) / (pic.w * pic.h));
+    for (let w = Math.round(side * grow); grow > 1.06 && w > side; w--) {
+      const again = paint(m, w, fresh(), o);
+      if (again.w <= WIDEST && again.h <= TALLEST) { pic = again; break; }
+    }
+  }
+  return pic;
 }
 
 // ---- the cannons ---------------------------------------------------------------
 
-// Shots for every block, split into cannons of about spec.chunk each.
+// Shots for every block, split between cannons: about 10 each on a small
+// picture, 20 on a middling one and 40 on a big one, with a few of other sizes.
 function cannonsFor(pic, spec, r) {
   const counts = new Map();
-  for (const c of pic.cells) counts.set(c, (counts.get(c) || 0) + 1);
-  const S = spec.chunk, out = [];
+  let blocks = 0;
+  for (const c of pic.cells) if (c) { counts.set(c, (counts.get(c) || 0) + 1); blocks++; }
+  const S = blocks < 90 ? 8 : blocks < 280 ? 10 : blocks < 700 ? 20 : 40, out = [];
   for (const c of [...counts.keys()].sort((a, b) => a - b)) {
     const total = counts.get(c);
     const k = Math.max(1, Math.round(total / S));
     const sizes = new Array(k).fill(S);
     sizes[k - 1] = total - S * (k - 1);
-    // Now and then two are joined into a big one.
-    if (k >= 3 && r() < 0.4) sizes.splice(0, 2, sizes[0] + sizes[1]);
+    if (S < 40) {
+      // Now and then two are joined into a big one.
+      if (k >= 3 && r() < 0.5) sizes.splice(0, 2, 2 * S);
+      if (k >= 6 && r() < 0.5) sizes.splice(1, 2, 2 * S);
+    } else if (k >= 2 && r() < 0.5) sizes.splice(0, 1, S / 2, S / 2); // ... or one split in two
     for (const ammo of sizes) out.push({ c, ammo });
   }
   return out;
@@ -311,6 +340,7 @@ export function makeLevel(n, tweak) {
   const spec = { ...specFor(n), ...tweak };
   const pic = pickPicture(n, spec);
   const cannons = cannonsFor(pic, spec, rngFor(mix(n, 7)));
+  spec.cols = Math.max(2, Math.min(spec.cols, Math.floor(cannons.length / 3)));
   const orders = n < 8 ? 1 : 2, deals = n < 8 ? 3 : spec.hard ? 5 : 4;
   let best = null, made = 0;
   for (let t = 0; t < orders * 5 && made < orders; t++) {
@@ -336,5 +366,5 @@ export function makeLevel(n, tweak) {
   }
   if (!best) throw new Error(`Loop Shot level ${n} could not be built`);
   delete best.off;
-  return { n, v: VERSION, hard: spec.hard, name: pic.name, pattern: pic.pattern, ...best };
+  return { n, v: VERSION, hard: spec.hard, name: pic.name, pattern: pic.pattern, alone: pic.alone, ...best };
 }

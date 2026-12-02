@@ -46,6 +46,9 @@ export function trackFor(w, h) {
   const total = t;
   const laneAt = new Int16Array(total + 2).fill(-1);
   for (let i = 0; i < L; i++) laneAt[fireAt[i]] = i;
+  // The next lane a cannon at each tick will come to (L once it's past them all).
+  const nextLane = new Int16Array(total + 2).fill(L);
+  for (let i = L - 1; i >= 0; i--) for (let k = fireAt[i] - 1; k >= (i ? fireAt[i - 1] : 0); k--) nextLane[k] = i;
   // How each lane looks into the picture: first cell, step, and how many.
   const start = new Int32Array(L), stride = new Int32Array(L), count = new Int32Array(L);
   for (let i = 0; i < L; i++) {
@@ -54,7 +57,7 @@ export function trackFor(w, h) {
     else if (i < 2 * w + h) { start[i] = w - 1 - (i - w - h); stride[i] = w; count[i] = h; }
     else { start[i] = (i - 2 * w - h) * w; stride[i] = 1; count[i] = w; }
   }
-  tr = { w, h, L, corner, lead, gap, base, fireAt, laneAt, total, start, stride, count };
+  tr = { w, h, L, corner, lead, gap, base, fireAt, laneAt, nextLane, total, start, stride, count };
   tracks.set(id, tr);
   return tr;
 }
@@ -224,8 +227,38 @@ export function step(s, ev) {
 
 // Let everything on the loop finish its lap.
 export function settle(s) {
-  while (!s.over && (s.belt.length || s.pending.length)) step(s);
+  while (!s.over && (s.belt.length || s.pending.length)) {
+    if (s.belt.length === 1 && !s.pending.length) lap(s);
+    else step(s);
+  }
   return s;
+}
+
+// A cannon alone on the loop finishes its lap in one go. It comes to
+// exactly what stepping it round tick by tick would (the tests check).
+function lap(s) {
+  const tr = s.tr, b = s.belt[0], cells = s.cells;
+  for (let lane = tr.nextLane[b.pos]; lane < tr.L; lane++) {
+    const p = firstBlock(cells, tr, lane);
+    if (p < 0 || cells[p] !== b.c) continue;
+    cells[p] = 0;
+    s.left--;
+    b.ammo--;
+    const key = s.keyAt ? s.keyAt[p] : 0;
+    if (key && (s.locked >> key) & 1) s.locked &= ~(1 << key);
+    if (b.ammo === 0) {
+      s.tick += tr.fireAt[lane] - b.pos;
+      s.belt = [];
+      if (s.left === 0) s.over = 'won';
+      return;
+    }
+  }
+  s.tick += tr.total - b.pos;
+  b.pos = tr.total;
+  const k = s.slots.indexOf(null);
+  if (k < 0) { s.over = 'lost'; return; }
+  s.slots[k] = { id: b.id, c: b.c, ammo: b.ammo };
+  s.belt = [];
 }
 
 // ---- working out what to do ----------------------------------------------------

@@ -419,10 +419,11 @@ function layout() {
     if (panelH >= availH * 0.5 || q <= 30) break;
     q = Math.max(30, q * 0.92);
   }
-  const pad = 44;
-  const cell = Math.min((cw - 16 - 2 * pad) / w, (panelH - 2 * pad) / h, 46);
+  // Room round the picture for the loop: less on a big picture, where every bit counts.
+  const pad = Math.max(w, h) > 20 ? 37 : 44;
+  const cell = Math.min((cw - 12 - 2 * pad) / w, (panelH - 2 * pad) / h, 46);
   const bc = clamp(cell * 1.5, 22, 32); // a cannon on the loop
-  const o = bc / 2 + 7; // the loop's distance from the picture
+  const o = bc / 2 + (pad < 40 ? 5.5 : 7); // the loop's distance from the picture
   const bw = cell * w, bh = cell * h;
   const pw = bw + 2 * pad, ph = bh + 2 * pad;
   const px = x0 + (cw - pw) / 2, py = top + Math.max(0, (panelH - ph) / 2);
@@ -928,11 +929,12 @@ function draw(now) {
 
 // The level's picture as a little image.
 function thumb(lv) {
-  const c = document.createElement('canvas'), s = 6;
+  const c = document.createElement('canvas'), s = lv.w > 20 ? 4 : 6;
   c.width = lv.w * s;
   c.height = lv.h * s;
   const t = c.getContext('2d');
   for (let i = 0; i < lv.cells.length; i++) {
+    if (!lv.cells[i]) continue;
     t.fillStyle = PALETTE[lv.cells[i]];
     t.fillRect((i % lv.w) * s, Math.floor(i / lv.w) * s, s, s);
   }

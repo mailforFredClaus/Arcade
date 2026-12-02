@@ -37,7 +37,7 @@ function sensibleFails(level, runs = 8) {
 
 const from = Number(process.argv[2] || 1);
 const to = Number(process.argv[3] || 150);
-let failures = 0, slowest = 0, total = 0;
+let failures = 0, slowest = 0, total = 0, cells = 0, odd = 0, cannonCount = 0;
 const names = new Map();
 const fail = (what) => { failures++; console.log(`   FAIL: ${what}`); };
 
@@ -97,10 +97,23 @@ for (const m of ALL) {
     let a = 1;
     const r = () => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return a / 4294967296; };
     r.pick = (l) => l[Math.floor(r() * l.length)];
-    const pic = paint(m, w, r, 8);
-    if (pic.cells.length !== pic.w * pic.h) fail(`${m.name} is the wrong size`);
-    if (pic.cells.some((c) => !c || !PALETTE[c])) fail(`${m.name} at ${w} has a gap or an unknown colour`);
-    if (new Set(pic.cells).size < 2) fail(`${m.name} at ${w} is one colour`);
+    for (const o of [{ maxColours: 8 }, { maxColours: 7, fine: true, unit: 10 }, { maxColours: 8, fine: true, unit: 10, alone: true }]) {
+      const pic = paint(m, w, r, o);
+      const what = `${m.name} at ${w}${o.alone ? ' alone' : ''}`;
+      if (pic.cells.length !== pic.w * pic.h) fail(`${what} is the wrong size`);
+      if (pic.cells.some((c) => c && !PALETTE[c])) fail(`${what} has an unknown colour`);
+      if (!pic.alone && pic.cells.some((c) => !c)) fail(`${what} has a gap`);
+      const colours = new Set(pic.cells);
+      colours.delete(0);
+      if (colours.size < 2) fail(`${what} is one colour`);
+      if (colours.size > o.maxColours) fail(`${what} has ${colours.size} colours`);
+      if (pic.alone) {
+        // Trimmed: something in every outside row and column.
+        const row = (y) => pic.cells.subarray(y * pic.w, (y + 1) * pic.w).some((c) => c);
+        const col = (x) => pic.cells.some((c, i) => c && i % pic.w === x);
+        if (!row(0) || !row(pic.h - 1) || !col(0) || !col(pic.w - 1)) fail(`${what} has an empty edge`);
+      }
+    }
   }
 }
 
@@ -122,13 +135,18 @@ for (let n = from; n <= to; n++) {
 
   // A shot for every block, colour by colour.
   const blocks = new Map(), shots = new Map();
-  for (const c of lv.cells) blocks.set(c, (blocks.get(c) || 0) + 1);
+  for (const c of lv.cells) if (c) blocks.set(c, (blocks.get(c) || 0) + 1);
   const all = lv.cols.flat();
   for (const c of all) shots.set(c.c, (shots.get(c.c) || 0) + c.ammo);
   if (blocks.size !== shots.size || [...blocks].some(([c, k]) => shots.get(c) !== k)) problems.push('shots and blocks do not match');
   if (blocks.size > spec.maxColours) problems.push('too many colours');
   if (new Set(all.map((c) => c.id)).size !== all.length) problems.push('two cannons share a number');
   if (lv.cols.some((col) => !col.length)) problems.push('an empty column');
+  if (lv.w > 32 || lv.h > 36) problems.push('too big for the screen');
+  if (lv.keyAt && lv.keyAt.some((k, p) => k && !lv.cells[p])) problems.push('a key in an empty space');
+  cells += blocks.size && [...blocks.values()].reduce((a, b) => a + b, 0);
+  odd += all.filter((c) => c.ammo % 5).length;
+  cannonCount += all.length;
 
   // Chains come in twos, in different columns; mysteries are never at the front.
   const pairs = new Map();
@@ -156,6 +174,23 @@ for (let n = from; n <= to; n++) {
     if (s.over !== 'won') problems.push('the found answer does not finish it');
   }
 
+  // A lap worked out in one go must come to the same as stepping it round.
+  {
+    let s = newGame(lv), a = n;
+    for (let t = 0; t < 40 && !s.over; t++) {
+      const ms = moves(s);
+      if (!ms.length) break;
+      a = (Math.imul(a, 1103515245) + 12345) >>> 0;
+      const m = ms[a % ms.length];
+      const slow = clone(s);
+      play(slow, m);
+      while (!slow.over && (slow.belt.length || slow.pending.length)) step(slow);
+      play(s, m);
+      settle(s);
+      if (JSON.stringify(pack(s)) !== JSON.stringify(pack(slow))) { problems.push('a lap in one go differs from stepping'); break; }
+    }
+  }
+
   // Sending everything as fast as the loop allows must never break the
   // sums, and saving and loading half way must give the same game back.
   {
@@ -181,10 +216,10 @@ for (let n = from; n <= to; n++) {
 
   const tag = lv.hard ? 'HARD' : '    ';
   const extras = `${pairs.size ? `${pairs.size} chained ` : ''}${lv.locks ? `${lv.locks} locked ` : ''}${all.some((c) => c.hid) ? 'mystery' : ''}`;
-  const line = `L${String(n).padStart(4)} ${tag} ${lv.name.padEnd(13)} ${String(lv.w).padStart(2)}x${String(lv.h).padEnd(2)} ${blocks.size} colours, ${String(all.length).padStart(2)} cannons in ${lv.cols.length}, ${String(lv.solution.length).padStart(2)} moves, loses: careless ${String(Math.round(lv.fail * 100)).padStart(3)}% sensible ${String(Math.round(sensibleFails(lv) * 100)).padStart(3)}%, ${ms.toFixed(0).padStart(4)} ms  ${extras}`;
+  const line = `L${String(n).padStart(4)} ${tag} ${(lv.name + (lv.alone ? ' (alone)' : '')).padEnd(20)} ${String(lv.w).padStart(2)}x${String(lv.h).padEnd(2)} ${String(lv.cells.filter((c) => c).length).padStart(4)} blocks, ${blocks.size} colours, ${String(all.length).padStart(2)} cannons in ${lv.cols.length}, ${String(lv.solution.length).padStart(2)} moves, loses: careless ${String(Math.round(lv.fail * 100)).padStart(3)}% sensible ${String(Math.round(sensibleFails(lv) * 100)).padStart(3)}%, ${ms.toFixed(0).padStart(4)} ms  ${extras}`;
   if (problems.length) { failures++; console.log(`${line}\n   FAIL: ${problems.join('; ')}`); }
   else if (n === from || n === to || n % 10 === 0 || n <= 25) console.log(line);
 }
 
-console.log(`\n${to - from + 1} levels, ${failures} failed, slowest ${slowest.toFixed(0)} ms, average ${(total / (to - from + 1)).toFixed(0)} ms, ${names.size} different pictures`);
+console.log(`\n${to - from + 1} levels, ${failures} failed, slowest ${slowest.toFixed(0)} ms, average ${(total / (to - from + 1)).toFixed(0)} ms, ${names.size} different pictures, ${Math.round(cells / (to - from + 1))} blocks a level, ${Math.round((100 * odd) / cannonCount)}% of cannons with an odd number of shots`);
 process.exit(failures ? 1 : 0);
