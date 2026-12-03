@@ -424,6 +424,33 @@ function play(a, name, k) {
       tone(a, { f: 330, f2: 660, type: 'triangle', d: 0.18, g: 0.1 });
       tone(a, { f: 990, type: 'triangle', t: 0.14, d: 0.2, g: 0.07 });
       break;
+    // Loop Shot.
+    case 'ls-thud':
+      // The first shot of a volley: a soft thump from the barrel.
+      tone(a, { f: 170, f2: 62, d: 0.11, g: 0.26 });
+      hiss(a, { d: 0.07, g: 0.07, f0: 1400, f1: 420, q: 0.8 });
+      break;
+    case 'ls-done':
+      // A cannon has used its last shot: three quick bright notes.
+      [784, 1047, 1568].forEach((f, i) => tone(a, { f, type: 'triangle', t: 0.03 + i * 0.055, d: 0.16, g: 0.085 }));
+      break;
+    case 'ls-star': {
+      // A star landing (k: which one), each a step higher, with a shimmer.
+      const f = 880 * 2 ** ((Math.min(4, k) * 4) / 12);
+      tone(a, { f, type: 'triangle', d: 0.22, g: 0.14 });
+      tone(a, { f: f * 2, t: 0.03, d: 0.3, g: 0.06 });
+      hiss(a, { d: 0.22, g: 0.05, f0: 6000, f1: 9000, q: 4 });
+      break;
+    }
+    case 'ls-build':
+      // The picture being stacked up at the start of a level.
+      [392, 494, 587, 784].forEach((f, i) => tone(a, { f, type: 'triangle', t: i * 0.085, d: 0.11, g: 0.05 }));
+      break;
+    case 'ls-warn':
+      // Every waiting spot is taken.
+      tone(a, { f: 392, type: 'square', d: 0.09, g: 0.045 });
+      tone(a, { f: 311, type: 'square', t: 0.12, d: 0.14, g: 0.045 });
+      break;
   }
 }
 
