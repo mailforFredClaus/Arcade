@@ -291,8 +291,11 @@ export const play = (s, a) => (a.k === 'c' ? launch(s, a.i) : relaunch(s, a.i));
 
 // Finds a way to finish from here, sending one cannon (or chained pair) at a
 // time and letting it finish its lap. s must have an empty loop.
+// rank, if given, says for each cannon (by id) when the level's own answer
+// sends it: the search tries that cannon first, which finds the way quickly
+// from anywhere near the answer.
 // Returns the moves, null if there is no way, or undefined if it gave up.
-export function solve(s0, budget = 3000) {
+export function solve(s0, budget = 3000, rank = null) {
   const seen = new Set();
   let nodes = 0, gaveUp = false;
   const keyOf = (s) => {
@@ -318,6 +321,12 @@ export function solve(s0, budget = 3000) {
       if (a.k === 's' && !hits) continue; // round again for nothing
       opts.push({ a, t, score: hits - 100 * (waiting(t) - used) });
     }
+    if (rank) {
+      // The cannon the answer would send next is at the front of some column.
+      let next = null;
+      for (const o of opts) if (o.a.k === 'c' && (!next || rank[front(s, o.a.i).id] < rank[front(s, next.a.i).id])) next = o;
+      if (next) next.score += 150;
+    }
     opts.sort((x, y) => y.score - x.score);
     for (const o of opts) {
       const r = dfs(o.t);
@@ -328,6 +337,22 @@ export function solve(s0, budget = 3000) {
   };
   const r = dfs(clone(s0));
   return r || (gaveUp ? undefined : null);
+}
+
+// For each cannon (by id), its place in the order the level's own answer
+// first sends them. (For `solve`.)
+export function answerRank(level) {
+  const rank = [];
+  const s = newGame(level);
+  let k = 0;
+  for (const a of level.solution) {
+    const sent = play(s, a);
+    if (!sent) break;
+    if (a.k === 'c') for (const c of sent) rank[c.id] = k++;
+    settle(s);
+  }
+  for (const col of level.cols) for (const c of col) if (rank[c.id] === undefined) rank[c.id] = k++;
+  return rank;
 }
 
 // ---- saving ------------------------------------------------------------------------

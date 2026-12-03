@@ -1,6 +1,6 @@
 // Loop Shot: send cannons round the picture until every block is gone.
 
-import { TPL, WALL, newGame, clone, step, settle, solve, launch, relaunch, addSlot, whyNot, mateCol, front, onLoop, waiting, pack, unpack, moves, play } from './engine.js'; // (levels) WALL
+import { TPL, WALL, firstBlock, answerRank, newGame, clone, step, settle, solve, launch, relaunch, addSlot, whyNot, mateCol, front, onLoop, waiting, pack, unpack, moves, play } from './engine.js'; // (levels) WALL
 import { makeLevel, VERSION } from './levels.js';
 import { PALETTE } from './pictures.js';
 import { store, sfx, haptic, unlockAudio, lockViewport, registerOffline } from '../../../shared/arcade.js';
@@ -56,6 +56,7 @@ let visLocked = 0; // the locks as drawn (open once the key has flown over)
 let visArmour = null; // (levels) the armour as drawn (a plate stays until the shot that cracks it lands)
 let undoStack = [];
 let plan = null; // moves known to finish the level from here, if any
+let rank = null; // when the level's own answer sends each cannon (it guides Hint)
 let hintMove = null; // { a, at }
 let warned = false; // already said this position is a dead end
 let ahead = null; // the next level, built in the background while this one is played
@@ -111,6 +112,7 @@ function startLevel(n, resume = false) {
   const fresh = !state;
   if (fresh) state = newGame(level);
   plan = fresh ? level.solution.slice() : null;
+  rank = answerRank(level);
   moveCount = fresh ? 0 : (p.moves || 0);
   aids = fresh ? { undo: false, help: false } : Object.assign({ undo: false, help: false }, p.aids);
   undoStack = [];
@@ -288,15 +290,42 @@ function updateHud() {
 const running = () => state && !state.over && !ui.isOpen() && onLoop(state) > 0;
 const ev = [];
 
+// How many ticks until anything on the loop next has something to do: a
+// shot to fire, or a cannon to set off or come home.
+function ticksToAction() {
+  if (state.pending.length) return 0;
+  const tr = state.tr;
+  let soon = Infinity;
+  for (const b of state.belt) {
+    soon = Math.min(soon, tr.total - b.pos);
+    for (let lane = tr.nextLane[b.pos]; lane < tr.L; lane++) {
+      const d = tr.fireAt[lane] - b.pos;
+      if (d >= soon) break;
+      const p = firstBlock(state.cells, tr, lane);
+      if (p >= 0 && state.cells[p] === b.c) { soon = d; break; }
+    }
+  }
+  return soon;
+}
+
+// Time hurries along while every cannon on the loop is just riding past
+// things it can't shoot (steel, other colours, empty space), and eases back
+// to normal a few rows before the next shot or the gatehouse.
+let warp = 1, beltPx = 0;
+const HURRY = 3.2;
+
 function advance(dt, now) {
-  acc += (dt * tps) / 1000;
+  const want = ticksToAction() > 3.5 * TPL ? HURRY : 1;
+  warp += (want - warp) * Math.min(1, dt / (want > warp ? 220 : 70));
+  acc += (dt * tps * warp) / 1000;
+  beltPx += dt * 0.06 * warp;
   while (acc >= 1 && running()) {
     acc -= 1;
     ev.length = 0;
     step(state, ev);
     if (ev.length) happen(now);
   }
-  if (!running()) acc = 0;
+  if (!running()) { acc = 0; warp = 1; }
 }
 
 function happen(now) {
@@ -361,7 +390,7 @@ function happen(now) {
 function checkDeadEnd() {
   if (!state || state.over || onLoop(state) || warned || ui.isOpen()) return;
   if (plan) return;
-  const found = solve(state, 500);
+  const found = solve(state, 500, rank);
   if (found) plan = found;
   else if (found === null) {
     warned = true;
@@ -433,7 +462,7 @@ function hint() {
     }
     if (base.over === 'won') { toast('Nearly there. Sit back.'); return; }
   }
-  let p = !busy && plan ? plan : solve(base, 6000);
+  let p = !busy && plan ? plan : solve(base, 12000, rank);
   if (p === null) {
     toast(spareUsed() ? 'No way to finish from here. Undo a few moves.' : 'No way to finish from here. Undo a few moves, or use the spare spot.', 3400);
     sfx('nope');
@@ -1147,7 +1176,7 @@ function draw(now, dt = 16) {
 
   // The track on the move: slats sliding round, and arrows showing the way.
   const tr = state.tr, perPx = TPL / cell;
-  const travel = going ? now * 0.06 : 0; // px the belt has moved
+  const travel = beltPx; // px the belt has moved
   g.lineWidth = 2 * half - 10;
   g.strokeStyle = hard ? 'rgba(236, 170, 255, .12)' : 'rgba(150, 165, 255, .14)';
   g.setLineDash([2.5, 11.5]);
