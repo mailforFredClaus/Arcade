@@ -30,6 +30,9 @@ export const COLOUR_NAMES = [
   '', 'white', 'black', 'red', 'orange', 'yellow', 'green', 'teal', 'light blue', 'blue', 'purple', 'pink', 'brown', 'grey', 'dark green', 'cream', 'navy', 'maroon', 'magenta',
 ];
 
+// A steel block: not a colour at all (see the engine).
+export const WALL = 31;
+
 const W = 1, K = 2, R = 3, O = 4, Y = 5, G = 6, T = 7, S = 8, B = 9, P = 10, N = 11, BR = 12, GY = 13, DG = 14, C = 15, NV = 16, MR = 17, MG = 18;
 
 // Colours too alike to tell apart at a glance, as cannons side by side.
@@ -100,6 +103,17 @@ class Pic {
     for (let y = y0; y < y0 + k; y++) for (let x = x0; x < x0 + k; x++) px[y * w + x] = c;
   }
   cells(points, c) { for (const [u, v] of points) this.cell(u, v, c); }
+  // A straight stroke from one point to another, t wide (a share of the width).
+  line(ax, ay, bx, by, t, c) {
+    const { w, h } = this;
+    const px = (bx - ax) * w, py = (by - ay) * h, len2 = px * px + py * py || 1;
+    this.each((u, v) => {
+      const qx = (u - ax) * w, qy = (v - ay) * h;
+      let k = (qx * px + qy * py) / len2;
+      k = k < 0 ? 0 : k > 1 ? 1 : k;
+      return sq(qx - k * px) + sq(qy - k * py) <= sq((t * w) / 2) ? c : 0;
+    });
+  }
   frame(c, t = 1) {
     const { w, h } = this;
     this.each((u, v, x, y) => (Math.min(x, y, w - 1 - x, h - 1 - y) < t ? c : 0));
@@ -118,6 +132,11 @@ const band = (p) => Math.max(1, Math.round(Math.min(p.w, p.h) / 7));
 const PATTERNS = [
   { name: 'Rings', draw(p, r, k) {
     const col = tones(r, k), t = p.w >= 11 ? 2 : 1;
+    p.each((u, v, x, y) => col[Math.floor(Math.min(x, y, p.w - 1 - x, p.h - 1 - y) / t) % k]);
+  } },
+  { name: 'Onion', draw(p, r, k) {
+    // Thin rings in more colours than Rings: a long way in, one skin at a time.
+    const col = tones(r, k), t = p.w >= 28 ? 2 : 1;
     p.each((u, v, x, y) => col[Math.floor(Math.min(x, y, p.w - 1 - x, p.h - 1 - y) / t) % k]);
   } },
   { name: 'Diamond', draw(p, r, k) {
@@ -530,6 +549,558 @@ const PICTURES = [
     p.rect(0.14, 0.86, 0.5, 1, B);
     p.mirror();
   } },
+  { name: 'Fox', alone: true, min: 12, draw(p, r) {
+    p.fill(r.pick([S, T, G, B]));
+    p.tri(0.08, 0.46, 0.14, 0.04, 0.44, 0.3, O);
+    p.tri(0.15, 0.34, 0.18, 0.14, 0.33, 0.28, K);
+    p.tri(0.08, 0.5, 0.92, 0.5, 0.5, 0.98, W);
+    p.each((u, v) => (sq((u - 0.5) / 0.43) + sq((v - 0.5) / 0.3) <= 1 && v < 0.56 ? O : 0));
+    p.tri(0.26, 0.5, 0.74, 0.5, 0.5, 0.9, O);
+    p.ell(0.33, 0.48, 0.05, 0.07, K);
+    p.mirror();
+    p.ell(0.5, 0.9, 0.075, 0.055, K);
+  } },
+  { name: 'Bear', alone: true, min: 11, draw(p, r) {
+    p.fill(r.pick([S, G, T, P]));
+    p.disc(0.21, 0.23, 0.14, BR);
+    p.disc(0.21, 0.23, 0.065, C);
+    p.ell(0.5, 0.57, 0.41, 0.37, BR);
+    p.ell(0.5, 0.72, 0.19, 0.15, C);
+    p.ell(0.34, 0.5, 0.05, 0.065, K);
+    p.mirror();
+    p.ell(0.5, 0.66, 0.075, 0.05, K);
+  } },
+  { name: 'Panda', alone: true, min: 11, draw(p, r) {
+    p.fill(r.pick([G, T, S, N, O]));
+    p.disc(0.2, 0.22, 0.14, K);
+    p.ell(0.5, 0.57, 0.43, 0.37, W);
+    p.ell(0.31, 0.52, 0.105, 0.135, K);
+    p.cell(0.33, 0.51, W);
+    p.mirror();
+    p.ell(0.5, 0.7, 0.065, 0.045, K);
+  } },
+  { name: 'Bunny', alone: true, min: 12, tall: 3, draw(p, r) {
+    p.fill(r.pick([S, G, P, T, B]));
+    p.ell(0.33, 0.27, 0.1, 0.25, W);
+    p.ell(0.33, 0.28, 0.045, 0.17, N);
+    p.ell(0.5, 0.69, 0.37, 0.28, W);
+    p.ell(0.36, 0.63, 0.045, 0.06, K);
+    p.cell(0.23, 0.77, N);
+    p.mirror();
+    p.cell(0.5, 0.74, N);
+  } },
+  { name: 'Owl', alone: true, min: 12, draw(p, r) {
+    p.fill(r.pick([B, S, P]));
+    p.tri(0.14, 0.36, 0.18, 0.06, 0.42, 0.22, BR);
+    p.ell(0.5, 0.56, 0.37, 0.41, BR);
+    p.ell(0.5, 0.72, 0.2, 0.22, O);
+    p.disc(0.34, 0.4, 0.135, W);
+    p.cell(0.36, 0.41, K);
+    p.ell(0.37, 0.97, 0.1, 0.04, Y);
+    p.mirror();
+    p.tri(0.43, 0.5, 0.57, 0.5, 0.5, 0.62, Y);
+  } },
+  { name: 'Whale', alone: true, min: 12, draw(p) {
+    p.fill(S);
+    p.tri(0.72, 0.56, 0.84, 0.22, 0.86, 0.52, B);
+    p.tri(0.72, 0.58, 0.99, 0.36, 0.88, 0.6, B);
+    p.ell(0.43, 0.62, 0.39, 0.26, B);
+    p.each((u, v) => (sq((u - 0.43) / 0.39) + sq((v - 0.62) / 0.26) <= 1 && v > 0.73 ? W : 0));
+    p.cell(0.2, 0.58, K);
+    p.cells([[0.4, 0.26], [0.32, 0.14], [0.48, 0.14], [0.4, 0.16]], W);
+  } },
+  { name: 'Octopus', alone: true, min: 12, draw(p, r) {
+    const col = r.pick([P, N, O, R]);
+    p.fill(r.pick([S, B]));
+    p.ell(0.1, 0.74, 0.055, 0.22, col);
+    p.ell(0.26, 0.82, 0.055, 0.17, col);
+    p.ell(0.42, 0.84, 0.055, 0.15, col);
+    p.ell(0.5, 0.4, 0.36, 0.31, col);
+    p.rect(0.14, 0.44, 0.5, 0.66, col);
+    p.disc(0.36, 0.4, 0.09, W);
+    p.cell(0.37, 0.41, K);
+    p.mirror();
+    p.rect(0.43, 0.56, 0.57, 0.6, K);
+  } },
+  { name: 'Crab', alone: true, min: 13, draw(p, r) {
+    const col = r.pick([R, O]), bg = r.pick([S, C, T]);
+    p.fill(bg);
+    p.disc(0.15, 0.3, 0.13, col);
+    p.tri(0.15, 0.3, 0.08, 0.06, 0.26, 0.1, bg);
+    p.rect(0.17, 0.38, 0.26, 0.58, col);
+    p.rect(0.03, 0.6, 0.24, 0.655, col);
+    p.rect(0.05, 0.72, 0.26, 0.775, col);
+    p.rect(0.11, 0.84, 0.3, 0.895, col);
+    p.ell(0.5, 0.66, 0.33, 0.22, col);
+    p.rect(0.37, 0.36, 0.425, 0.5, col);
+    p.disc(0.4, 0.33, 0.065, W);
+    p.cell(0.4, 0.33, K);
+    p.mirror();
+    p.rect(0.42, 0.74, 0.58, 0.775, K);
+  } },
+  { name: 'Turtle', alone: true, min: 13, draw(p, r) {
+    p.fill(r.pick([S, B, C, N]));
+    p.disc(0.84, 0.52, 0.11, G);
+    p.ell(0.24, 0.78, 0.09, 0.1, G);
+    p.ell(0.64, 0.78, 0.09, 0.1, G);
+    p.tri(0.01, 0.62, 0.16, 0.5, 0.16, 0.68, G);
+    p.each((u, v) => (sq((u - 0.44) / 0.35) + sq((v - 0.7) / 0.46) <= 1 && v < 0.72 ? DG : 0));
+    p.cells([[0.28, 0.58], [0.44, 0.4], [0.6, 0.58], [0.44, 0.6], [0.3, 0.42], [0.58, 0.42]], G);
+    p.rect(0.09, 0.69, 0.79, 0.74, BR);
+    p.cell(0.88, 0.48, K);
+  } },
+  { name: 'Bee', alone: true, min: 12, draw(p, r) {
+    p.fill(r.pick([S, G, N, B]));
+    p.ell(0.4, 0.3, 0.14, 0.19, W);
+    p.ell(0.63, 0.3, 0.14, 0.19, W);
+    p.tri(0.84, 0.58, 0.99, 0.62, 0.84, 0.68, K);
+    p.cells([[0.16, 0.32], [0.26, 0.28]], K);
+    p.each((u, v) => (sq((u - 0.52) / 0.35) + sq((v - 0.63) / 0.23) <= 1 ? (Math.floor((u - 0.17) / 0.115) % 2 ? K : Y) : 0));
+    p.cell(0.24, 0.58, K);
+  } },
+  { name: 'Snail', alone: true, min: 13, draw(p, r) {
+    const [shell, swirl, body] = r.pick([[BR, O, C], [P, N, Y], [R, Y, O], [B, S, O]]);
+    p.fill(shell === B ? C : S);
+    if (!r.cut) p.rows(0.9, 1, G);
+    p.ell(0.5, 0.83, 0.45, 0.08, body);
+    p.ell(0.86, 0.68, 0.075, 0.2, body);
+    p.rect(0.79, 0.36, 0.835, 0.54, body);
+    p.rect(0.89, 0.36, 0.935, 0.54, body);
+    p.cell(0.81, 0.34, K);
+    p.cell(0.91, 0.34, K);
+    p.disc(0.42, 0.52, 0.3, shell);
+    p.each((u, v) => {
+      const d = Math.sqrt(sq((u - 0.42) * p.w) + sq((v - 0.52) * p.h)) / p.w;
+      return (d > 0.12 && d < 0.2) || d < 0.05 ? swirl : 0;
+    });
+  } },
+  { name: 'Elephant', alone: true, min: 13, draw(p, r) {
+    const bg = r.pick([S, G, Y, N, O]);
+    p.fill(bg);
+    p.ell(0.17, 0.42, 0.17, 0.27, GY);
+    p.ell(0.18, 0.44, 0.09, 0.17, bg === N ? W : N);
+    p.ell(0.5, 0.42, 0.3, 0.32, GY);
+    p.rect(0.42, 0.5, 0.58, 0.92, GY);
+    p.tri(0.29, 0.62, 0.4, 0.62, 0.32, 0.82, W);
+    p.ell(0.37, 0.4, 0.045, 0.06, K);
+    p.mirror();
+    p.rect(0.42, 0.84, 0.72, 0.93, GY);
+    p.rect(0.66, 0.74, 0.72, 0.93, GY);
+  } },
+  { name: 'Dog', alone: true, min: 12, draw(p, r) {
+    const [fur, ear] = r.pick([[W, BR], [O, BR], [C, BR], [GY, K]]);
+    p.fill(r.pick(fur === C ? [S, G, B] : fur === GY ? [S, G, Y] : [S, G, T, B]));
+    p.ell(0.5, 0.5, 0.35, 0.37, fur);
+    p.ell(0.16, 0.48, 0.115, 0.27, ear);
+    p.ell(0.36, 0.44, 0.05, 0.065, K);
+    p.mirror();
+    if (fur === W) {
+      p.ell(0.65, 0.43, 0.13, 0.14, ear);
+      p.ell(0.64, 0.44, 0.05, 0.065, K);
+    }
+    p.rect(0.43, 0.7, 0.57, 0.86, R);
+    p.ell(0.5, 0.63, 0.085, 0.06, K);
+  } },
+  { name: 'Pear', alone: true, min: 11, tall: 2, draw(p, r) {
+    const [bg, col] = r.pick([[S, Y], [P, Y], [S, G], [C, G], [B, Y]]);
+    p.fill(bg);
+    p.rect(0.47, 0.05, 0.54, 0.24, BR);
+    p.ell(0.67, 0.13, 0.13, 0.06, col === G ? DG : G);
+    p.ell(0.5, 0.36, 0.18, 0.2, col);
+    p.rect(0.37, 0.36, 0.63, 0.6, col);
+    p.ell(0.5, 0.67, 0.31, 0.27, col);
+    p.ell(0.36, 0.6, 0.05, 0.09, W);
+  } },
+  { name: 'Cherries', alone: true, min: 12, draw(p, r) {
+    p.fill(r.pick([S, W, C, P]));
+    p.line(0.56, 0.12, 0.3, 0.56, 0.07, DG);
+    p.line(0.56, 0.12, 0.72, 0.5, 0.07, DG);
+    p.ell(0.74, 0.14, 0.16, 0.075, G);
+    p.disc(0.3, 0.7, 0.22, R);
+    p.disc(0.72, 0.67, 0.22, R);
+    p.cell(0.21, 0.62, W);
+    p.cell(0.63, 0.59, W);
+  } },
+  { name: 'Pineapple', alone: true, min: 12, tall: 4, draw(p, r) {
+    p.fill(r.pick([S, B, N, P]));
+    p.tri(0.14, 0.22, 0.36, 0.42, 0.48, 0.36, DG);
+    p.tri(0.86, 0.22, 0.64, 0.42, 0.52, 0.36, DG);
+    p.tri(0.26, 0.08, 0.4, 0.4, 0.54, 0.34, G);
+    p.tri(0.74, 0.08, 0.6, 0.4, 0.46, 0.34, G);
+    p.tri(0.5, 0.01, 0.39, 0.38, 0.61, 0.38, G);
+    p.each((u, v, x, y) => (sq((u - 0.5) / 0.31) + sq((v - 0.67) / 0.3) <= 1 ? ((x + y) % 4 === 0 || (x - y + 400) % 4 === 0 ? O : Y) : 0));
+  } },
+  { name: 'Carrot', alone: true, min: 12, tall: 3, draw(p, r) {
+    p.fill(r.pick([S, C, P, B]));
+    p.tri(0.26, 0.06, 0.42, 0.34, 0.54, 0.28, G);
+    p.tri(0.74, 0.06, 0.58, 0.34, 0.46, 0.28, G);
+    p.tri(0.5, 0.02, 0.41, 0.32, 0.59, 0.32, G);
+    p.tri(0.24, 0.31, 0.76, 0.31, 0.5, 0.99, O);
+    p.ell(0.5, 0.32, 0.26, 0.07, O);
+    p.rect(0.32, 0.44, 0.48, 0.475, BR);
+    p.rect(0.52, 0.56, 0.64, 0.595, BR);
+    p.rect(0.4, 0.7, 0.52, 0.735, BR);
+  } },
+  { name: 'Pizza', alone: true, min: 13, draw(p, r) {
+    p.fill(r.pick([S, T, B, P]));
+    p.tri(0.08, 0.26, 0.92, 0.26, 0.5, 0.98, Y);
+    p.ell(0.5, 0.22, 0.47, 0.1, BR);
+    p.disc(0.38, 0.42, 0.085, R);
+    p.disc(0.62, 0.48, 0.085, R);
+    p.disc(0.48, 0.68, 0.075, R);
+    p.cells([[0.56, 0.36], [0.34, 0.58], [0.58, 0.62]], DG);
+  } },
+  { name: 'Burger', alone: true, min: 13, draw(p, r) {
+    p.fill(r.pick([S, T, P, B]));
+    p.each((u, v) => (sq((u - 0.5) / 0.42) + sq((v - 0.46) / 0.34) <= 1 && v < 0.46 ? O : 0));
+    p.cells([[0.32, 0.26], [0.5, 0.2], [0.68, 0.27], [0.41, 0.36], [0.6, 0.37]], W);
+    p.rect(0.05, 0.46, 0.95, 0.53, G);
+    p.rect(0.1, 0.53, 0.9, 0.59, R);
+    p.rect(0.08, 0.59, 0.92, 0.72, BR);
+    p.rect(0.08, 0.57, 0.92, 0.62, Y);
+    p.tri(0.2, 0.62, 0.4, 0.62, 0.3, 0.7, Y);
+    p.tri(0.62, 0.62, 0.8, 0.62, 0.71, 0.69, Y);
+    p.each((u, v) => (v >= 0.72 && v < 0.9 && abs(u - 0.5) < 0.42 - Math.max(0, v - 0.83) * 1.4 ? O : 0));
+  } },
+  { name: 'Doughnut', alone: true, min: 13, draw(p, r) {
+    const [bg, ice] = r.pick([[S, N], [T, N], [B, W], [S, BR], [P, Y]]);
+    p.fill(bg);
+    const d = (u, v) => Math.sqrt(sq((u - 0.5) * p.w) + sq((v - 0.5) * p.h)) / p.w;
+    p.each((u, v) => { const k = d(u, v); return k < 0.45 && k > 0.12 ? O : 0; });
+    p.each((u, v) => { const k = d(u, v); return k < 0.37 && k > 0.18 ? ice : 0; });
+    p.cells([[0.3, 0.3], [0.68, 0.28], [0.76, 0.56], [0.5, 0.78], [0.24, 0.6]], ice === W ? R : W);
+    p.cells([[0.5, 0.24], [0.72, 0.42], [0.34, 0.74], [0.64, 0.72]], ice === Y ? R : Y);
+  } },
+  { name: 'Teacup', alone: true, min: 13, draw(p, r) {
+    const [bg, band] = r.pick([[S, R], [N, B], [P, Y], [T, R], [B, R]]);
+    p.fill(bg);
+    p.cells([[0.38, 0.16], [0.42, 0.26], [0.54, 0.1], [0.5, 0.2]], W);
+    p.each((u, v) => { const k = sq((u - 0.76) / 0.17) + sq((v - 0.54) / 0.14); return k <= 1 && k > 0.36 ? W : 0; });
+    p.ell(0.45, 0.88, 0.44, 0.07, W);
+    p.each((u, v) => (v >= 0.36 && v < 0.84 && abs(u - 0.45) < 0.33 - Math.max(0, v - 0.6) * 0.5 ? (v > 0.5 && v < 0.62 ? band : W) : 0));
+    p.ell(0.45, 0.37, 0.3, 0.06, BR);
+  } },
+  { name: 'Car', alone: true, min: 13, draw(p, r) {
+    const col = r.pick([R, B, Y, G, O]);
+    p.fill(S);
+    if (!r.cut) p.rows(0.86, 1, GY);
+    p.each((u, v) => (v >= 0.28 && v < 0.54 && u > 0.22 + (0.54 - v) * 0.35 && u < 0.76 - (0.54 - v) * 0.35 ? col : 0));
+    p.rect(0.32, 0.35, 0.48, 0.52, W);
+    p.rect(0.52, 0.35, 0.68, 0.52, W);
+    p.rect(0.08, 0.52, 0.92, 0.76, col);
+    p.ell(0.1, 0.64, 0.08, 0.12, col);
+    p.ell(0.9, 0.64, 0.08, 0.12, col);
+    p.cell(0.94, 0.6, col === Y ? W : Y);
+    p.disc(0.27, 0.78, 0.115, K);
+    p.disc(0.73, 0.78, 0.115, K);
+    p.disc(0.27, 0.78, 0.045, GY);
+    p.disc(0.73, 0.78, 0.045, GY);
+  } },
+  { name: 'Train', min: 16, draw(p, r) {
+    const col = r.pick([R, G, B]);
+    p.fill(S);
+    p.rows(0.9, 1, BR);
+    p.disc(0.72, 0.14, 0.075, W);
+    p.disc(0.58, 0.09, 0.06, W);
+    p.disc(0.46, 0.13, 0.045, W);
+    p.rect(0.66, 0.24, 0.77, 0.44, K);
+    p.rect(0.36, 0.42, 0.9, 0.72, col);
+    p.rect(0.1, 0.24, 0.4, 0.72, col);
+    p.rect(0.16, 0.33, 0.33, 0.47, Y);
+    p.rect(0.05, 0.19, 0.45, 0.26, K);
+    p.tri(0.9, 0.58, 0.99, 0.79, 0.9, 0.79, Y);
+    p.rect(0.06, 0.72, 0.94, 0.78, K);
+    p.disc(0.22, 0.8, 0.105, K);
+    p.disc(0.5, 0.82, 0.085, K);
+    p.disc(0.74, 0.82, 0.085, K);
+    p.disc(0.22, 0.8, 0.04, GY);
+    p.disc(0.5, 0.82, 0.035, GY);
+    p.disc(0.74, 0.82, 0.035, GY);
+  } },
+  { name: 'Gift', alone: true, min: 12, draw(p, r) {
+    const [bg, box, rib] = r.pick([[S, R, Y], [T, P, Y], [N, B, W], [B, G, R], [P, O, W]]);
+    p.fill(bg);
+    p.tri(0.5, 0.26, 0.24, 0.06, 0.26, 0.3, rib);
+    p.tri(0.5, 0.26, 0.76, 0.06, 0.74, 0.3, rib);
+    p.rect(0.16, 0.44, 0.84, 0.94, box);
+    p.rect(0.1, 0.28, 0.9, 0.46, box);
+    p.rect(0.43, 0.28, 0.57, 0.94, rib);
+    p.rect(0.16, 0.46, 0.84, 0.5, K);
+  } },
+  { name: 'Kite', alone: true, min: 13, tall: 3, draw(p, r) {
+    const [a, b] = r.pick([[R, Y], [P, N], [O, W], [G, Y]]);
+    p.fill(S);
+    p.line(0.5, 0.68, 0.4, 0.8, 0.045, K);
+    p.line(0.4, 0.8, 0.56, 0.9, 0.045, K);
+    p.line(0.56, 0.9, 0.46, 0.99, 0.045, K);
+    p.tri(0.5, 0.05, 0.16, 0.36, 0.5, 0.36, a);
+    p.tri(0.5, 0.05, 0.84, 0.36, 0.5, 0.36, b);
+    p.tri(0.16, 0.36, 0.5, 0.36, 0.5, 0.7, b);
+    p.tri(0.84, 0.36, 0.5, 0.36, 0.5, 0.7, a);
+    p.cell(0.4, 0.8, a);
+    p.cell(0.56, 0.9, b);
+  } },
+  { name: 'Crown', alone: true, min: 12, draw(p, r) {
+    const bg = r.pick([P, B, T]);
+    p.fill(bg);
+    p.tri(0.1, 0.72, 0.1, 0.2, 0.38, 0.72, Y);
+    p.tri(0.28, 0.72, 0.5, 0.12, 0.72, 0.72, Y);
+    p.tri(0.9, 0.72, 0.9, 0.2, 0.62, 0.72, Y);
+    p.rect(0.1, 0.6, 0.9, 0.88, Y);
+    p.rect(0.1, 0.78, 0.9, 0.84, O);
+    p.disc(0.5, 0.64, 0.065, R);
+    p.cell(0.26, 0.67, bg === B ? G : B);
+    p.cell(0.74, 0.67, bg === B ? G : B);
+    p.cells([[0.1, 0.18], [0.5, 0.1], [0.9, 0.18]], W);
+  } },
+  { name: 'Anchor', alone: true, min: 13, draw(p, r) {
+    const bg = r.pick([S, Y, W, C, N, O]), col = B;
+    p.fill(bg);
+    p.each((u, v) => { const k = Math.sqrt(sq((u - 0.5) * p.w) + sq((v - 0.15) * p.h)) / p.w; return k < 0.12 && k > 0.05 ? col : 0; });
+    p.rect(0.45, 0.24, 0.55, 0.9, col);
+    p.rect(0.28, 0.32, 0.72, 0.4, col);
+    p.each((u, v) => { const k = Math.sqrt(sq((u - 0.5) * p.w) + sq((v - 0.56) * p.h)) / p.w; return v > 0.62 && k < 0.36 && k > 0.26 ? col : 0; });
+    p.tri(0.06, 0.54, 0.28, 0.62, 0.12, 0.76, col);
+    p.tri(0.94, 0.54, 0.72, 0.62, 0.88, 0.76, col);
+    p.rect(0.28, 0.3, 0.34, 0.42, R);
+    p.rect(0.66, 0.3, 0.72, 0.42, R);
+  } },
+  { name: 'Bell', alone: true, min: 12, draw(p, r) {
+    const bg = r.pick([B, G, P, R, T]), bow = bg === R ? W : R;
+    p.fill(bg);
+    p.tri(0.5, 0.14, 0.26, 0.03, 0.28, 0.24, bow);
+    p.tri(0.5, 0.14, 0.74, 0.03, 0.72, 0.24, bow);
+    p.disc(0.5, 0.88, 0.075, O);
+    p.ell(0.5, 0.42, 0.26, 0.26, Y);
+    p.each((u, v) => (v >= 0.42 && v < 0.76 && abs(u - 0.5) < 0.26 + (v - 0.42) * 0.3 ? Y : 0));
+    p.ell(0.5, 0.77, 0.43, 0.065, Y);
+    p.ell(0.4, 0.4, 0.04, 0.1, W);
+    p.cell(0.5, 0.14, bow);
+  } },
+  { name: 'Candle', alone: true, min: 12, tall: 4, draw(p, r) {
+    const wax = r.pick([W, R, N, G]);
+    p.fill(r.pick([B, P]));
+    p.ell(0.5, 0.2, 0.11, 0.16, O);
+    p.ell(0.5, 0.25, 0.055, 0.09, Y);
+    p.rect(0.475, 0.32, 0.525, 0.44, K);
+    p.rect(0.33, 0.42, 0.67, 0.9, wax);
+    p.ell(0.37, 0.47, 0.065, 0.09, wax);
+    p.ell(0.6, 0.45, 0.05, 0.07, wax);
+    p.ell(0.5, 0.92, 0.38, 0.07, GY);
+  } },
+  { name: 'Drum', alone: true, min: 13, draw(p, r) {
+    const [bg, col] = r.pick([[S, R], [N, B], [T, R], [P, B]]);
+    p.fill(bg);
+    p.line(0.18, 0.05, 0.44, 0.34, 0.055, BR);
+    p.line(0.82, 0.05, 0.56, 0.34, 0.055, BR);
+    p.ell(0.5, 0.84, 0.37, 0.1, col);
+    p.rect(0.13, 0.4, 0.87, 0.84, col);
+    p.rect(0.13, 0.5, 0.87, 0.57, Y);
+    p.rect(0.13, 0.76, 0.87, 0.83, Y);
+    p.cells([[0.26, 0.66], [0.5, 0.67], [0.74, 0.66]], W);
+    p.ell(0.5, 0.4, 0.37, 0.1, W);
+  } },
+  { name: 'Tent', min: 16, draw(p, r) {
+    const col = r.pick([O, R, Y]), night = r() < 0.5;
+    p.fill(night ? B : S);
+    p.disc(0.84, 0.16, 0.085, night ? W : Y);
+    p.rows(0.86, 1, G);
+    p.tri(0.02, 0.88, 0.2, 0.88, 0.11, 0.5, DG);
+    p.line(0.5, 0.26, 0.5, 0.12, 0.045, K);
+    p.tri(0.5, 0.1, 0.5, 0.2, 0.66, 0.15, col === R ? Y : R);
+    p.tri(0.1, 0.88, 0.94, 0.88, 0.52, 0.24, col);
+    p.tri(0.4, 0.88, 0.64, 0.88, 0.52, 0.5, K);
+  } },
+  { name: 'Windmill', min: 16, tall: 3, draw(p) {
+    p.fill(S);
+    p.rows(0.9, 1, G);
+    p.each((u, v) => (v >= 0.36 && v < 0.92 && abs(u - 0.5) < 0.11 + (v - 0.36) * 0.2 ? W : 0));
+    p.tri(0.36, 0.38, 0.64, 0.38, 0.5, 0.24, R);
+    p.rect(0.44, 0.74, 0.56, 0.92, BR);
+    p.cell(0.5, 0.56, B);
+    p.line(0.5, 0.36, 0.14, 0.12, 0.075, BR);
+    p.line(0.5, 0.36, 0.86, 0.6, 0.075, BR);
+    p.line(0.5, 0.36, 0.84, 0.1, 0.075, BR);
+    p.line(0.5, 0.36, 0.16, 0.62, 0.075, BR);
+    p.disc(0.5, 0.36, 0.05, K);
+  } },
+  { name: 'Barn', min: 13, draw(p) {
+    p.fill(S);
+    p.disc(0.14, 0.15, 0.09, Y);
+    p.rows(0.88, 1, G);
+    p.tri(0.06, 0.52, 0.94, 0.52, 0.5, 0.1, GY);
+    p.tri(0.16, 0.52, 0.84, 0.52, 0.5, 0.2, R);
+    p.rect(0.16, 0.5, 0.84, 0.9, R);
+    p.rect(0.38, 0.6, 0.62, 0.9, W);
+    p.line(0.38, 0.6, 0.62, 0.9, 0.04, R);
+    p.line(0.62, 0.6, 0.38, 0.9, 0.04, R);
+    p.rect(0.44, 0.3, 0.56, 0.44, W);
+  } },
+  { name: 'Igloo', alone: true, min: 18, draw(p, r) {
+    p.fill(B);
+    p.cells([[0.1, 0.1], [0.3, 0.2], [0.88, 0.14], [0.66, 0.06], [0.5, 0.22]], Y);
+    if (!r.cut) p.rows(0.88, 1, W);
+    p.each((u, v, x, y) => {
+      if (v >= 0.88 || sq((u - 0.5) * p.w) + sq((v - 0.88) * p.h) > sq(0.44 * p.w)) return 0;
+      return y % 3 === 0 || (x + (Math.floor(y / 3) % 2) * 2) % 4 === 0 ? S : W;
+    });
+    p.each((u, v) => (v < 0.88 && sq((u - 0.5) / 0.13) + sq((v - 0.84) / 0.2) <= 1 ? K : 0));
+  } },
+  { name: 'UFO', alone: true, min: 13, draw(p) {
+    p.fill(B);
+    p.cells([[0.08, 0.12], [0.9, 0.1], [0.92, 0.72], [0.1, 0.86], [0.3, 0.06], [0.14, 0.5]], W);
+    p.each((u, v) => (v > 0.6 && v < 0.98 && abs(u - 0.5) < 0.1 + (v - 0.6) * 0.6 ? Y : 0));
+    p.each((u, v) => (sq((u - 0.5) / 0.22) + sq((v - 0.48) / 0.26) <= 1 && v < 0.52 ? S : 0));
+    p.cell(0.5, 0.4, G);
+    p.ell(0.5, 0.56, 0.45, 0.12, GY);
+    p.cells([[0.18, 0.56], [0.5, 0.61], [0.82, 0.56]], R);
+  } },
+  { name: 'Mountains', soft: true, min: 12, draw(p) {
+    p.fill(S);
+    p.disc(0.84, 0.16, 0.09, Y);
+    p.tri(0.7, 0.3, 0.3, 0.92, 1.1, 0.92, P);
+    p.tri(0.7, 0.3, 0.6, 0.46, 0.8, 0.46, W);
+    p.tri(0.32, 0.16, -0.14, 0.92, 0.78, 0.92, GY);
+    p.tri(0.32, 0.16, 0.2, 0.36, 0.44, 0.36, W);
+    p.ell(0.5, 1.0, 0.9, 0.14, G);
+    p.tri(0.08, 0.92, 0.2, 0.92, 0.14, 0.72, DG);
+    p.tri(0.84, 0.94, 0.96, 0.94, 0.9, 0.74, DG);
+  } },
+  { name: 'Volcano', min: 13, draw(p) {
+    p.fill(S);
+    p.rows(0.9, 1, G);
+    p.disc(0.5, 0.1, 0.09, GY);
+    p.disc(0.63, 0.17, 0.07, GY);
+    p.disc(0.39, 0.19, 0.06, GY);
+    p.each((u, v) => (v >= 0.34 && v < 0.92 && abs(u - 0.5) < 0.1 + (v - 0.34) * 0.64 ? BR : 0));
+    p.rect(0.4, 0.3, 0.6, 0.38, O);
+    p.line(0.45, 0.36, 0.32, 0.72, 0.065, O);
+    p.line(0.55, 0.36, 0.62, 0.64, 0.065, O);
+    p.line(0.5, 0.36, 0.49, 0.54, 0.06, R);
+    p.cells([[0.4, 0.26], [0.6, 0.25], [0.5, 0.22]], R);
+  } },
+  { name: 'Island', min: 16, draw(p) {
+    p.fill(S);
+    p.disc(0.15, 0.17, 0.09, O);
+    p.rows(0.78, 1, B);
+    p.ell(0.5, 0.8, 0.38, 0.09, C);
+    p.line(0.48, 0.78, 0.58, 0.36, 0.07, BR);
+    p.ell(0.4, 0.34, 0.18, 0.06, DG);
+    p.ell(0.76, 0.36, 0.17, 0.06, DG);
+    p.ell(0.46, 0.24, 0.13, 0.06, G);
+    p.ell(0.7, 0.24, 0.13, 0.06, G);
+    p.ell(0.58, 0.3, 0.08, 0.07, G);
+    p.cell(0.6, 0.4, BR);
+  } },
+  { name: 'Tulip', alone: true, min: 12, tall: 3, draw(p, r) {
+    const col = r.pick([R, P, Y, N, O]);
+    p.fill(S);
+    if (!r.cut) p.rows(0.92, 1, G);
+    p.rect(0.465, 0.42, 0.535, 0.94, DG);
+    p.tri(0.5, 0.9, 0.16, 0.52, 0.42, 0.72, G);
+    p.tri(0.5, 0.9, 0.84, 0.52, 0.58, 0.72, G);
+    p.ell(0.5, 0.34, 0.22, 0.15, col);
+    p.tri(0.28, 0.34, 0.28, 0.08, 0.46, 0.34, col);
+    p.tri(0.38, 0.34, 0.5, 0.05, 0.62, 0.34, col);
+    p.tri(0.72, 0.34, 0.72, 0.08, 0.54, 0.34, col);
+  } },
+  { name: 'Clover', alone: true, min: 12, draw(p, r) {
+    p.fill(r.pick([W, Y, N, S, O]));
+    p.line(0.5, 0.5, 0.62, 0.97, 0.07, DG);
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.disc(0.5 + dx * 0.2, 0.42 + (dy * 0.2 * p.w) / p.h, 0.2, G);
+    p.disc(0.5, 0.42, 0.07, DG);
+    p.cells([[0.3, 0.22], [0.7, 0.22], [0.3, 0.62], [0.7, 0.62]], DG);
+  } },
+  { name: 'Storm', alone: true, min: 12, draw(p) {
+    p.fill(B);
+    p.cells([[0.18, 0.66], [0.32, 0.8], [0.68, 0.84], [0.82, 0.68], [0.24, 0.93], [0.78, 0.95]], S);
+    p.tri(0.54, 0.46, 0.38, 0.72, 0.54, 0.7, Y);
+    p.tri(0.48, 0.66, 0.62, 0.66, 0.42, 0.97, Y);
+    p.disc(0.3, 0.36, 0.16, W);
+    p.disc(0.52, 0.28, 0.2, W);
+    p.disc(0.72, 0.36, 0.17, W);
+    p.rect(0.2, 0.36, 0.82, 0.5, W);
+  } },
+  { name: 'Star', alone: true, min: 12, draw(p, r) {
+    p.fill(r.pick([B, P, T]));
+    const out = [[0.5, 0.05], [0.95, 0.38], [0.78, 0.92], [0.22, 0.92], [0.05, 0.38]];
+    const inn = [[0.62, 0.36], [0.69, 0.59], [0.5, 0.73], [0.31, 0.59], [0.38, 0.36]];
+    for (let i = 0; i < 5; i++) {
+      const a = inn[(i + 4) % 5], b = inn[i];
+      p.tri(out[i][0], out[i][1], a[0], a[1], b[0], b[1], Y);
+      p.tri(0.5, 0.53, a[0], a[1], b[0], b[1], Y);
+    }
+    p.cell(0.42, 0.48, K);
+    p.cell(0.58, 0.48, K);
+    p.rect(0.44, 0.6, 0.56, 0.64, K);
+  } },
+  { name: 'Ice Lolly', alone: true, min: 11, tall: 4, draw(p, r) {
+    const [a, b] = r.pick([[R, O], [N, W], [B, S], [P, N], [G, Y]]);
+    const bg = r.pick(a === B ? [Y, N, W] : a === G ? [S, P, N] : [S, T, B]);
+    p.fill(bg);
+    p.rect(0.43, 0.7, 0.57, 0.97, BR);
+    p.ell(0.5, 0.28, 0.27, 0.2, a);
+    p.rect(0.23, 0.28, 0.77, 0.5, a);
+    p.rect(0.23, 0.5, 0.77, 0.74, b);
+    p.disc(0.78, 0.13, 0.1, bg);
+    if (b !== W) p.ell(0.34, 0.32, 0.04, 0.12, W);
+  } },
+  { name: 'Pine Tree', alone: true, min: 12, tall: 3, draw(p, r) {
+    const bg = r.pick([S, B, W, R]);
+    p.fill(bg);
+    p.rect(0.44, 0.84, 0.56, 0.98, BR);
+    p.tri(0.5, 0.44, 0.08, 0.86, 0.92, 0.86, G);
+    p.tri(0.5, 0.27, 0.17, 0.64, 0.83, 0.64, G);
+    p.tri(0.5, 0.1, 0.26, 0.43, 0.74, 0.43, G);
+    p.disc(0.5, 0.1, 0.075, Y);
+    p.cells([[0.4, 0.52], [0.62, 0.36], [0.28, 0.76], [0.58, 0.72], [0.74, 0.78]], bg === R ? W : R);
+    p.cells([[0.5, 0.33], [0.44, 0.68], [0.66, 0.56]], bg === B ? Y : B);
+  } },
+  { name: 'Ghost', alone: true, min: 11, draw(p, r) {
+    p.fill(r.pick([P, B, T, O]));
+    p.ell(0.5, 0.42, 0.35, 0.35, W);
+    p.rect(0.15, 0.42, 0.5, 0.84, W);
+    p.disc(0.27, 0.84, 0.115, W);
+    p.disc(0.5, 0.84, 0.115, W);
+    p.ell(0.36, 0.42, 0.06, 0.09, K);
+    p.cell(0.25, 0.57, N);
+    p.mirror();
+    p.ell(0.5, 0.6, 0.06, 0.07, K);
+  } },
+  { name: 'Avocado', alone: true, min: 12, tall: 3, draw(p, r) {
+    p.fill(r.pick([S, N, Y, P]));
+    p.ell(0.5, 0.3, 0.21, 0.22, DG);
+    p.rect(0.31, 0.3, 0.69, 0.6, DG);
+    p.ell(0.5, 0.64, 0.35, 0.32, DG);
+    p.ell(0.5, 0.32, 0.14, 0.16, G);
+    p.rect(0.37, 0.32, 0.63, 0.6, G);
+    p.ell(0.5, 0.64, 0.27, 0.25, G);
+    p.disc(0.5, 0.66, 0.15, BR);
+    p.cell(0.45, 0.61, C);
+  } },
+  { name: 'Traffic Light', alone: true, min: 11, tall: 4, draw(p, r) {
+    p.fill(r.pick([S, N, P, B]));
+    p.rect(0.43, 0.84, 0.57, 1, GY);
+    p.rect(0.22, 0.04, 0.78, 0.86, GY);
+    p.disc(0.5, 0.19, 0.13, R);
+    p.disc(0.5, 0.45, 0.13, Y);
+    p.disc(0.5, 0.71, 0.13, G);
+  } },
+  { name: 'Sun', alone: true, min: 12, draw(p, r) {
+    p.fill(r.pick([S, B, T]));
+    p.tri(0.5, 0.01, 0.41, 0.22, 0.59, 0.22, O);
+    p.tri(0.5, 0.99, 0.41, 0.78, 0.59, 0.78, O);
+    p.tri(0.01, 0.5, 0.22, 0.41, 0.22, 0.59, O);
+    p.tri(0.99, 0.5, 0.78, 0.41, 0.78, 0.59, O);
+    p.tri(0.15, 0.15, 0.24, 0.36, 0.36, 0.24, O);
+    p.tri(0.85, 0.15, 0.76, 0.36, 0.64, 0.24, O);
+    p.tri(0.15, 0.85, 0.24, 0.64, 0.36, 0.76, O);
+    p.tri(0.85, 0.85, 0.76, 0.64, 0.64, 0.76, O);
+    p.disc(0.5, 0.5, 0.31, Y);
+    p.cell(0.4, 0.44, K);
+    p.cell(0.6, 0.44, K);
+    p.each((u, v) => { const d = Math.sqrt(sq((u - 0.5) * p.w) + sq((v - 0.46) * p.h)) / p.w; return v > 0.56 && d > 0.13 && d < 0.19 ? K : 0; });
+  } },
 ];
 
 // ---- choosing and tidying -----------------------------------------------------------
@@ -697,8 +1268,8 @@ function roundOff(p, unit) {
   const count = new Map();
   for (const c of px) count.set(c, (count.get(c) || 0) + 1);
   const hasGaps = count.has(0);
-  const order = [...count.keys()].filter((c) => c).sort((a, b) => count.get(a) - count.get(b) || a - b);
-  const settled = new Set();
+  const order = [...count.keys()].filter((c) => c && c !== WALL).sort((a, b) => count.get(a) - count.get(b) || a - b);
+  const settled = new Set([WALL]); // steel is never touched
   const STEP = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const around = (i) => {
     const x = i % w, y = (i - x) / w, out = [];
@@ -749,25 +1320,45 @@ export const ALL = [...PATTERNS.map((m) => ({ ...m, pattern: true, min: 5 })), .
 // How thick each band of a frame is, on a picture w wide.
 const bandOf = (w) => (w >= 22 ? 2 : 1);
 
-// Put the picture in a frame: `rings` bands round the outside, each in a
+// Colours for bands round a picture (a frame, or a halo). A band may be a
 // colour the picture doesn't have (and that can't be mistaken for one it
-// has). Nothing inside can be shot until the frame in front of it has gone.
-// Returns the bigger, framed picture.
-function frame(p, rings, r, maxColours, thick) {
+// has), or, when `recur` says so, one from inside the picture that isn't on
+// its outside: then that colour comes round twice, once in the band and
+// again further in, and a cannon of it with shots left has a long wait.
+function bandColours(p, rings, r, maxColours, recur) {
   const used = new Set(p.px);
+  used.delete(0);
+  // What the picture shows on its outside.
+  const outer = new Set();
+  const look = (i, d, n) => { for (let k = 0; k < n; k++, i += d) if (p.px[i]) { outer.add(p.px[i]); return; } };
+  for (let x = 0; x < p.w; x++) { look(x, p.w, p.h); look((p.h - 1) * p.w + x, -p.w, p.h); }
+  for (let y = 0; y < p.h; y++) { look(y * p.w, 1, p.w); look(y * p.w + p.w - 1, -1, p.w); }
+  const count = new Map();
+  for (const c of p.px) if (c) count.set(c, (count.get(c) || 0) + 1);
   const picked = [];
   for (let k = 0; k < rings; k++) {
-    // Two colours take turns once the picture has as many as it's allowed.
     let c = 0;
-    if (used.size < maxColours) {
+    const inside = [...used].filter((x) => !outer.has(x) && !picked.includes(x) && count.get(x) >= 8);
+    if (inside.length && r() < recur) c = inside[Math.floor(r() * inside.length)];
+    else if (used.size < maxColours) {
       const free = [R, Y, B, G, O, P, N, W, T, K, S, BR].filter((x) => !used.has(x) && ![...used].some((u) => tooClose(u, x)) && x !== picked[k - 1]);
       if (free.length) c = free[Math.floor(r() * free.length)];
     }
+    // (Nothing new to be had: one from inside after all, or the band before last again.)
+    if (!c && inside.length) c = inside[Math.floor(r() * inside.length)];
     if (!c) c = picked.length > 1 ? picked[k - 2] : 0;
     if (!c) break;
     picked.push(c);
     used.add(c);
   }
+  return picked;
+}
+
+// Put the picture in a frame: `rings` bands round the outside. Nothing
+// inside can be shot until the frame in front of it has gone.
+// Returns the bigger, framed picture.
+function frame(p, rings, r, maxColours, thick, recur) {
+  const picked = bandColours(p, rings, r, maxColours, recur);
   if (!picked.length) return p;
   const edge = picked.length * thick;
   const q = new Pic(p.w + 2 * edge, p.h + 2 * edge);
@@ -777,22 +1368,151 @@ function frame(p, rings, r, maxColours, thick) {
   return q;
 }
 
+// Give a picture standing alone a halo: `rings` bands that follow its
+// outline, each one block thick. Like a frame, but the shape of the thing.
+function halo(p, rings, r, maxColours, recur) {
+  const picked = bandColours(p, rings, r, maxColours, recur);
+  if (!picked.length) return p;
+  const edge = picked.length;
+  const q = new Pic(p.w + 2 * edge, p.h + 2 * edge), { w, h } = q;
+  for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) q.px[(y + edge) * w + x + edge] = p.px[y * p.w + x];
+  // The last colour picked is put on first, next to the picture; the first ends up outermost.
+  for (let k = picked.length - 1; k >= 0; k--) {
+    const grow = [];
+    for (let i = 0; i < q.px.length; i++) {
+      if (q.px[i]) continue;
+      const x = i % w, y = (i - x) / w;
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h && q.px[yy * w + xx]) { near = true; break; }
+      }
+      if (near) grow.push(i);
+    }
+    for (const i of grow) q.px[i] = picked[k];
+  }
+  return q;
+}
+
+// ---- steel -----------------------------------------------------------------------------
+//
+// Steel blocks can't be shot and nothing sees past them, so where they are
+// put decides which side each block can be reached from. `steel` says how:
+//   { kind: 'box', shut: 'LTR' }   a wall along those sides (L, T, R, B): the
+//                                  picture can only be got at from the others
+//   { kind: 'shutters', flip }     half of each side walled, turn and turn
+//                                  about, so every row and column is open at
+//                                  one end only
+//   { kind: 'channels', wide }     bars down the picture making channels,
+//                                  each open at the top or the bottom in turn
+//   { kind: 'cross', bars: 'VH' }  a bar down and/or across the middle
+
+// How many columns and rows the steel adds round the picture.
+function steelRoom(st) {
+  if (!st) return [0, 0];
+  if (st.kind === 'box') return [(st.shut.includes('L') ? 1 : 0) + (st.shut.includes('R') ? 1 : 0), (st.shut.includes('T') ? 1 : 0) + (st.shut.includes('B') ? 1 : 0)];
+  return st.kind === 'cross' ? [0, 0] : [2, 2];
+}
+
+function steel(p, st) {
+  const [dw, dh] = steelRoom(st);
+  const L = st.kind === 'box' ? (st.shut.includes('L') ? 1 : 0) : dw / 2, T = st.kind === 'box' ? (st.shut.includes('T') ? 1 : 0) : dh / 2;
+  const q = new Pic(p.w + dw, p.h + dh), { w, h } = q;
+  for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) q.px[(y + T) * w + x + L] = p.px[y * p.w + x];
+  const put = (x, y) => { q.px[y * w + x] = WALL; };
+  if (st.kind === 'box') {
+    for (let y = 0; y < h; y++) {
+      if (st.shut.includes('L')) put(0, y);
+      if (st.shut.includes('R')) put(w - 1, y);
+    }
+    for (let x = 0; x < w; x++) {
+      if (st.shut.includes('T')) put(x, 0);
+      if (st.shut.includes('B')) put(x, h - 1);
+    }
+  } else if (st.kind === 'shutters') {
+    // Two stretches to a side on a big picture, one on a small one.
+    const parts = p.w >= 16 ? 4 : 2, f = st.flip ? 1 : 0;
+    const shutX = (x) => (Math.floor(((x - 1) * parts) / p.w) + f) % 2, shutY = (y) => (Math.floor(((y - 1) * parts) / p.h) + f) % 2;
+    for (let x = 1; x < w - 1; x++) put(x, shutX(x) ? 0 : h - 1);
+    for (let y = 1; y < h - 1; y++) put(shutY(y) ? w - 1 : 0, y);
+    // A corner is steel where a wall beside it is, so the walls join up.
+    for (const [cx, cy, nx, ny] of [[0, 0, 1, 1], [w - 1, 0, w - 2, 1], [0, h - 1, 1, h - 2], [w - 1, h - 1, w - 2, h - 2]]) {
+      if (q.px[cy * w + nx] === WALL || q.px[ny * w + cx] === WALL) put(cx, cy);
+    }
+  } else if (st.kind === 'channels') {
+    const step = st.wide + 1;
+    // (A last channel too thin to be one is joined to the one before.)
+    const last = Math.floor((w - 3) / step);
+    for (let x = 0; x < w; x++) {
+      const bar = (x % step === 0 && x / step <= last) || x === w - 1;
+      if (bar) { for (let y = 0; y < h; y++) put(x, y); continue; }
+      put(x, Math.min(last, Math.floor(x / step)) % 2 ? h - 1 : 0);
+    }
+  } else if (st.kind === 'cross') {
+    if (st.bars.includes('V')) for (let y = 0; y < h; y++) put(w >> 1, y);
+    if (st.bars.includes('H')) for (let x = 0; x < w; x++) put(x, h >> 1);
+  }
+  return q;
+}
+
+// Can every block be reached from some side, once the blocks in the way have gone?
+export function allReachable(cells, w, h) {
+  for (let i = 0; i < cells.length; i++) {
+    if (!cells[i] || cells[i] === WALL) continue;
+    const x = i % w, y = (i - x) / w;
+    let ways = 4;
+    for (let k = x + 1; k < w; k++) if (cells[y * w + k] === WALL) { ways--; break; }
+    for (let k = x - 1; k >= 0; k--) if (cells[y * w + k] === WALL) { ways--; break; }
+    for (let k = y + 1; k < h; k++) if (cells[k * w + x] === WALL) { ways--; break; }
+    for (let k = y - 1; k >= 0; k--) if (cells[k * w + x] === WALL) { ways--; break; }
+    if (!ways) return false;
+  }
+  return true;
+}
+
+// ---- armour ----------------------------------------------------------------------------
+
+// Every block of one colour is armoured: it takes two hits, one each time
+// a cannon passes. The colour is the picture's skin, the one most often
+// seen first from outside (a frame, an outline), unless that's most of the
+// picture, when it's the next. Returns the colour, or 0.
+function skin(p) {
+  const { w, h, px } = p, first = new Map(), all = new Map();
+  let blocks = 0;
+  for (const c of px) if (c && c !== WALL) { all.set(c, (all.get(c) || 0) + 1); blocks++; }
+  const look = (i, d, n) => {
+    for (let k = 0; k < n; k++, i += d) if (px[i]) { if (px[i] !== WALL) first.set(px[i], (first.get(px[i]) || 0) + 1); return; }
+  };
+  for (let x = 0; x < w; x++) { look(x, w, h); look((h - 1) * w + x, -w, h); }
+  for (let y = 0; y < h; y++) { look(y * w, 1, w); look(y * w + w - 1, -1, w); }
+  const fits = (c) => all.get(c) <= blocks * 0.4 && all.get(c) >= 6;
+  const seen = [...first].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([c]) => c);
+  // (Nothing suitable on the outside: then the biggest colour that isn't most of the picture.)
+  return seen.find(fits) || [...all].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([c]) => c).find(fits) || 0;
+}
+
 // Draw recipe m on a grid w wide. r is a random number source with r.pick.
 // o: { maxColours, alone: take the backdrop away (for recipes that allow it),
 //      fine: outline and shade it, unit: round each colour to so many blocks,
-//      frame: how many bands of frame to put round it (not if it stands alone) }
-// Returns { name, w, h, cells } (a cell of 0 is an empty space).
+//      frame: how many bands of frame to put round it (a halo, if it stands
+//      alone), recur: how often a band repeats a colour from inside,
+//      steel: where to put steel (see above), armour: armour its skin,
+//      colours: how many colours a pattern should use }
+// Returns { name, w, h, cells, armour } (a cell of 0 is an empty space,
+// WALL is steel; armour is null, or 1 for each armoured block).
 export function paint(m, w, r, o = {}) {
   const maxColours = o.maxColours || 8, alone = !!(o.alone && m.alone);
-  // Room for the frame: the picture itself is drawn that much smaller.
-  let rings = alone ? 0 : o.frame || 0;
-  while (rings && w - 2 * rings * bandOf(w) < Math.max(m.min, 8)) rings--;
-  const inner = w - 2 * rings * bandOf(w);
+  const [dw] = steelRoom(o.steel);
+  // Room for the frame and the steel: the picture itself is drawn that much smaller.
+  let rings = o.frame || 0;
+  const band = alone ? 1 : bandOf(w);
+  while (rings && w - dw - 2 * rings * band < Math.max(m.min, 8)) rings--;
+  const inner = w - dw - 2 * rings * band;
   // The frame's colours come out of the picture's allowance.
   const own = Math.max(2, maxColours - Math.min(rings, 2));
   let p = new Pic(inner, inner + (m.tall ? Math.min(m.tall, Math.round(inner / 5)) : 0));
   r.cut = alone;
-  if (m.pattern) m.draw(p, r, Math.max(2, Math.min(own, 3 + Math.floor(r() * 2.2), inner >= 9 ? 5 : 4)));
+  if (m.pattern) m.draw(p, r, Math.max(2, Math.min(own, o.colours || 3 + Math.floor(r() * 2.2), o.colours || (inner >= 9 ? 5 : 4))));
   else m.draw(p, r);
   tidy(p, own);
   separate(p);
@@ -801,9 +1521,18 @@ export function paint(m, w, r, o = {}) {
     detail(p, own, alone);
     tidy(p, own);
   }
-  if (alone) p = crop(p);
-  else if (rings) p = frame(p, rings, r, maxColours, bandOf(w));
+  if (alone) {
+    p = crop(p);
+    if (rings) p = halo(p, rings, r, maxColours, o.recur || 0);
+  } else if (rings) p = frame(p, rings, r, maxColours, band, o.recur || 0);
+  if (o.steel) p = steel(p, o.steel);
   if (o.unit) roundOff(p, o.unit);
-  if (alone) p = crop(p); // rounding may have cleared an outside row
-  return { name: m.name, w: p.w, h: p.h, cells: p.px, pattern: !!m.pattern, alone, framed: !alone && rings > 0 };
+  if (alone && !o.steel) p = crop(p); // rounding may have cleared an outside row
+  let armour = null;
+  const plate = o.armour ? skin(p) : 0;
+  if (plate) {
+    armour = new Uint8Array(p.px.length);
+    for (let i = 0; i < armour.length; i++) if (p.px[i] === plate) armour[i] = 1;
+  }
+  return { name: m.name, w: p.w, h: p.h, cells: p.px, armour, pattern: !!m.pattern, alone, framed: !alone && rings > 0, halo: alone && rings > 0, steel: o.steel ? o.steel.kind : null };
 }

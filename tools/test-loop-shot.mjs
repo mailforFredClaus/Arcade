@@ -1,43 +1,24 @@
 // Builds Loop Shot levels and checks every one can be finished.
 // Usage: node tools/test-loop-shot.mjs [from] [to]
 
-import { makeLevel, plays, specFor } from '../games/loop-shot/js/levels.js';
-import { newGame, clone, step, settle, solve, play, moves, launch, front, pack, unpack, whyNot, trackFor, firstBlock, addSlot, SLOTS } from '../games/loop-shot/js/engine.js';
-import { ALL, PALETTE, COLOUR_NAMES, TOO_CLOSE, tooClose, paint } from '../games/loop-shot/js/pictures.js';
+import { makeLevel, plays, specFor, sensibleLoses, masherWins, KINDS } from '../games/loop-shot/js/levels.js';
+import { newGame, clone, step, settle, solve, play, moves, launch, front, pack, unpack, whyNot, trackFor, firstBlock, addSlot, SLOTS, WALL } from '../games/loop-shot/js/engine.js';
+import { ALL, PALETTE, COLOUR_NAMES, TOO_CLOSE, tooClose, paint, allReachable } from '../games/loop-shot/js/pictures.js';
 
-// A sensible player who sees one lap ahead but no further: never sends a
-// cannon that would come back to no spot, sends whatever uses fewest
-// spots and hits the most, and parks a cannon only when nothing can hit.
-// How often does that get stuck?
-function sensibleFails(level, runs = 8) {
-  let fails = 0, a = 12345;
+// Random numbers for the pretend players, the same every run.
+function dice(seed) {
+  let a = seed >>> 0;
   const r = () => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return a / 4294967296; };
-  for (let k = 0; k < runs; k++) {
-    let s = newGame(level);
-    for (let turns = 0; !s.over && turns < 400; turns++) {
-      let best = null, top = -1e9;
-      for (const m of moves(s)) {
-        const t = clone(s);
-        play(t, m);
-        settle(t);
-        if (t.over === 'lost') continue;
-        const hits = s.left - t.left;
-        if (!hits && m.k === 's') continue;
-        const used = t.slots.filter(Boolean).length - s.slots.filter(Boolean).length;
-        const score = (hits ? 1000 : 0) - used * 300 + hits + r() * 5;
-        if (score > top) { top = score; best = t; }
-      }
-      if (!best) break;
-      s = best;
-    }
-    if (s.over !== 'won') fails++;
-  }
-  return fails / runs;
+  r.pick = (l) => l[Math.floor(r() * l.length)];
+  return r;
 }
 
 const from = Number(process.argv[2] || 1);
 const to = Number(process.argv[3] || 150);
-let failures = 0, slowest = 0, total = 0, cells = 0, odd = 0, cannonCount = 0, mashed = 0, mashedOf = 0;
+let failures = 0, slowest = 0, total = 0, cells = 0, odd = 0, cannonCount = 0;
+// How the pretend players get on, by stretch of levels and by kind of level.
+const bands = [[1, 3], [4, 6], [7, 12], [13, 24], [25, 60], [61, 1e9]].map(([lo, hi]) => ({ lo, hi, n: 0, mash: 0, sense: 0, hardN: 0, hardSense: 0 }));
+const kinds = new Map(KINDS.map((k) => [k, { n: 0, mash: 0, sense: 0 }]));
 const names = new Map();
 const fail = (what) => { failures++; console.log(`   FAIL: ${what}`); };
 
@@ -79,6 +60,39 @@ const fail = (what) => { failures++; console.log(`   FAIL: ${what}`); };
   settle(s);
   if (s.over !== 'won') fail('the middle block should finish it');
 
+  // Steel can't be shot and nothing sees past it; an armoured block takes two hits.
+  {
+    const W = WALL;
+    const st = { w: 3, h: 3, cells: [1, 1, 1, W, 2, W, W, W, W], armour: [1, 0, 0, 0, 0, 0, 0, 0, 0], cols: [[{ id: 1, c: 2, ammo: 1 }, { id: 2, c: 1, ammo: 4 }]], slots: SLOTS };
+    const g = newGame(st);
+    if (g.left !== 5) fail('steel should not count, and armour should count once more');
+    launch(g, 0);
+    settle(g);
+    if (g.left !== 5 || !g.slots[0]) fail('a block behind steel on three sides and a block on the fourth should be safe');
+    launch(g, 0);
+    settle(g);
+    // The top row goes: its right end from the side, the rest from above. The
+    // armoured corner is only cracked from above, and finished off from the left.
+    if (g.left !== 1 || g.cells[0] || g.cells[1] || g.cells[2] || g.slots[1]) fail('one lap should clear the top row, with two hits on the armoured corner');
+    // Half way round that lap, the armour is cracked and the block still there.
+    {
+      const m = newGame(st);
+      launch(m, 0); settle(m); launch(m, 0);
+      while (m.left > 2) step(m);
+      if (m.cells[0] !== 1 || m.armour[0] !== 0) fail('the first hit should only crack the armour');
+      const back = unpack(st, JSON.parse(JSON.stringify(pack(m))));
+      if (!back || JSON.stringify(pack(back)) !== JSON.stringify(pack(m))) fail('saving and loading a game with armour changed it');
+      if (unpack(st, { ...JSON.parse(JSON.stringify(pack(m))), armour: undefined })) fail('a save without its armour should not load');
+    }
+    play(g, { k: 's', i: g.slots.findIndex((c) => c && c.c === 2) });
+    settle(g);
+    if (g.over !== 'won' || g.cells[3] !== W) fail('the middle block should go once the top has, and the steel should stay');
+    const ev = [], h = newGame(st);
+    launch(h, 0); settle(h); launch(h, 0);
+    while (!h.over && (h.belt.length || h.pending.length)) step(h, ev);
+    if (ev.filter((e) => e.t === 'shot' && e.crack).length !== 1) fail('one shot should be reported as cracking armour');
+  }
+
   // No spot left: lost. One more spot: back on.
   const full = { w: 2, h: 2, cells: [1, 1, 1, 1], cols: [[1, 2, 3, 4, 5, 6].map((id) => ({ id, c: 2, ammo: 1 }))], slots: SLOTS };
   const f = newGame(full);
@@ -119,18 +133,27 @@ for (const m of ALL) {
     let a = 1;
     const r = () => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return a / 4294967296; };
     r.pick = (l) => l[Math.floor(r() * l.length)];
-    for (const o of [{ maxColours: 8 }, { maxColours: 7, fine: true, unit: 10 }, { maxColours: 8, fine: true, unit: 10, alone: true }, { maxColours: 8, fine: true, unit: 10, frame: 2 }]) {
+    for (const o of [{ maxColours: 8 }, { maxColours: 7, fine: true, unit: 10 }, { maxColours: 8, fine: true, unit: 10, alone: true }, { maxColours: 8, fine: true, unit: 10, frame: 2, recur: 0.6 },
+      { maxColours: 8, fine: true, unit: 10, alone: true, frame: 2, recur: 0.6, armour: true }, { maxColours: 8, fine: true, unit: 5, steel: { kind: 'box', shut: 'LTR' }, frame: 1 },
+      { maxColours: 8, fine: true, unit: 5, steel: { kind: 'box', shut: 'TB' }, alone: true }, { maxColours: 8, unit: 5, steel: { kind: 'shutters', flip: true } },
+      { maxColours: 8, unit: 5, steel: { kind: 'channels', wide: w >= 16 ? 3 : 2 }, frame: 1 }, { maxColours: 8, fine: true, steel: { kind: 'cross', bars: 'VH' }, armour: true }]) {
+      if (o.steel && w < 12) continue;
       const pic = paint(m, w, r, o);
-      const what = `${m.name} at ${w}${o.alone ? ' alone' : ''}`;
+      const what = `${m.name} at ${w}${o.alone ? ' alone' : ''}${o.steel ? ` with steel (${o.steel.kind})` : ''}`;
       if (pic.cells.length !== pic.w * pic.h) fail(`${what} is the wrong size`);
-      if (pic.cells.some((c) => c && !PALETTE[c])) fail(`${what} has an unknown colour`);
-      if (!pic.alone && pic.cells.some((c) => !c)) fail(`${what} has a gap`);
+      if (pic.cells.some((c) => c && c !== WALL && !PALETTE[c])) fail(`${what} has an unknown colour`);
+      if (!pic.alone && !o.steel && pic.cells.some((c) => !c)) fail(`${what} has a gap`);
+      if (!!o.steel !== pic.cells.includes(WALL)) fail(`${what} has steel when it shouldn't, or none when it should`);
+      if (!allReachable(pic.cells, pic.w, pic.h)) fail(`${what} has a block that can never be reached`);
+      if (pic.armour && (pic.armour.length !== pic.cells.length || pic.armour.some((k, i) => k && (!pic.cells[i] || pic.cells[i] === WALL)))) fail(`${what} has armour on nothing`);
+      if (pic.armour && new Set(pic.cells.filter((c, i) => pic.armour[i])).size !== 1) fail(`${what} has armour on more than one colour`);
       const colours = new Set(pic.cells);
       colours.delete(0);
+      colours.delete(WALL);
       if (colours.size < 2) fail(`${what} is one colour`);
       if (colours.size > o.maxColours) fail(`${what} has ${colours.size} colours`);
       for (const a of colours) for (const b of colours) if (a < b && tooClose(a, b)) fail(`${what} has ${COLOUR_NAMES[a]} and ${COLOUR_NAMES[b]}, which look alike`);
-      if (pic.alone) {
+      if (pic.alone && !o.steel && !o.frame) {
         // Trimmed: something in every outside row and column.
         const row = (y) => pic.cells.subarray(y * pic.w, (y + 1) * pic.w).some((c) => c);
         const col = (x) => pic.cells.some((c, i) => c && i % pic.w === x);
@@ -157,22 +180,27 @@ for (let n = from; n <= to; n++) {
   if (JSON.stringify([twin.cols, [...twin.cells], twin.solution]) !== JSON.stringify([lv.cols, [...lv.cells], lv.solution])) problems.push('not the same level twice');
 
   // A shot for every block, colour by colour.
+  // (Two for an armoured block; none for steel.)
   const blocks = new Map(), shots = new Map();
-  for (const c of lv.cells) if (c) blocks.set(c, (blocks.get(c) || 0) + 1);
+  lv.cells.forEach((c, i) => { if (c && c !== WALL) blocks.set(c, (blocks.get(c) || 0) + 1 + (lv.armour ? lv.armour[i] : 0)); });
   const all = lv.cols.flat();
   for (const c of all) shots.set(c.c, (shots.get(c.c) || 0) + c.ammo);
   if (blocks.size !== shots.size || [...blocks].some(([c, k]) => shots.get(c) !== k)) problems.push('shots and blocks do not match');
   if (blocks.size > spec.maxColours) problems.push('too many colours');
   for (const a of blocks.keys()) for (const b of blocks.keys()) if (a < b && tooClose(a, b)) problems.push(`${COLOUR_NAMES[a]} and ${COLOUR_NAMES[b]} look alike`);
-  if (lv.slots !== spec.slots || (n >= 5 && lv.slots > 4)) problems.push('the wrong number of waiting spots');
+  if (lv.slots !== 5 || spec.slots !== 5 || newGame(lv).slots.length !== 5 || newGame(lv).cap !== 5) problems.push('not five waiting spots and five on the loop');
+  if (!KINDS.includes(lv.kind)) problems.push('an unknown kind of level');
+  if (!allReachable(lv.cells, lv.w, lv.h)) problems.push('a block that can never be reached');
+  if (['well', 'walled', 'shutters', 'channels', 'cross'].includes(lv.kind) !== lv.cells.includes(WALL)) problems.push('steel where there should be none, or none where there should be');
+  if ((lv.kind === 'plated') !== !!lv.armour) problems.push('armour where there should be none, or none where there should be');
+  if (lv.armour && lv.armour.some((k, p) => k && (!lv.cells[p] || lv.cells[p] === WALL))) problems.push('armour on nothing');
   if (new Set(all.map((c) => c.id)).size !== all.length) problems.push('two cannons share a number');
   if (lv.cols.some((col) => !col.length)) problems.push('an empty column');
   if (lv.w > 32 || lv.h > 36) problems.push('too big for the screen');
-  if (lv.keyAt && lv.keyAt.some((k, p) => k && !lv.cells[p])) problems.push('a key in an empty space');
+  if (lv.keyAt && lv.keyAt.some((k, p) => k && (!lv.cells[p] || lv.cells[p] === WALL))) problems.push('a key in an empty space or in steel');
   cells += blocks.size && [...blocks.values()].reduce((a, b) => a + b, 0);
   odd += all.filter((c) => c.ammo % 5).length;
   cannonCount += all.length;
-  if (n >= 7) { mashed += lv.mash; mashedOf++; }
 
   // Chains come in twos, in different columns; mysteries are never at the front.
   const pairs = new Map();
@@ -240,12 +268,23 @@ for (let n = from; n <= to; n++) {
     if (ammo !== s.left) problems.push('shots went missing in a rush');
   }
 
+  // The pretend players, with dice of their own (not the ones the level was picked with).
+  const mash = masherWins(lv, dice(n * 31 + 7), 6), sense = sensibleLoses(lv, dice(n * 17 + 3), 6);
+  const band = bands.find((b) => n >= b.lo && n <= b.hi), kind = kinds.get(lv.kind);
+  band.n++; band.mash += mash; band.sense += sense;
+  if (lv.hard) { band.hardN++; band.hardSense += sense; }
+  kind.n++; kind.mash += mash; kind.sense += sense;
+
   const tag = lv.hard ? 'HARD' : '    ';
   const extras = `${pairs.size ? `${pairs.size} chained ` : ''}${lv.locks ? `${lv.locks} locked ` : ''}${all.some((c) => c.hid) ? 'mystery' : ''}`;
-  const line = `L${String(n).padStart(4)} ${tag} ${(lv.name + (lv.alone ? ' (alone)' : '')).padEnd(20)} ${String(lv.w).padStart(2)}x${String(lv.h).padEnd(2)} ${String(lv.cells.filter((c) => c).length).padStart(4)} blocks, ${blocks.size} colours, ${String(all.length).padStart(2)} cannons in ${lv.cols.length}, ${String(lv.solution.length).padStart(2)} moves, ${lv.slots} spots, loses: random tapper ${String(Math.round((1 - lv.mash) * 100)).padStart(3)}% sensible ${String(Math.round(sensibleFails(lv) * 100)).padStart(3)}%, ${ms.toFixed(0).padStart(4)} ms  ${extras}`;
+  const line = `L${String(n).padStart(4)} ${tag} ${lv.kind.padEnd(8)} ${(lv.name + (lv.alone ? ' (alone)' : '')).padEnd(20)} ${String(lv.w).padStart(2)}x${String(lv.h).padEnd(2)} ${String(lv.cells.filter((c) => c && c !== WALL).length).padStart(4)} blocks, ${blocks.size} colours, ${String(all.length).padStart(2)} cannons in ${lv.cols.length}, ${String(lv.solution.length).padStart(2)} moves, random tapper wins ${String(Math.round(mash * 100)).padStart(3)}%, sensible player loses ${String(Math.round(sense * 100)).padStart(3)}%, ${ms.toFixed(0).padStart(4)} ms  ${extras}`;
   if (problems.length) { failures++; console.log(`${line}\n   FAIL: ${problems.join('; ')}`); }
   else if (n === from || n === to || n % 10 === 0 || n <= 25) console.log(line);
 }
 
-console.log(`\n${to - from + 1} levels, ${failures} failed, slowest ${slowest.toFixed(0)} ms, average ${(total / (to - from + 1)).toFixed(0)} ms, ${names.size} different pictures, ${Math.round(cells / (to - from + 1))} blocks a level, ${Math.round((100 * odd) / cannonCount)}% of cannons with an odd number of shots, random tapping wins ${mashedOf ? Math.round((100 * mashed) / mashedOf) : 0}% of the time from level 7`);
+const pc = (x, n) => (n ? `${Math.round((100 * x) / n)}%` : '-');
+console.log('\nLevels      random tapper wins   sensible player loses   (on hard levels)');
+for (const b of bands) if (b.n) console.log(`${`${b.lo}-${b.hi > 1e6 ? '' : b.hi}`.padEnd(12)}${pc(b.mash, b.n).padStart(10)}${pc(b.sense, b.n).padStart(22)}${pc(b.hardSense, b.hardN).padStart(20)}`);
+console.log('By kind:  ' + [...kinds].filter(([, k]) => k.n).map(([name, k]) => `${name} ${pc(k.sense, k.n)} (${k.n})`).join(', '));
+console.log(`\n${to - from + 1} levels, ${failures} failed, slowest ${slowest.toFixed(0)} ms, average ${(total / (to - from + 1)).toFixed(0)} ms, ${names.size} different pictures, ${Math.round(cells / (to - from + 1))} blocks a level, ${Math.round((100 * odd) / cannonCount)}% of cannons with an odd number of shots`);
 process.exit(failures ? 1 : 0);
