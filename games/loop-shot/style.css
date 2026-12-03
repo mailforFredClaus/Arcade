@@ -1,14 +1,67 @@
 /* Loop Shot: the few bits of screen that aren't drawn on the canvas. */
 
-/* A deep blue stage, so the colours of the picture stand out. */
+/* A deep blue stage, so the colours of the picture stand out: lit from the
+   top, darker at the edges, with two faint drifts of colour for depth. */
 body {
-  background: radial-gradient(130% 75% at 50% 0%, #343a8c 0%, #1e2159 48%, #121336 100%) fixed;
+  background:
+    radial-gradient(60% 38% at 12% 78%, rgba(86, 60, 190, .28) 0%, rgba(86, 60, 190, 0) 100%),
+    radial-gradient(55% 34% at 92% 64%, rgba(40, 120, 220, .2) 0%, rgba(40, 120, 220, 0) 100%),
+    radial-gradient(130% 75% at 50% 0%, #3a41a0 0%, #1f2260 46%, #101130 100%) fixed;
 }
 body.theme-red {
-  background: radial-gradient(130% 75% at 50% 0%, #6a2f72 0%, #3a1a4f 48%, #1c0d2c 100%) fixed;
+  background:
+    radial-gradient(60% 38% at 12% 78%, rgba(200, 60, 150, .22) 0%, rgba(200, 60, 150, 0) 100%),
+    radial-gradient(55% 34% at 92% 64%, rgba(120, 60, 220, .2) 0%, rgba(120, 60, 220, 0) 100%),
+    radial-gradient(130% 75% at 50% 0%, #74347c 0%, #3c1b52 46%, #1a0b29 100%) fixed;
+}
+/* A fine grain of dots over it, so it isn't a flat wash. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .9), rgba(0, 0, 0, .25));
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, .9), rgba(0, 0, 0, .25));
 }
 
-#loopStat.full { color: #ffe08a; }
+/* The tray, track and sockets are painted once on a canvas of their own,
+   under the one where things move. */
+#stageBack {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* The bar and the buttons catch the light along their top edge. */
+.sq-btn, .banner, .tool {
+  box-shadow: 0 4px 0 var(--theme-edge, var(--blue-edge)), 0 10px 22px rgba(4, 6, 40, .5), inset 0 1.5px 0 rgba(255, 255, 255, .35);
+}
+.tool:disabled { opacity: .5; }
+
+/* How full the loop is: a pip for each place on it. */
+#loop { display: flex; gap: 4px; align-items: center; }
+#loop i {
+  width: 9px;
+  height: 14px;
+  border-radius: 4px;
+  background: rgba(10, 12, 60, .38);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, .3);
+  transition: background .15s, transform .15s;
+}
+#loop i.on { background: #fff; box-shadow: 0 0 6px rgba(255, 255, 255, .7); transform: scaleY(1.12); }
+#loopStat.full #loop i.on { background: #ffe08a; box-shadow: 0 0 7px rgba(255, 224, 138, .9); }
+
+/* Cards: a band of the stage's blue across the top, and a deeper shadow. */
+.card {
+  background: linear-gradient(180deg, #eef1ff 0, #fff 92px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .5), 0 28px 70px rgba(4, 6, 40, .6);
+}
+.overlay { background: rgba(8, 10, 44, .5); }
 
 /* The picture, shown again once it's been cleared. */
 .pic {
@@ -16,16 +69,36 @@ body.theme-red {
   width: 132px;
   height: auto;
   margin: 4px auto 12px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 5px solid #1e2159;
-  background: #1e2159;
+  background: #12143c;
   image-rendering: pixelated;
-  box-shadow: 0 6px 16px rgba(20, 22, 70, .3);
+  box-shadow: 0 8px 18px rgba(20, 22, 70, .35), inset 0 0 0 1px rgba(255, 255, 255, .15);
+  animation: pic-in .5s cubic-bezier(.2, 1.3, .4, 1) .15s both;
+}
+@keyframes pic-in { from { transform: scale(.7) rotate(-4deg); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Stars land one at a time, each a touch after the last. */
+.stars { display: flex; justify-content: center; gap: 4px; margin: 2px 0 10px; }
+.star { width: 40px; height: 40px; fill: #dfe3f1; }
+.star:nth-child(2) { margin-top: -6px; width: 46px; height: 46px; }
+.star.on {
+  fill: #ffc93c;
+  filter: drop-shadow(0 2px 0 #c98f10) drop-shadow(0 0 8px rgba(255, 201, 60, .55));
+  animation: star-in .5s cubic-bezier(.2, 1.7, .4, 1) calc(.3s + var(--i) * .28s) both;
+}
+@keyframes star-in {
+  from { transform: scale(0) rotate(-50deg); fill: #dfe3f1; filter: none; }
+  60% { transform: scale(1.3) rotate(8deg); }
+  to { transform: none; }
 }
 
-.stars { display: flex; justify-content: center; gap: 4px; margin: 0 0 8px; }
-.star { width: 38px; height: 38px; fill: #e1e5f2; }
-.star.on { fill: #ffc93c; filter: drop-shadow(0 2px 0 #c98f10); }
-.star:nth-child(2) { transform: translateY(-5px) scale(1.12); }
+.lost-art { display: block; width: 190px; height: 66px; margin: 0 auto 8px; }
+.lost-art g:last-of-type { animation: lost-bump .5s ease-in-out 3 alternate; transform-box: fill-box; transform-origin: center; }
+@keyframes lost-bump { from { translate: 0 0; } to { translate: -5px 0; } }
 
 .rules svg { width: 64px; height: 56px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pic, .star.on, .lost-art g:last-of-type { animation: none; }
+}
