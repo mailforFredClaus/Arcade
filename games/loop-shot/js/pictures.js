@@ -30,6 +30,9 @@ export const COLOUR_NAMES = [
   '', 'white', 'black', 'red', 'orange', 'yellow', 'green', 'teal', 'light blue', 'blue', 'purple', 'pink', 'brown', 'grey', 'dark green', 'cream', 'navy', 'maroon', 'magenta',
 ];
 
+// A steel block: not a colour at all (see the engine).
+export const WALL = 31;
+
 const W = 1, K = 2, R = 3, O = 4, Y = 5, G = 6, T = 7, S = 8, B = 9, P = 10, N = 11, BR = 12, GY = 13, DG = 14, C = 15, NV = 16, MR = 17, MG = 18;
 
 // Colours too alike to tell apart at a glance, as cannons side by side.
@@ -118,6 +121,11 @@ const band = (p) => Math.max(1, Math.round(Math.min(p.w, p.h) / 7));
 const PATTERNS = [
   { name: 'Rings', draw(p, r, k) {
     const col = tones(r, k), t = p.w >= 11 ? 2 : 1;
+    p.each((u, v, x, y) => col[Math.floor(Math.min(x, y, p.w - 1 - x, p.h - 1 - y) / t) % k]);
+  } },
+  { name: 'Onion', draw(p, r, k) {
+    // Thin rings in more colours than Rings: a long way in, one skin at a time.
+    const col = tones(r, k), t = p.w >= 28 ? 2 : 1;
     p.each((u, v, x, y) => col[Math.floor(Math.min(x, y, p.w - 1 - x, p.h - 1 - y) / t) % k]);
   } },
   { name: 'Diamond', draw(p, r, k) {
@@ -697,8 +705,8 @@ function roundOff(p, unit) {
   const count = new Map();
   for (const c of px) count.set(c, (count.get(c) || 0) + 1);
   const hasGaps = count.has(0);
-  const order = [...count.keys()].filter((c) => c).sort((a, b) => count.get(a) - count.get(b) || a - b);
-  const settled = new Set();
+  const order = [...count.keys()].filter((c) => c && c !== WALL).sort((a, b) => count.get(a) - count.get(b) || a - b);
+  const settled = new Set([WALL]); // steel is never touched
   const STEP = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const around = (i) => {
     const x = i % w, y = (i - x) / w, out = [];
@@ -749,25 +757,45 @@ export const ALL = [...PATTERNS.map((m) => ({ ...m, pattern: true, min: 5 })), .
 // How thick each band of a frame is, on a picture w wide.
 const bandOf = (w) => (w >= 22 ? 2 : 1);
 
-// Put the picture in a frame: `rings` bands round the outside, each in a
+// Colours for bands round a picture (a frame, or a halo). A band may be a
 // colour the picture doesn't have (and that can't be mistaken for one it
-// has). Nothing inside can be shot until the frame in front of it has gone.
-// Returns the bigger, framed picture.
-function frame(p, rings, r, maxColours, thick) {
+// has), or, when `recur` says so, one from inside the picture that isn't on
+// its outside: then that colour comes round twice, once in the band and
+// again further in, and a cannon of it with shots left has a long wait.
+function bandColours(p, rings, r, maxColours, recur) {
   const used = new Set(p.px);
+  used.delete(0);
+  // What the picture shows on its outside.
+  const outer = new Set();
+  const look = (i, d, n) => { for (let k = 0; k < n; k++, i += d) if (p.px[i]) { outer.add(p.px[i]); return; } };
+  for (let x = 0; x < p.w; x++) { look(x, p.w, p.h); look((p.h - 1) * p.w + x, -p.w, p.h); }
+  for (let y = 0; y < p.h; y++) { look(y * p.w, 1, p.w); look(y * p.w + p.w - 1, -1, p.w); }
+  const count = new Map();
+  for (const c of p.px) if (c) count.set(c, (count.get(c) || 0) + 1);
   const picked = [];
   for (let k = 0; k < rings; k++) {
-    // Two colours take turns once the picture has as many as it's allowed.
     let c = 0;
-    if (used.size < maxColours) {
+    const inside = [...used].filter((x) => !outer.has(x) && !picked.includes(x) && count.get(x) >= 8);
+    if (inside.length && r() < recur) c = inside[Math.floor(r() * inside.length)];
+    else if (used.size < maxColours) {
       const free = [R, Y, B, G, O, P, N, W, T, K, S, BR].filter((x) => !used.has(x) && ![...used].some((u) => tooClose(u, x)) && x !== picked[k - 1]);
       if (free.length) c = free[Math.floor(r() * free.length)];
     }
+    // (Nothing new to be had: one from inside after all, or the band before last again.)
+    if (!c && inside.length) c = inside[Math.floor(r() * inside.length)];
     if (!c) c = picked.length > 1 ? picked[k - 2] : 0;
     if (!c) break;
     picked.push(c);
     used.add(c);
   }
+  return picked;
+}
+
+// Put the picture in a frame: `rings` bands round the outside. Nothing
+// inside can be shot until the frame in front of it has gone.
+// Returns the bigger, framed picture.
+function frame(p, rings, r, maxColours, thick, recur) {
+  const picked = bandColours(p, rings, r, maxColours, recur);
   if (!picked.length) return p;
   const edge = picked.length * thick;
   const q = new Pic(p.w + 2 * edge, p.h + 2 * edge);
@@ -777,22 +805,151 @@ function frame(p, rings, r, maxColours, thick) {
   return q;
 }
 
+// Give a picture standing alone a halo: `rings` bands that follow its
+// outline, each one block thick. Like a frame, but the shape of the thing.
+function halo(p, rings, r, maxColours, recur) {
+  const picked = bandColours(p, rings, r, maxColours, recur);
+  if (!picked.length) return p;
+  const edge = picked.length;
+  const q = new Pic(p.w + 2 * edge, p.h + 2 * edge), { w, h } = q;
+  for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) q.px[(y + edge) * w + x + edge] = p.px[y * p.w + x];
+  // The last colour picked is put on first, next to the picture; the first ends up outermost.
+  for (let k = picked.length - 1; k >= 0; k--) {
+    const grow = [];
+    for (let i = 0; i < q.px.length; i++) {
+      if (q.px[i]) continue;
+      const x = i % w, y = (i - x) / w;
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h && q.px[yy * w + xx]) { near = true; break; }
+      }
+      if (near) grow.push(i);
+    }
+    for (const i of grow) q.px[i] = picked[k];
+  }
+  return q;
+}
+
+// ---- steel -----------------------------------------------------------------------------
+//
+// Steel blocks can't be shot and nothing sees past them, so where they are
+// put decides which side each block can be reached from. `steel` says how:
+//   { kind: 'box', shut: 'LTR' }   a wall along those sides (L, T, R, B): the
+//                                  picture can only be got at from the others
+//   { kind: 'shutters', flip }     half of each side walled, turn and turn
+//                                  about, so every row and column is open at
+//                                  one end only
+//   { kind: 'channels', wide }     bars down the picture making channels,
+//                                  each open at the top or the bottom in turn
+//   { kind: 'cross', bars: 'VH' }  a bar down and/or across the middle
+
+// How many columns and rows the steel adds round the picture.
+function steelRoom(st) {
+  if (!st) return [0, 0];
+  if (st.kind === 'box') return [(st.shut.includes('L') ? 1 : 0) + (st.shut.includes('R') ? 1 : 0), (st.shut.includes('T') ? 1 : 0) + (st.shut.includes('B') ? 1 : 0)];
+  return st.kind === 'cross' ? [0, 0] : [2, 2];
+}
+
+function steel(p, st) {
+  const [dw, dh] = steelRoom(st);
+  const L = st.kind === 'box' ? (st.shut.includes('L') ? 1 : 0) : dw / 2, T = st.kind === 'box' ? (st.shut.includes('T') ? 1 : 0) : dh / 2;
+  const q = new Pic(p.w + dw, p.h + dh), { w, h } = q;
+  for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) q.px[(y + T) * w + x + L] = p.px[y * p.w + x];
+  const put = (x, y) => { q.px[y * w + x] = WALL; };
+  if (st.kind === 'box') {
+    for (let y = 0; y < h; y++) {
+      if (st.shut.includes('L')) put(0, y);
+      if (st.shut.includes('R')) put(w - 1, y);
+    }
+    for (let x = 0; x < w; x++) {
+      if (st.shut.includes('T')) put(x, 0);
+      if (st.shut.includes('B')) put(x, h - 1);
+    }
+  } else if (st.kind === 'shutters') {
+    // Two stretches to a side on a big picture, one on a small one.
+    const parts = p.w >= 16 ? 4 : 2, f = st.flip ? 1 : 0;
+    const shutX = (x) => (Math.floor(((x - 1) * parts) / p.w) + f) % 2, shutY = (y) => (Math.floor(((y - 1) * parts) / p.h) + f) % 2;
+    for (let x = 1; x < w - 1; x++) put(x, shutX(x) ? 0 : h - 1);
+    for (let y = 1; y < h - 1; y++) put(shutY(y) ? w - 1 : 0, y);
+    // A corner is steel where a wall beside it is, so the walls join up.
+    for (const [cx, cy, nx, ny] of [[0, 0, 1, 1], [w - 1, 0, w - 2, 1], [0, h - 1, 1, h - 2], [w - 1, h - 1, w - 2, h - 2]]) {
+      if (q.px[cy * w + nx] === WALL || q.px[ny * w + cx] === WALL) put(cx, cy);
+    }
+  } else if (st.kind === 'channels') {
+    const step = st.wide + 1;
+    // (A last channel too thin to be one is joined to the one before.)
+    const last = Math.floor((w - 3) / step);
+    for (let x = 0; x < w; x++) {
+      const bar = (x % step === 0 && x / step <= last) || x === w - 1;
+      if (bar) { for (let y = 0; y < h; y++) put(x, y); continue; }
+      put(x, Math.min(last, Math.floor(x / step)) % 2 ? h - 1 : 0);
+    }
+  } else if (st.kind === 'cross') {
+    if (st.bars.includes('V')) for (let y = 0; y < h; y++) put(w >> 1, y);
+    if (st.bars.includes('H')) for (let x = 0; x < w; x++) put(x, h >> 1);
+  }
+  return q;
+}
+
+// Can every block be reached from some side, once the blocks in the way have gone?
+export function allReachable(cells, w, h) {
+  for (let i = 0; i < cells.length; i++) {
+    if (!cells[i] || cells[i] === WALL) continue;
+    const x = i % w, y = (i - x) / w;
+    let ways = 4;
+    for (let k = x + 1; k < w; k++) if (cells[y * w + k] === WALL) { ways--; break; }
+    for (let k = x - 1; k >= 0; k--) if (cells[y * w + k] === WALL) { ways--; break; }
+    for (let k = y + 1; k < h; k++) if (cells[k * w + x] === WALL) { ways--; break; }
+    for (let k = y - 1; k >= 0; k--) if (cells[k * w + x] === WALL) { ways--; break; }
+    if (!ways) return false;
+  }
+  return true;
+}
+
+// ---- armour ----------------------------------------------------------------------------
+
+// Every block of one colour is armoured: it takes two hits, one each time
+// a cannon passes. The colour is the picture's skin, the one most often
+// seen first from outside (a frame, an outline), unless that's most of the
+// picture, when it's the next. Returns the colour, or 0.
+function skin(p) {
+  const { w, h, px } = p, first = new Map(), all = new Map();
+  let blocks = 0;
+  for (const c of px) if (c && c !== WALL) { all.set(c, (all.get(c) || 0) + 1); blocks++; }
+  const look = (i, d, n) => {
+    for (let k = 0; k < n; k++, i += d) if (px[i]) { if (px[i] !== WALL) first.set(px[i], (first.get(px[i]) || 0) + 1); return; }
+  };
+  for (let x = 0; x < w; x++) { look(x, w, h); look((h - 1) * w + x, -w, h); }
+  for (let y = 0; y < h; y++) { look(y * w, 1, w); look(y * w + w - 1, -1, w); }
+  const fits = (c) => all.get(c) <= blocks * 0.4 && all.get(c) >= 6;
+  const seen = [...first].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([c]) => c);
+  // (Nothing suitable on the outside: then the biggest colour that isn't most of the picture.)
+  return seen.find(fits) || [...all].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([c]) => c).find(fits) || 0;
+}
+
 // Draw recipe m on a grid w wide. r is a random number source with r.pick.
 // o: { maxColours, alone: take the backdrop away (for recipes that allow it),
 //      fine: outline and shade it, unit: round each colour to so many blocks,
-//      frame: how many bands of frame to put round it (not if it stands alone) }
-// Returns { name, w, h, cells } (a cell of 0 is an empty space).
+//      frame: how many bands of frame to put round it (a halo, if it stands
+//      alone), recur: how often a band repeats a colour from inside,
+//      steel: where to put steel (see above), armour: armour its skin,
+//      colours: how many colours a pattern should use }
+// Returns { name, w, h, cells, armour } (a cell of 0 is an empty space,
+// WALL is steel; armour is null, or 1 for each armoured block).
 export function paint(m, w, r, o = {}) {
   const maxColours = o.maxColours || 8, alone = !!(o.alone && m.alone);
-  // Room for the frame: the picture itself is drawn that much smaller.
-  let rings = alone ? 0 : o.frame || 0;
-  while (rings && w - 2 * rings * bandOf(w) < Math.max(m.min, 8)) rings--;
-  const inner = w - 2 * rings * bandOf(w);
+  const [dw] = steelRoom(o.steel);
+  // Room for the frame and the steel: the picture itself is drawn that much smaller.
+  let rings = o.frame || 0;
+  const band = alone ? 1 : bandOf(w);
+  while (rings && w - dw - 2 * rings * band < Math.max(m.min, 8)) rings--;
+  const inner = w - dw - 2 * rings * band;
   // The frame's colours come out of the picture's allowance.
   const own = Math.max(2, maxColours - Math.min(rings, 2));
   let p = new Pic(inner, inner + (m.tall ? Math.min(m.tall, Math.round(inner / 5)) : 0));
   r.cut = alone;
-  if (m.pattern) m.draw(p, r, Math.max(2, Math.min(own, 3 + Math.floor(r() * 2.2), inner >= 9 ? 5 : 4)));
+  if (m.pattern) m.draw(p, r, Math.max(2, Math.min(own, o.colours || 3 + Math.floor(r() * 2.2), o.colours || (inner >= 9 ? 5 : 4))));
   else m.draw(p, r);
   tidy(p, own);
   separate(p);
@@ -801,9 +958,18 @@ export function paint(m, w, r, o = {}) {
     detail(p, own, alone);
     tidy(p, own);
   }
-  if (alone) p = crop(p);
-  else if (rings) p = frame(p, rings, r, maxColours, bandOf(w));
+  if (alone) {
+    p = crop(p);
+    if (rings) p = halo(p, rings, r, maxColours, o.recur || 0);
+  } else if (rings) p = frame(p, rings, r, maxColours, band, o.recur || 0);
+  if (o.steel) p = steel(p, o.steel);
   if (o.unit) roundOff(p, o.unit);
-  if (alone) p = crop(p); // rounding may have cleared an outside row
-  return { name: m.name, w: p.w, h: p.h, cells: p.px, pattern: !!m.pattern, alone, framed: !alone && rings > 0 };
+  if (alone && !o.steel) p = crop(p); // rounding may have cleared an outside row
+  let armour = null;
+  const plate = o.armour ? skin(p) : 0;
+  if (plate) {
+    armour = new Uint8Array(p.px.length);
+    for (let i = 0; i < armour.length; i++) if (p.px[i] === plate) armour[i] = 1;
+  }
+  return { name: m.name, w: p.w, h: p.h, cells: p.px, armour, pattern: !!m.pattern, alone, framed: !alone && rings > 0, halo: alone && rings > 0, steel: o.steel ? o.steel.kind : null };
 }

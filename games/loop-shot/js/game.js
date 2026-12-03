@@ -1,6 +1,6 @@
 // Loop Shot: send cannons round the picture until every block is gone.
 
-import { TPL, newGame, clone, step, settle, solve, launch, relaunch, addSlot, whyNot, mateCol, front, onLoop, waiting, pack, unpack, moves, play } from './engine.js';
+import { TPL, WALL, newGame, clone, step, settle, solve, launch, relaunch, addSlot, whyNot, mateCol, front, onLoop, waiting, pack, unpack, moves, play } from './engine.js'; // (levels) WALL
 import { makeLevel, VERSION } from './levels.js';
 import { PALETTE } from './pictures.js';
 import { store, sfx, haptic, unlockAudio, lockViewport, registerOffline } from '../../../shared/arcade.js';
@@ -53,6 +53,7 @@ let level = null;
 let state = null; // the game, as the rules see it
 let vis = null; // the blocks as drawn (a shot block stays until the shot lands)
 let visLocked = 0; // the locks as drawn (open once the key has flown over)
+let visArmour = null; // (levels) the armour as drawn (a plate stays until the shot that cracks it lands)
 let undoStack = [];
 let plan = null; // moves known to finish the level from here, if any
 let hintMove = null; // { a, at }
@@ -85,6 +86,7 @@ function resetMotion() {
   acc = 0;
   vis = state.cells.slice();
   visLocked = state.locked;
+  visArmour = state.armour ? state.armour.slice() : null; // (levels)
   boardDirty = true;
   hintMove = null;
 }
@@ -282,7 +284,7 @@ function happen(now) {
       const p = trackXY(e.pos), q = cellXY(e.cell);
       const mx = p.x + Math.cos(p.ang) * geo.bc * 0.55, my = p.y + Math.sin(p.ang) * geo.bc * 0.55;
       const dist = Math.hypot(q.x - mx, q.y - my);
-      bullets.push({ cell: e.cell, c: e.c, x: mx, y: my, t0: now, dur: clamp(dist / 0.85, 55, 190) });
+      bullets.push({ cell: e.cell, c: e.c, x: mx, y: my, t0: now, dur: clamp(dist / 0.85, 55, 190), crack: !!e.crack }); // (levels) crack: it only breaks the armour
       flares.push({ x: mx, y: my, t0: now });
       kicks.set(e.id, now);
       streak = now - lastShot < 420 ? Math.min(18, streak + 1) : 0;
@@ -549,6 +551,7 @@ function paintCell(p) {
   const [x0, y0, bw, bh] = cellBox(p);
   bg.clearRect(x0, y0, bw, bh);
   if (!c) return;
+  if (c === WALL) return paintWall(x0, y0, bw, bh, s); // (levels)
   const gap = s >= 9 ? Math.max(1, Math.round(s * 0.05)) : s >= 6.5 ? 1 : 0;
   const ww = bw - gap, hh = bh - gap, rad = s >= 11 ? s * 0.2 : 0;
   bg.fillStyle = PALETTE[c];
@@ -567,6 +570,45 @@ function paintCell(p) {
     bg.beginPath();
     bg.roundRect(x0 + s * 0.16, y0 + s * 0.13, s * 0.24, s * 0.1, s * 0.05);
     bg.fill();
+  }
+  if (visArmour && visArmour[p]) paintArmour(x0, y0, ww, hh, s); // (levels)
+}
+
+// (levels) A steel block: it can't be shot, and nothing sees past it.
+function paintWall(x0, y0, bw, bh, s) {
+  bg.fillStyle = '#5d6585';
+  bg.fillRect(x0, y0, bw, bh);
+  const e = Math.max(1, Math.round(s * 0.14));
+  bg.fillStyle = '#aeb6d2';
+  bg.fillRect(x0, y0, bw, e);
+  bg.fillRect(x0, y0, e, bh);
+  bg.fillStyle = '#353b5a';
+  bg.fillRect(x0, y0 + bh - e, bw, e);
+  bg.fillRect(x0 + bw - e, y0, e, bh);
+  if (s >= 9) {
+    bg.fillStyle = '#d5daec';
+    bg.beginPath();
+    bg.arc(x0 + bw / 2, y0 + bh / 2, Math.max(1, s * 0.11), 0, Math.PI * 2);
+    bg.fill();
+  }
+}
+
+// (levels) Armour on a block: a steel band round it, bolted at the corners. One hit takes it off.
+function paintArmour(x0, y0, ww, hh, s) {
+  const t = Math.max(1.5, s * 0.17);
+  bg.lineWidth = t;
+  bg.strokeStyle = '#eef1fb';
+  bg.strokeRect(x0 + t / 2, y0 + t / 2, ww - t, hh - t);
+  bg.lineWidth = Math.max(1, s * 0.05);
+  bg.strokeStyle = 'rgba(30, 34, 70, .75)';
+  bg.strokeRect(x0 + t, y0 + t, ww - 2 * t, hh - 2 * t);
+  if (s >= 12) {
+    bg.fillStyle = '#6b7396';
+    for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      bg.beginPath();
+      bg.arc(x0 + t / 2 + fx * (ww - t), y0 + t / 2 + fy * (hh - t), t * 0.3, 0, Math.PI * 2);
+      bg.fill();
+    }
   }
 }
 
@@ -836,6 +878,11 @@ function draw(now) {
     const b = bullets[i];
     if (now - b.t0 >= b.dur) {
       bullets.splice(i, 1);
+      if (b.crack) { // (levels) an armoured block loses its plate, and stays
+        if (visArmour && visArmour[b.cell]) { visArmour[b.cell]--; paintCell(b.cell); }
+        pops.push({ cell: b.cell, c: 13, t0: now });
+        continue;
+      }
       if (vis[b.cell]) { vis[b.cell] = 0; paintCell(b.cell); }
       pops.push({ cell: b.cell, c: b.c, t0: now });
     }
@@ -1113,7 +1160,7 @@ function thumb(lv) {
   const t = c.getContext('2d');
   for (let i = 0; i < lv.cells.length; i++) {
     if (!lv.cells[i]) continue;
-    t.fillStyle = PALETTE[lv.cells[i]];
+    t.fillStyle = lv.cells[i] === WALL ? '#8089a8' : PALETTE[lv.cells[i]]; // (levels) steel
     t.fillRect((i % lv.w) * s, Math.floor(i / lv.w) * s, s, s);
   }
   return c.toDataURL();
@@ -1160,8 +1207,16 @@ function intro() {
     return showRules();
   }
   const go = (label) => `<div class="actions"><button class="btn btn-primary" data-action="close">${label}</button></div>`;
-  first('framed', level.framed, `<h2>Framed</h2><p>The picture has a frame round it now. Nothing inside can be shot until the frame in front of it has gone, so a cannon sent too early comes straight back with all its shots.</p>${go('Got it')}`)
-  || first(`spots${level.slots}`, level.slots < 5, `<h2>${level.slots === 4 ? 'Four' : 'Three'} waiting spots</h2><p>${level.slots === 4 ? 'From here on there are four waiting spots, not five.' : 'Hard levels now have only three waiting spots.'} Tapping whatever is at the front won't do: send a cannon when you can see blocks of its colour, and keep count of the ones that will come back.</p>${go('Bring it on')}`)
+  // (levels) One card the first time each kind of level turns up. (The card about fewer waiting spots has gone: there are always five.)
+  const STEEL_ART = (cells) => `<svg class="tut-art" viewBox="0 0 64 44">${cells.map((row, j) => [...row].map((ch, i) => (ch === '.' ? '' : `<rect x="${12 + i * 8}" y="${2 + j * 8}" width="7" height="7" rx="${ch === '#' ? 0.5 : 1.5}" fill="${ch === '#' ? '#7c85a6' : { r: PALETTE[3], b: PALETTE[9], y: PALETTE[5], g: PALETTE[6] }[ch]}"/>`)).join('')).join('')}</svg>`;
+  first('armour', !!level.armour, `<h2>Armour</h2><svg class="tut-art" viewBox="0 0 64 44"><rect x="20" y="10" width="24" height="24" rx="4" fill="${PALETTE[9]}"/><rect x="22.500" y="12.500" width="19" height="19" fill="none" stroke="#eef1fb" stroke-width="5"/></svg><p>Blocks with a steel band round them are armoured: the first hit only knocks the band off, and the second finishes the block. A cannon makes one shot at each row and column as it passes, so armour mostly means another lap.</p>${go('Got it')}`)
+  || first('framed', level.framed, `<h2>Framed</h2><p>The picture has a frame round it. Nothing inside can be shot until the frame in front of it has gone, so a cannon sent too early comes straight back with all its shots. A band of the frame can be a colour that turns up again inside: then pick the cannon whose shots fit the band.</p>${go('Got it')}`)
+  || first('steel', level.kind === 'well' || level.kind === 'walled', `<h2>Steel</h2>${STEEL_ART(['#####', '#rby#', '#ybr#', '#rgb#', '#bry#'])}<p>Grey blocks are steel. They can't be shot, and nothing can see past them. So this picture can only be got at from the side that's open, and comes off a layer at a time. Look at which colours are on that side before you send anything.</p>${go('Got it')}`)
+  || first('halo', level.halo, `<h2>Halo</h2><p>This one stands alone, with bands of colour round it that follow its shape. They work like a frame: the outside band goes first, and what's inside has to wait.</p>${go('Got it')}`)
+  || first('onion', level.kind === 'onion', `<h2>Onion</h2><p>Ring inside ring, and the same colours come round again further in. A cannon that finishes one ring with shots to spare has a long wait for the next ring of its colour, so try to send the one that fits.</p>${go('Got it')}`)
+  || first('shutters', level.kind === 'shutters', `<h2>Shutters</h2>${STEEL_ART(['###...', '.rbyr#', '.ybrg#', '#rgby.', '...###'])}<p>Half of each side is shut off with steel. Every row and every column is open at one end only, so a block may have to be reached from the far side.</p>${go('Got it')}`)
+  || first('channels', level.kind === 'channels', `<h2>Channels</h2>${STEEL_ART(['###.###', '#r#b#y#', '#y#r#b#', '#b#g#r#', '#.###.#'])}<p>Steel bars split the picture into channels, each open at the top or at the bottom, turn and turn about. A channel empties from its open end, one layer at a time.</p>${go('Got it')}`)
+  || first('cross', level.kind === 'cross', `<h2>Quarters</h2>${STEEL_ART(['rb#yr', 'yr#bg', '#####', 'gb#ry', 'ry#bg'])}<p>A steel bar down and across the middle. Each quarter can only be shot from its own two outside edges.</p>${go('Got it')}`)
   || first('mystery', all.some((c) => c.hid), `<h2>Mystery cannons</h2><svg class="tut-art" viewBox="0 0 64 44">${CANNON_ART(32, 26, TARP, '?', 15)}</svg>
     <p>A cannon under a cover keeps its colour and its shots to itself until it reaches the front.</p>${go('Let’s go')}`)
   || first('chain', all.some((c) => c.pair), `<h2>Chained cannons</h2><svg class="tut-art" viewBox="0 0 64 44"><path d="M18 26h28" stroke="#6b75a0" stroke-width="5" stroke-dasharray="6 4" stroke-linecap="round"/>${CANNON_ART(16, 26, PALETTE[4], 8, 12)}${CANNON_ART(48, 26, PALETTE[7], 6, 12)}</svg>
