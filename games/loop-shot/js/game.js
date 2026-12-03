@@ -693,18 +693,29 @@ function paintWall(x0, y0, bw, bh, s) {
 
 // (levels) Armour on a block: a steel band round it, bolted at the corners. One hit takes it off.
 function paintArmour(x0, y0, ww, hh, s) {
-  const t = Math.max(1.5, s * 0.17);
-  bg.lineWidth = t;
-  bg.strokeStyle = '#eef1fb';
-  bg.strokeRect(x0 + t / 2, y0 + t / 2, ww - t, hh - t);
+  // The same metal as the steel blocks (so it can't be taken for a white
+  // block): lit along the top and left, dark along the bottom and right.
+  const t = Math.max(1.5, s * 0.2);
+  bg.fillStyle = '#7d86a8';
+  bg.fillRect(x0, y0, ww, t);
+  bg.fillRect(x0, y0 + hh - t, ww, t);
+  bg.fillRect(x0, y0, t, hh);
+  bg.fillRect(x0 + ww - t, y0, t, hh);
+  const e = Math.max(1, Math.round(t * 0.4));
+  bg.fillStyle = '#c3cae2';
+  bg.fillRect(x0, y0, ww, e);
+  bg.fillRect(x0, y0, e, hh);
+  bg.fillStyle = '#3a4063';
+  bg.fillRect(x0, y0 + hh - e, ww, e);
+  bg.fillRect(x0 + ww - e, y0, e, hh);
   bg.lineWidth = Math.max(1, s * 0.05);
-  bg.strokeStyle = 'rgba(30, 34, 70, .75)';
+  bg.strokeStyle = 'rgba(20, 22, 58, .8)';
   bg.strokeRect(x0 + t, y0 + t, ww - 2 * t, hh - 2 * t);
   if (s >= 12) {
-    bg.fillStyle = '#6b7396';
+    bg.fillStyle = '#e4e8f6';
     for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       bg.beginPath();
-      bg.arc(x0 + t / 2 + fx * (ww - t), y0 + t / 2 + fy * (hh - t), t * 0.3, 0, Math.PI * 2);
+      bg.arc(x0 + t / 2 + fx * (ww - t), y0 + t / 2 + fy * (hh - t), t * 0.24, 0, Math.PI * 2);
       bg.fill();
     }
   }
@@ -1671,7 +1682,9 @@ function intro() {
   const go = (label) => `<div class="actions"><button class="btn btn-primary" data-action="close">${label}</button></div>`;
   // (levels) One card the first time each kind of level turns up. (The card about fewer waiting spots has gone: there are always five.)
   const STEEL_ART = (cells) => `<svg class="tut-art" viewBox="0 0 64 44">${cells.map((row, j) => [...row].map((ch, i) => (ch === '.' ? '' : `<rect x="${12 + i * 8}" y="${2 + j * 8}" width="7" height="7" rx="${ch === '#' ? 0.5 : 1.5}" fill="${ch === '#' ? '#7c85a6' : { r: PALETTE[3], b: PALETTE[9], y: PALETTE[5], g: PALETTE[6] }[ch]}"/>`)).join('')).join('')}</svg>`;
-  first('armour', !!level.armour, `<h2>Armour</h2><svg class="tut-art" viewBox="0 0 64 44"><rect x="20" y="10" width="24" height="24" rx="4" fill="${PALETTE[9]}"/><rect x="22.500" y="12.500" width="19" height="19" fill="none" stroke="#eef1fb" stroke-width="5"/></svg><p>Blocks with a steel band round them are armoured: the first hit only knocks the band off, and the second finishes the block. A cannon makes one shot at each row and column as it passes, so armour mostly means another lap.</p>${go('Got it')}`)
+  first('parking', level.n >= 7, `<h2>Parking</h2><svg class="tut-art" viewBox="0 0 64 44"><g fill="#e3e7fa" stroke="#8d99d6" stroke-width="2"><rect x="3" y="2" width="20" height="20" rx="6"/></g>${CANNON_ART(13, 13, PALETTE[5], '', 6)}<path d="M37 12q-6-5-11 0" fill="none" stroke="#ff3896" stroke-width="2.500" stroke-linecap="round"/><path d="M30.500 9.500l-4.500 2.500 1 -5" fill="none" stroke="#ff3896" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/>${CANNON_ART(46, 14, PALETTE[5], '', 7).replace('<g transform', '<g opacity=".35" transform')}${CANNON_ART(46, 32, PALETTE[3], '', 7)}</svg>
+    <p>From here on the cannon you need is often <b>behind</b> one that can't do anything yet. Send that one round anyway: it comes back to wait in a spot, and the one behind moves up. Spots are precious, so park as few as you can, and work out which column hides what you need before you start.</p>${go('Got it')}`)
+  || first('armour', !!level.armour, `<h2>Armour</h2><svg class="tut-art" viewBox="0 0 64 44"><rect x="20" y="10" width="24" height="24" rx="4" fill="${PALETTE[9]}"/><rect x="22.500" y="12.500" width="19" height="19" fill="none" stroke="#7d86a8" stroke-width="5"/><path d="M20 34V10h24" fill="none" stroke="#c3cae2" stroke-width="1.500"/><path d="M44 10v24H20" fill="none" stroke="#3a4063" stroke-width="1.500"/></svg><p>Blocks with a steel band round them are armoured: the first hit only knocks the band off, and the second finishes the block. A cannon makes one shot at each row and column as it passes, so armour mostly means another lap.</p>${go('Got it')}`)
   || first('framed', level.framed, `<h2>Framed</h2><p>The picture has a frame round it. Nothing inside can be shot until the frame in front of it has gone, so a cannon sent too early comes straight back with all its shots. A band of the frame can be a colour that turns up again inside: then pick the cannon whose shots fit the band.</p>${go('Got it')}`)
   || first('steel', level.kind === 'well' || level.kind === 'walled', `<h2>Steel</h2>${STEEL_ART(['#####', '#rby#', '#ybr#', '#rgb#', '#bry#'])}<p>Grey blocks are steel. They can't be shot, and nothing can see past them. So this picture can only be got at from the side that's open, and comes off a layer at a time. Look at which colours are on that side before you send anything.</p>${go('Got it')}`)
   || first('halo', level.halo, `<h2>Halo</h2><p>This one stands alone, with bands of colour round it that follow its shape. They work like a frame: the outside band goes first, and what's inside has to wait.</p>${go('Got it')}`)
