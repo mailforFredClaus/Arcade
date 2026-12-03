@@ -1605,8 +1605,8 @@ const CANNON_ART = (x, y, col, n, r = 12, turn = 0) => {
   ${n === '' ? '' : `<text y="${r * 0.26}" text-anchor="middle" font-size="${r * 0.98}" font-weight="900" fill="${n === '?' ? '#ffe08a' : '#fff'}" stroke="${rim}" stroke-width="${r * 0.22}" paint-order="stroke" transform="rotate(${-turn})">${n}</text>`}</g>`;
 };
 // For the card when you run out of room: every spot taken, and one more cannon.
-const LOST_ART = () => `<svg class="lost-art" viewBox="0 0 150 52">${[0, 1, 2, 3].map((i) => `<rect x="${3 + i * 28}" y="14" width="25" height="27" rx="7" fill="#e3e7fa" stroke="#8d99d6" stroke-width="2"/>${CANNON_ART(15.5 + i * 28, 28, PALETTE[[9, 6, 5, 10][i]], '', 8)}`).join('')}
-  <path d="M117 28h7" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/>${CANNON_ART(138, 28, PALETTE[3], '!', 10)}</svg>`;
+const LOST_ART = () => `<svg class="lost-art" viewBox="0 0 178 52">${[0, 1, 2, 3, 4].map((i) => `<rect x="${3 + i * 28}" y="14" width="25" height="27" rx="7" fill="#e3e7fa" stroke="#8d99d6" stroke-width="2"/>${CANNON_ART(15.5 + i * 28, 28, PALETTE[[9, 6, 5, 10, 4][i]], '', 8)}`).join('')}
+  <path d="M145 28h7" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/>${CANNON_ART(166, 28, PALETTE[3], '!', 10)}</svg>`;
 const BLOCKS_ART = (x, y, rows) => rows.map((row, j) => [...row].map((ch, i) => (ch === '.' ? '' : `<rect x="${x + i * 9}" y="${y + j * 9}" width="8" height="8" rx="2" fill="${{ r: PALETTE[3], b: PALETTE[9], y: PALETTE[5], g: PALETTE[6] }[ch]}"/>`)).join('')).join('');
 
 function showRules() {
