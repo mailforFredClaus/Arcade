@@ -61,6 +61,7 @@ let hintMove = null; // { a, at }
 let warned = false; // already said this position is a dead end
 let ahead = null; // the next level, built in the background while this one is played
 let moveCount = 0;
+let wonCard = null; // the "cleared!" card, until it has been shown
 let aids = { undo: false, help: false }; // what's been leaned on this level (it costs stars)
 
 // Things in motion.
@@ -105,8 +106,10 @@ function resetMotion() {
 function startLevel(n, resume = false) {
   n = Math.max(1, Math.floor(n) || 1);
   ui.close();
-  level = ahead && ahead.n === n ? ahead : makeLevel(n);
-  ahead = null;
+  if (!level || level.n !== n) {
+    level = ahead && ahead.n === n ? ahead : makeLevel(n);
+    ahead = null;
+  }
   const p = save.play;
   state = resume && p && p.n === n && p.v === VERSION ? unpack(level, p.st) : null;
   const fresh = !state;
@@ -117,6 +120,7 @@ function startLevel(n, resume = false) {
   aids = fresh ? { undo: false, help: false } : Object.assign({ undo: false, help: false }, p.aids);
   undoStack = [];
   warned = false;
+  wonCard = null;
   resetMotion();
   introWait = !calm; // the picture is stacked up and the cannons roll in
   introAt = -1e9;
@@ -129,7 +133,7 @@ function startLevel(n, resume = false) {
   requestDraw();
   if (state.over === 'lost') setTimeout(showLost, 400);
   else intro();
-  buildAhead(n + 1);
+  if (!ahead || ahead.n !== n + 1) buildAhead(n + 1);
 }
 
 // Get the next level ready in the background. (If that can't be done here,
@@ -251,6 +255,8 @@ function undo() {
   updateHud();
   savePlay();
   requestDraw();
+  // (Undoing the spare spot that rescued a lost game: it's lost again.)
+  if (state.over === 'lost') setTimeout(showLost, 60);
 }
 
 // The spare waiting spot: one per level.
@@ -386,12 +392,39 @@ function happen(now) {
   }
 }
 
+// Is there a way on from here (base has an empty loop)? Returns the moves;
+// null if there is none; 'pair' if there is none sending one cannon at a
+// time but there may be with two sent back to back (the second sets off
+// before the first comes home, so its spot is free again in time); or
+// undefined if it can't tell.
+function wayOn(base, budget) {
+  const found = solve(base, budget, rank);
+  if (found !== null) return found;
+  const t0 = performance.now();
+  let unsure = false;
+  for (const a of moves(base)) {
+    const one = clone(base);
+    if (!play(one, a)) continue;
+    for (const b of moves(one)) {
+      if (performance.now() - t0 > 90) return undefined;
+      const two = clone(one);
+      if (!play(two, b)) continue;
+      settle(two);
+      if (two.over === 'lost') continue;
+      const rest = two.over === 'won' ? [] : solve(two, 200, rank);
+      if (rest) return 'pair';
+      if (rest === undefined) unsure = true;
+    }
+  }
+  return unsure ? undefined : null;
+}
+
 // When the loop is empty, quietly check the level can still be finished.
 function checkDeadEnd() {
   if (!state || state.over || onLoop(state) || warned || ui.isOpen()) return;
   if (plan) return;
-  const found = solve(state, 500, rank);
-  if (found) plan = found;
+  const found = wayOn(state, 500);
+  if (Array.isArray(found)) plan = found;
   else if (found === null) {
     warned = true;
     toast(spareUsed() ? 'No way to finish from here. Try Undo.' : 'No way to finish from here. Try Undo, or the spare spot.', 3400);
@@ -426,8 +459,9 @@ function win() {
     haptic();
     confetti();
   }, 350);
-  setTimeout(() => {
-    if (level !== lv) return;
+  wonCard = () => {
+    if (level !== lv || state.over !== 'won') return;
+    wonCard = null;
     const what = lv.hard ? 'Hard level' : 'Level';
     const said = lv.pattern ? ['Lovely.', 'Clean sweep.', 'All gone.'][lv.n % 3] : `That was the ${lv.name}.`;
     const how = stars === 3 ? 'No Undo and no help: three stars.' : aids.undo && aids.help ? 'A star each went on Undo and on help.' : aids.undo ? 'One star went on Undo.' : 'One star went on help.';
@@ -438,7 +472,9 @@ function win() {
       <p>${said} ${moveCount} moves. ${how}</p>
       <div class="actions"><button class="btn btn-primary" data-action="next">Next level</button>
       ${stars < 3 ? '<button class="btn btn-soft" data-action="restart">Try for three stars</button>' : ''}</div>`);
-  }, 1250);
+  };
+  // (If another card is up, it waits its turn: see the overlay watcher.)
+  setTimeout(() => { if (wonCard && !ui.isOpen()) wonCard(); }, 1250);
 }
 
 function showLost() {
@@ -462,7 +498,12 @@ function hint() {
     }
     if (base.over === 'won') { toast('Nearly there. Sit back.'); return; }
   }
-  let p = !busy && plan ? plan : solve(base, 12000, rank);
+  let p = !busy && plan ? plan : wayOn(base, 12000);
+  if (p === 'pair') {
+    toast('No way on one cannon at a time. Two sent one straight after the other might still do it. Or Undo.', 4200);
+    sfx('nope');
+    return;
+  }
   if (p === null) {
     toast(spareUsed() ? 'No way to finish from here. Undo a few moves.' : 'No way to finish from here. Undo a few moves, or use the spare spot.', 3400);
     sfx('nope');
@@ -524,12 +565,13 @@ function layout() {
     rows = Math.min(3, deepest);
     queueH = rows * rowH + 16;
     panelH = availH - slotH - queueH - 8;
-    if (panelH >= availH * 0.5 || q <= 30) break;
+    if (panelH >= availH * 0.5 || q <= 30 || i === 5) break;
     q = Math.max(30, q * 0.92);
   }
   // Room round the picture for the loop: less on a big picture, where every bit counts.
   const pad = Math.max(w, h) > 20 ? 37 : 44;
-  const cell = Math.min((cw - 12 - 2 * pad) / w, (panelH - 2 * pad) / h, 46);
+  // (Never less than a few points, however short the window: a phone on its side, say.)
+  const cell = Math.max(3, Math.min((cw - 12 - 2 * pad) / w, (panelH - 2 * pad) / h, 46));
   const bc = clamp(cell * 1.5, 22, 30); // a cannon on the loop
   const o = bc / 2 + (pad < 40 ? 6 : 8); // the loop's distance from the picture
   const bw = cell * w, bh = cell * h;
@@ -580,6 +622,8 @@ function trackXY(pos) {
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!state || ui.isOpen() || state.over) return;
+  // (Not while the picture is still stacking up and the cannons are rolling in.)
+  if (introWait || performance.now() - introAt < 320 + state.h * 16) return;
   const x = e.clientX, y = e.clientY, reach = geo.q * 0.62;
   for (let k = 0; k < state.slots.length; k++) {
     const p = slotPos(k);
@@ -1201,7 +1245,7 @@ function draw(now, dt = 16) {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.beginPath();
-  for (let pos = phase + gapT * 0.5; pos < tr.total; pos += gapT) {
+  for (let pos = phase + gapT * 0.5; gapT > 0.01 && pos < tr.total; pos += gapT) {
     const p = trackXY(pos), a = p.ang + PI / 2, ca = Math.cos(a), sa = Math.sin(a);
     g.moveTo(p.x - 3 * ca + 4 * sa, p.y - 3 * sa - 4 * ca);
     g.lineTo(p.x + 2.5 * ca, p.y + 2.5 * sa);
@@ -1657,7 +1701,7 @@ function showRules() {
       <div class="rule"><svg viewBox="0 0 64 56">${BLOCKS_ART(32, 10, ['bry', 'bry', 'bry', 'bry'])}${CANNON_ART(13, 28, PALETTE[5], '', 9, 90)}<path d="M25 28h4" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/></svg>
         <div><b>Only what it can see</b><span>It looks straight in along each row and column, and shoots the first block if the colour matches. One shot each.</span></div></div>
       <div class="rule"><svg viewBox="0 0 64 56">${CANNON_ART(32, 32, PALETTE[6], 12, 17)}</svg>
-        <div><b>The number is its shots</b><span>At zero the cannon is done. There's exactly one shot for every block.</span></div></div>
+        <div><b>The number is its shots</b><span>At zero the cannon is done. Between them, the cannons have exactly the shots it takes.</span></div></div>
       <div class="rule"><svg viewBox="0 0 64 56"><g fill="#e3e7fa" stroke="#8d99d6" stroke-width="2"><rect x="3" y="14" width="27" height="29" rx="7"/><rect x="35" y="14" width="27" height="29" rx="7"/></g>${CANNON_ART(16.500, 31, PALETTE[9], 3, 9)}</svg>
         <div><b>Shots left over?</b><span>It waits in a spot until you tap it again. If it comes back and every spot is taken, you're out of room.</span></div></div>
     </div>
@@ -1667,24 +1711,22 @@ function showRules() {
 
 function intro() {
   const all = level.cols.flat();
+  // Every card that's due is lined up (at most three a level; the rest keep
+  // for the next), and each "Got it" brings on the next.
+  introCards = [];
   const first = (key, when, html) => {
-    if (!when || save.seen[key]) return false;
-    save.seen[key] = true;
-    writeSave();
-    ui.show(html);
-    return true;
+    if (when && !save.seen[key] && introCards.length < 3) introCards.push([key, html]);
+    return false;
   };
   if (level.n === 1 && !save.seen.rules) {
     save.seen.rules = true;
     writeSave();
     return showRules();
   }
-  const go = (label) => `<div class="actions"><button class="btn btn-primary" data-action="close">${label}</button></div>`;
+  const go = (label) => `<div class="actions"><button class="btn btn-primary" data-action="card-next">${label}</button></div>`;
   // (levels) One card the first time each kind of level turns up. (The card about fewer waiting spots has gone: there are always five.)
   const STEEL_ART = (cells) => `<svg class="tut-art" viewBox="0 0 64 44">${cells.map((row, j) => [...row].map((ch, i) => (ch === '.' ? '' : `<rect x="${12 + i * 8}" y="${2 + j * 8}" width="7" height="7" rx="${ch === '#' ? 0.5 : 1.5}" fill="${ch === '#' ? '#7c85a6' : { r: PALETTE[3], b: PALETTE[9], y: PALETTE[5], g: PALETTE[6] }[ch]}"/>`)).join('')).join('')}</svg>`;
-  first('parking', level.n >= 7, `<h2>Parking</h2><svg class="tut-art" viewBox="0 0 64 44"><g fill="#e3e7fa" stroke="#8d99d6" stroke-width="2"><rect x="3" y="2" width="20" height="20" rx="6"/></g>${CANNON_ART(13, 13, PALETTE[5], '', 6)}<path d="M37 12q-6-5-11 0" fill="none" stroke="#ff3896" stroke-width="2.500" stroke-linecap="round"/><path d="M30.500 9.500l-4.500 2.500 1 -5" fill="none" stroke="#ff3896" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/>${CANNON_ART(46, 14, PALETTE[5], '', 7).replace('<g transform', '<g opacity=".35" transform')}${CANNON_ART(46, 32, PALETTE[3], '', 7)}</svg>
-    <p>From here on the cannon you need is often <b>behind</b> one that can't do anything yet. Send that one round anyway: it comes back to wait in a spot, and the one behind moves up. Spots are precious, so park as few as you can, and work out which column hides what you need before you start.</p>${go('Got it')}`)
-  || first('armour', !!level.armour, `<h2>Armour</h2><svg class="tut-art" viewBox="0 0 64 44"><rect x="20" y="10" width="24" height="24" rx="4" fill="${PALETTE[9]}"/><rect x="22.500" y="12.500" width="19" height="19" fill="none" stroke="#7d86a8" stroke-width="5"/><path d="M20 34V10h24" fill="none" stroke="#c3cae2" stroke-width="1.500"/><path d="M44 10v24H20" fill="none" stroke="#3a4063" stroke-width="1.500"/></svg><p>Blocks with a steel band round them are armoured: the first hit only knocks the band off, and the second finishes the block. A cannon makes one shot at each row and column as it passes, so armour mostly means another lap.</p>${go('Got it')}`)
+  first('armour', !!level.armour, `<h2>Armour</h2><svg class="tut-art" viewBox="0 0 64 44"><rect x="20" y="10" width="24" height="24" rx="4" fill="${PALETTE[9]}"/><rect x="22.500" y="12.500" width="19" height="19" fill="none" stroke="#7d86a8" stroke-width="5"/><path d="M20 34V10h24" fill="none" stroke="#c3cae2" stroke-width="1.500"/><path d="M44 10v24H20" fill="none" stroke="#3a4063" stroke-width="1.500"/></svg><p>Blocks with a steel band round them are armoured: the first hit only knocks the band off, and the second finishes the block. A cannon makes one shot at each row and column as it passes, so armour mostly means another lap.</p>${go('Got it')}`)
   || first('framed', level.framed, `<h2>Framed</h2><p>The picture has a frame round it. Nothing inside can be shot until the frame in front of it has gone, so a cannon sent too early comes straight back with all its shots. A band of the frame can be a colour that turns up again inside: then pick the cannon whose shots fit the band.</p>${go('Got it')}`)
   || first('steel', level.kind === 'well' || level.kind === 'walled', `<h2>Steel</h2>${STEEL_ART(['#####', '#rby#', '#ybr#', '#rgb#', '#bry#'])}<p>Grey blocks are steel. They can't be shot, and nothing can see past them. So this picture can only be got at from the side that's open, and comes off a layer at a time. Look at which colours are on that side before you send anything.</p>${go('Got it')}`)
   || first('halo', level.halo, `<h2>Halo</h2><p>This one stands alone, with bands of colour round it that follow its shape. They work like a frame: the outside band goes first, and what's inside has to wait.</p>${go('Got it')}`)
@@ -1692,6 +1734,8 @@ function intro() {
   || first('shutters', level.kind === 'shutters', `<h2>Shutters</h2>${STEEL_ART(['###...', '.rbyr#', '.ybrg#', '#rgby.', '...###'])}<p>Half of each side is shut off with steel. Every row and every column is open at one end only, so a block may have to be reached from the far side.</p>${go('Got it')}`)
   || first('channels', level.kind === 'channels', `<h2>Channels</h2>${STEEL_ART(['###.###', '#r#b#y#', '#y#r#b#', '#b#g#r#', '#.###.#'])}<p>Steel bars split the picture into channels, each open at the top or at the bottom, turn and turn about. A channel empties from its open end, one layer at a time.</p>${go('Got it')}`)
   || first('cross', level.kind === 'cross', `<h2>Quarters</h2>${STEEL_ART(['rb#yr', 'yr#bg', '#####', 'gb#ry', 'ry#bg'])}<p>A steel bar down and across the middle. Each quarter can only be shot from its own two outside edges.</p>${go('Got it')}`)
+  || first('parking', level.n >= 7, `<h2>Parking</h2><svg class="tut-art" viewBox="0 0 64 44"><g fill="#e3e7fa" stroke="#8d99d6" stroke-width="2"><rect x="3" y="2" width="20" height="20" rx="6"/></g>${CANNON_ART(13, 13, PALETTE[5], '', 6)}<path d="M37 12q-6-5-11 0" fill="none" stroke="#ff3896" stroke-width="2.500" stroke-linecap="round"/><path d="M30.500 9.500l-4.500 2.500 1 -5" fill="none" stroke="#ff3896" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/>${CANNON_ART(46, 14, PALETTE[5], '', 7).replace('<g transform', '<g opacity=".35" transform')}${CANNON_ART(46, 32, PALETTE[3], '', 7)}</svg>
+    <p>From here on the cannon you need is often <b>behind</b> one that can't do anything yet. Send that one round anyway: it comes back to wait in a spot, and the one behind moves up. Spots are precious, so park as few as you can, and work out which column hides what you need before you start.</p>${go('Got it')}`)
   || first('mystery', all.some((c) => c.hid), `<h2>Mystery cannons</h2><svg class="tut-art" viewBox="0 0 64 44">${CANNON_ART(32, 26, TARP, '?', 15)}</svg>
     <p>A cannon under a cover keeps its colour and its shots to itself until it reaches the front.</p>${go('Let’s go')}`)
   || first('chain', all.some((c) => c.pair), `<h2>Chained cannons</h2><svg class="tut-art" viewBox="0 0 64 44"><path d="M18 26h28" stroke="#6b75a0" stroke-width="5" stroke-dasharray="6 4" stroke-linecap="round"/>${CANNON_ART(16, 26, PALETTE[4], 8, 12)}${CANNON_ART(48, 26, PALETTE[7], 6, 12)}</svg>
@@ -1700,6 +1744,17 @@ function intro() {
     <path d="M32 23h6" stroke="#ff3896" stroke-width="3" stroke-linecap="round"/><rect x="44" y="20" width="16" height="13" rx="3" fill="#ffc93c"/><path d="M47.500 20v-3a4.500 4.500 0 0 1 9 0v3" fill="none" stroke="#9aa0bd" stroke-width="3"/></svg>
     <p>A padlocked cannon can't set off, and holds up everything behind it. Shoot the block with the key in it to open the lock.</p>${go('Got it')}`)
   || first('hard', level.hard, `<h2>Hard level!</h2><p>Every 5th level is a bigger picture with the cannons in a more awkward order.</p>${go('Bring it on')}`);
+  showIntroCard();
+}
+
+// Show the first-time card at the head of the line.
+let introCards = [];
+function showIntroCard() {
+  if (!introCards.length) return;
+  const [key, html] = introCards[0];
+  save.seen[key] = true;
+  writeSave();
+  ui.show(html);
 }
 
 function showSettings() {
@@ -1720,6 +1775,11 @@ function showSettings() {
 
 const ui = cards({
   next: () => startLevel(level.n + 1),
+  'card-next': () => {
+    introCards.shift();
+    if (introCards.length) showIntroCard();
+    else ui.close();
+  },
   undo,
   restart: () => startLevel(level.n),
   spare: () => { ui.close(); useSpare(); },
@@ -1731,7 +1791,12 @@ const ui = cards({
 
 // Time stands still while a card is up; start it again when the card goes.
 new MutationObserver(() => {
-  if (!ui.isOpen()) { lastT = performance.now(); requestDraw(); }
+  if (ui.isOpen()) return;
+  lastT = performance.now();
+  requestDraw();
+  // A card that had to wait for another to go.
+  if (state && state.over === 'lost') setTimeout(showLost, 60);
+  else if (state && state.over === 'won' && wonCard) setTimeout(() => { if (wonCard && !ui.isOpen()) wonCard(); }, 60);
 }).observe($('overlay'), { attributes: true, attributeFilter: ['hidden'] });
 
 $('menuBtn').addEventListener('click', () => { sfx('tap'); showSettings(); });
@@ -1739,13 +1804,14 @@ $('undoBtn').addEventListener('click', undo);
 $('restartBtn').addEventListener('click', () => {
   if (state.over === 'won') return;
   sfx('tap');
-  if (!undoStack.length && !state.over) return;
+  if (!moveCount && !aids.undo && !aids.help && !spareUsed() && !state.over) return;
   ui.show(`<h2>Start again?</h2><p>The picture and all the cannons go back to how they started, and so do your three stars.</p>
     <div class="actions"><button class="btn btn-primary" data-action="restart">Restart level</button>
     <button class="btn btn-soft" data-action="close">Keep going</button></div>`);
 });
 $('hintBtn').addEventListener('click', hint);
 $('spotBtn').addEventListener('click', () => {
+  if (ui.isOpen()) return;
   if (useSpare()) toast('A spare waiting spot. One per level!');
 });
 window.addEventListener('keydown', (e) => {
