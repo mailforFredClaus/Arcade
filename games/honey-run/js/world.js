@@ -1,139 +1,170 @@
-// Honey Run: the world the line runs through. It is built in chunks a little
-// way ahead of the cub and thrown away behind. Each chunk is two meshes: the
-// ground (which shadows fall on), and everything standing on it (which casts
-// them), and a list of its lamps, which glow.
+// Honey Run: the world the line runs through: the American West. It is built
+// in chunks a little way ahead of the cub and thrown away behind. Each chunk
+// is two meshes: the ground (which shadows fall on), and everything standing
+// on it (which casts them), and a list of its lamps, which glow (and of its
+// geysers, waterfalls and chimneys, which steam).
 //
-// Every 520 metres the zone changes: meadow, blossom, autumn, sunset, night,
-// snow, and round again. The colours of the land, the sky and the light all
-// drift from one to the next.
+// Which place comes when is the route's business (route.js). The colours of
+// the land, the sky and the light all drift from one place to the next.
 //
-// What's beside the track comes in stretches of 80 metres: a street of tall
-// houses and shops, open country (or the beach), a cutting between stone
-// walls, a station, a goods yard, a bridge over a river, or a tunnel.
+// What's beside the track comes in stretches of 80 metres: a town, wild
+// country, a cutting through the rock, a depot, a bridge, or a tunnel, each
+// done the way they do it there. On a ski run it's the slope instead.
 // Everything stands close to the line, so it streams past at the edges.
 
 import { Builder, M, rgb, mix, shade, SHADOW_FAR } from './gl.js';
-import { T, SIGN, SHOPS } from './textures.js';
-import { Rand, LANE, FLY_HEIGHT } from './engine.js';
+import { T, SIGN, WEST, RIDGE } from './textures.js';
+import { Rand, LANE } from './engine.js';
 import { GAUGE } from './models.js';
+import { PLACES, placeAt, skiRun, skiingAt, mountain, steepness } from './route.js';
+import { BED, FRONT, HIGH, TAU, lerp, clamp, smooth, UP, facing, bar, front, end, footed, crag, tree, palm, flowers, pine, bush, redwood, fern, aspen, saguaro, yucca, sage, boulder, butte, dome, cairn, folk, bison, elk, townhouse, falsefront, cabin, casino, post, windpump, watertower, wagon, tent, campfire, hotspring, geyser, lighthouse, snowman, umbrella, beachHut, sailboat, beehives, lamp, roadBridge, bunting, drivethrough, rockArch, neonArch, telegraph } from './props.js';
 
 export const CHUNK = 20;
-const BED = LANE + 2.35; // half the width of the track bed
-const ZONE = 520, BLEND = 90;
-const TAU = Math.PI * 2, WHITE = [1, 1, 1];
-const lerp = (a, b, k) => a + (b - a) * k;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const BLEND = 90; // the last of each place turns into the next
+const WHITE = [1, 1, 1];
 const WALL = BED + 0.7; // the inside face of a cutting's walls
-const BANK = 16, FOOT = 26; // a cutting's top is flat out to here, then slopes down to the fields by here
+const BANK = 16, FOOT = 26; // a cutting's top is flat out to here, then slopes down to the land by here
 const PLAT = BED + 0.15, PLAT_W = 4.2, PLAT_H = 1.05; // station platforms: where they start, how wide, how high
-const MAST = BED + 0.55; // a gantry's masts
-export const WIRE = FLY_HEIGHT + 5.1; // the overhead wires: well above the balloons
-const FRONT = BED + 3; // the fronts of the houses along a street
-const RIVER = -5.5; // how far down the river is
 const SEG = 4, STRETCH_LEN = SEG * CHUNK; // chunks to a stretch
 
-const ZONES = [
-  {
-    name: 'Meadow', kind: 'meadow', air: 'seed',
-    top: '#1b7bf0', fog: '#c5ecff', sunCol: [0.7, 0.62, 0.43], skyLight: [0.69, 0.79, 0.99], groundLight: [0.5, 0.53, 0.46], shade: [0.76, 0.81, 0.97], sun: [-0.42, 0.82, 0.36], glow: [1, 0.94, 0.74],
-    cloud: '#ffffff', cloudLow: '#b4d3f4', ridge: '#3f9a6a', water: '#2fb2dc', stars: 0, lit: 0,
-    grass: '#79d14a', grass2: '#62bd3d', bed: '#a39bab', stone: '#cdbb9c', field: ['#a2e060', '#f6d650', '#7fce52', '#d8ea66'],
-    leaf: ['#3fb04a', '#5cc446', '#2e9a4c', '#7fd050'], trunk: '#8f5c34', flower: ['#ffd23f', '#ff5f9a', '#ffffff', '#ff7a4a'],
-    wall: ['#ffd27a', '#ff9f7a', '#8fd6e8', '#fff0d2', '#ffb3a0', '#a5dfae'], roof: ['#e5533b', '#c8452f', '#3b6fd6', '#d9683a'], trim: ['#ff4a5a', '#2388f0', '#ffb81f'],
+// The places, by the names the route gives them. soil: what the ground is
+// made of. rock: the colour of the rock, and rockTex what sort it is. drop:
+// how far down the rivers are. ridge: what's along the horizon, cap: its
+// snow (or where the sun catches it).
+const LOOKS = {
+  redwood: {
+    air: 'mote', soil: T.GRASS, rockTex: T.GRANITE, ridge: RIDGE.forest, drop: 5.5,
+    top: '#2c8fd8', fog: '#cdeadb', sunCol: [0.78, 0.68, 0.42], skyLight: [0.66, 0.8, 0.86], groundLight: [0.46, 0.5, 0.4], shade: [0.74, 0.83, 0.88], sun: [-0.42, 0.82, 0.36], glow: [1, 0.95, 0.74],
+    cloud: '#ffffff', cloudLow: '#bfe0dc', hill: '#2f7a5c', cap: '#8fc4a4', water: '#2f9fb8', stars: 0, lit: 0,
+    grass: '#6fb04a', grass2: '#58983f', bed: '#a08e80', stone: '#a9a294', trunk: '#c06a42', rock: '#a3a79c',
+    leaf: ['#2f8a4c', '#429c50', '#267542', '#62ae4c'], flower: ['#ff8fc0', '#ffffff', '#ffd23f'], logs: ['#b8743f', '#a8643a', '#c98a4e'], plank: ['#c98a5a', '#a86a42', '#d9b088'], wall: ['#ffd27a', '#c98a5a'], roof: ['#3f7a5a', '#8a4a34', '#4a6a7a'], trim: ['#e5533b', '#2f8f6a', '#ffb81f'],
   },
-  {
-    name: 'Blossom', kind: 'village', air: 'petal',
-    top: '#3a8cf6', fog: '#ffe6f1', sunCol: [0.68, 0.58, 0.49], skyLight: [0.77, 0.79, 0.99], groundLight: [0.55, 0.5, 0.5], shade: [0.81, 0.79, 0.97], sun: [-0.42, 0.82, 0.36], glow: [1, 0.9, 0.86],
-    cloud: '#ffffff', cloudLow: '#f3c6dc', ridge: '#c983a8', water: '#4fb8e6', stars: 0, lit: 0,
-    grass: '#90d860', grass2: '#7bc94f', bed: '#a89fae', stone: '#d99a7a', field: ['#a5e07a', '#ffc7dd', '#8fd66c', '#ffe08a'],
-    leaf: ['#ff9ac2', '#ff80b2', '#ffbcd6', '#ff6fa6'], trunk: '#6f4632', flower: ['#ff5f9a', '#ffffff', '#c58bff', '#ffd23f'],
-    wall: ['#fff3ea', '#ffc9d8', '#cfe4ff', '#ffe3b0', '#d9f0c8', '#e3d2ff'], roof: ['#3b6fd6', '#e5533b', '#8a5fd6', '#2fa58f'], trim: ['#ff5f9a', '#8a5fd6', '#2fb6a8'],
+  yosemite: {
+    air: 'mote', soil: T.GRASS, rockTex: T.GRANITE, ridge: RIDGE.domes, drop: 5.5,
+    top: '#1a76ee', fog: '#cbe8ff', sunCol: [0.72, 0.63, 0.44], skyLight: [0.69, 0.79, 0.99], groundLight: [0.5, 0.53, 0.46], shade: [0.76, 0.81, 0.97], sun: [-0.42, 0.82, 0.36], glow: [1, 0.94, 0.74],
+    cloud: '#ffffff', cloudLow: '#b4d3f4', hill: '#6f8fae', cap: '#fff3dc', water: '#2fb2dc', stars: 0, lit: 0,
+    grass: '#86cf4e', grass2: '#6cb842', bed: '#a39bab', stone: '#cfc6b8', trunk: '#a8683e', rock: '#dcd5cc',
+    leaf: ['#2f9150', '#3fa052', '#277a4a', '#5cae4a'], gold: ['#8fd04a', '#a8d84e'], flower: ['#ffd23f', '#ff7a4a', '#b58cff', '#ffffff'], logs: ['#b8743f', '#a8643a', '#c98a4e'], plank: ['#c98a5a', '#b5743f', '#d9b088'], wall: ['#ffd27a', '#ff9f7a'], roof: ['#2f7a5f', '#a8492f', '#3b5f86'], trim: ['#e5533b', '#2388f0', '#ffb81f'],
   },
-  {
-    name: 'Autumn', kind: 'forest', air: 'leaf',
-    top: '#3f86dc', fog: '#ffe2b4', sunCol: [0.81, 0.58, 0.32], skyLight: [0.72, 0.72, 0.84], groundLight: [0.58, 0.48, 0.36], shade: [0.79, 0.78, 0.91], sun: [-0.48, 0.76, 0.4], glow: [1, 0.82, 0.5],
-    cloud: '#fff6e6', cloudLow: '#e9bf96', ridge: '#b8703a', water: '#3f9ab8', stars: 0, lit: 0,
-    grass: '#c9b944', grass2: '#b5a236', bed: '#a3968c', stone: '#c0a98a', field: ['#e6bb42', '#d9742a', '#c9b944', '#f0a03a'],
-    leaf: ['#ff8a24', '#e8492a', '#ffbd2a', '#d9651e'], trunk: '#6b4226', flower: ['#ffb92a', '#e8792a', '#ffffff'],
-    wall: ['#ffdf9f', '#e8a06a', '#fff0d2', '#d98a5f', '#c9d6a0'], roof: ['#a34a2c', '#7a3f28', '#c0502f', '#4a6a7a'], trim: ['#e5533b', '#2f7a5f', '#ffb81f'],
+  rockies: {
+    air: 'flake', soil: T.SNOW, rockTex: T.GRANITE, ridge: RIDGE.peaks, drop: 5.5,
+    top: '#2f7fe0', fog: '#dceeff', sunCol: [0.58, 0.56, 0.5], skyLight: [0.77, 0.84, 1], groundLight: [0.6, 0.65, 0.77], shade: [0.79, 0.84, 0.98], sun: [-0.42, 0.78, 0.42], glow: [1, 0.96, 0.88],
+    cloud: '#ffffff', cloudLow: '#c3d6ef', hill: '#5f86b8', cap: '#ffffff', water: '#6fc0e8', stars: 0, lit: 0.3,
+    grass: '#dbe6f7', grass2: '#c9d9f0', bed: '#a5aec2', stone: '#b9bfcc', trunk: '#7a5038', rock: '#a9b2c4',
+    leaf: ['#1f8a62', '#2a9a6c', '#187a58', '#35a274'], flower: ['#ffffff', '#bfe0ff'], logs: ['#b5703e', '#a05f36', '#c98a52'], plank: ['#e5533b', '#c98a4a', '#6fa0c8', '#ffd27a', '#a8643a'], wall: ['#e5533b', '#c98a4a'], roof: ['#ffffff', '#f4f9ff'], trim: ['#e5383b', '#2f9a4a', '#ffb81f'],
   },
-  {
-    name: 'Sunset', kind: 'beach', air: 'spark',
-    top: '#4a2f9a', fog: '#ff9e6a', sunCol: [0.99, 0.49, 0.23], skyLight: [0.89, 0.64, 0.87], groundLight: [0.74, 0.5, 0.5], shade: [0.81, 0.75, 0.95], sun: [-0.36, 0.26, -0.9], glow: [1, 0.72, 0.36],
-    cloud: '#ffc48a', cloudLow: '#c05a92', ridge: '#7a3f86', water: '#ff8a6a', stars: 0.15, lit: 0.55,
-    grass: '#f2c47e', grass2: '#e0aa62', bed: '#a08a9c', stone: '#d39a80', field: ['#f0cd86', '#e6b76a', '#f7d796'],
-    leaf: ['#4fae5a', '#3f9a5c', '#7ab84a', '#2f8a5a'], trunk: '#a8734a', flower: ['#ff5f7e', '#ffd23f', '#ff9f43', '#ffffff'],
-    wall: ['#ff9f8a', '#ffd08a', '#8fe0d0', '#ffb3c8', '#fff0d2', '#b9a5f0'], roof: ['#e5533b', '#fff3d8', '#2fa5b8', '#d9486a'], trim: ['#2fd0c0', '#ff4f8a', '#ffd23f'],
+  desert: {
+    air: 'dust', soil: T.SNOW, rockTex: T.ROCK, ridge: RIDGE.mesas, drop: 8,
+    top: '#1c7fe6', fog: '#ffdfbe', sunCol: [0.8, 0.62, 0.4], skyLight: [0.74, 0.76, 0.92], groundLight: [0.62, 0.48, 0.38], shade: [0.82, 0.76, 0.88], sun: [-0.44, 0.8, 0.36], glow: [1, 0.9, 0.66],
+    cloud: '#ffffff', cloudLow: '#f0cdb0', hill: '#c2502c', cap: '#ff9c62', water: '#2fb0a8', stars: 0, lit: 0,
+    grass: '#f3a86a', grass2: '#e08e54', bed: '#b08a78', stone: '#dba57a', trunk: '#8f5c34', rock: '#e2703e',
+    leaf: ['#7f9a4a', '#8fa854', '#6b8a48'], scrub: ['#a8a874', '#c0b46c', '#8f9f70'], flower: ['#ff5f9a', '#ffd23f', '#ff7a2a'], logs: ['#b8743f', '#c98a4e'], plank: ['#c98a5a', '#a86a42', '#d9b088', '#7fb0a4', '#e0a05a', '#c8644a'], wall: ['#ffc98a', '#ff9f7a'], roof: ['#a8492f', '#8a5a3a'], trim: ['#d9482f', '#1fa59a', '#ffb81f'],
   },
-  {
-    name: 'Moonlight', kind: 'night', air: 'firefly',
-    top: '#0b1040', fog: '#4a5cab', sunCol: [0.34, 0.39, 0.62], skyLight: [0.52, 0.6, 1], groundLight: [0.43, 0.41, 0.67], shade: [0.78, 0.79, 0.92], sun: [-0.3, 0.4, -0.86], glow: [0.86, 0.9, 1],
-    cloud: '#8e9ce0', cloudLow: '#3b478f', ridge: '#1c2560', water: '#2a4aa0', stars: 1, lit: 1,
-    grass: '#4a9a72', grass2: '#3c8664', bed: '#8d8cab', stone: '#9a93b8', field: ['#4f9f78', '#5a8fa0', '#46906c'],
-    leaf: ['#2f8a6a', '#3a9a74', '#287a66', '#4aa57a'], trunk: '#6a4a4a', flower: ['#8fe0ff', '#ffffff', '#ff9ad0'],
-    wall: ['#a58ae0', '#6f9ae0', '#e08aa8', '#e0a878', '#7ac0b8', '#c9b8e8'], roof: ['#3a3f8f', '#5a3a86', '#2f5a8f', '#7a3a6a'], trim: ['#ff4fa0', '#35d0ff', '#ffd23f'],
+  canyon: {
+    air: 'dust', soil: T.SNOW, rockTex: T.ROCK, ridge: RIDGE.mesas, drop: 26,
+    top: '#4a3aa8', fog: '#ffa878', sunCol: [0.99, 0.52, 0.26], skyLight: [0.95, 0.74, 0.9], groundLight: [0.8, 0.56, 0.52], shade: [0.81, 0.74, 0.94], sun: [-0.36, 0.26, -0.9], glow: [1, 0.72, 0.36],
+    cloud: '#ffc48a', cloudLow: '#c05a92', hill: '#8a3a6a', cap: '#ff9a5a', water: '#4fa0c0', stars: 0.12, lit: 0.55,
+    grass: '#e8a070', grass2: '#d08458', bed: '#a68a90', stone: '#d99a78', trunk: '#a8704c', rock: '#f08a5c',
+    leaf: ['#8fc06a', '#7cae62', '#a8c86a'], scrub: ['#a89a78', '#b8a068', '#8a9070'], flower: ['#ff5f7e', '#ffd23f', '#ffffff'], logs: ['#b06a3c', '#c98a4e'], plank: ['#c98a5a', '#a86a42', '#e0b088', '#c8644a', '#8f8ab0'], wall: ['#ff9f8a', '#ffd08a'], roof: ['#a8492f', '#5a6a8a'], trim: ['#e5533b', '#2fb0c0', '#ffd23f'],
   },
-  {
-    name: 'Snow', kind: 'snow', air: 'flake',
-    top: '#3f86da', fog: '#e6f3ff', sunCol: [0.56, 0.55, 0.51], skyLight: [0.77, 0.84, 1], groundLight: [0.6, 0.65, 0.77], shade: [0.79, 0.84, 0.98], sun: [-0.42, 0.78, 0.42], glow: [1, 0.96, 0.88],
-    cloud: '#ffffff', cloudLow: '#c3d6ef', ridge: '#8fb2d8', water: '#6fc0e8', stars: 0, lit: 0.3,
-    grass: '#f6faff', grass2: '#dfeaf9', bed: '#a5aec2', stone: '#b9bfcc', field: ['#ffffff', '#e8f1fc', '#f4f9ff'],
-    leaf: ['#1f8a62', '#2a9a6c', '#187a58', '#35a274'], trunk: '#6b4836', flower: ['#ffffff', '#bfe0ff'],
-    wall: ['#e5533b', '#c98a4a', '#ffd27a', '#6fb0d8', '#a8643a', '#e8a06a'], roof: ['#ffffff', '#f4f9ff', '#ffffff'], trim: ['#e5383b', '#2f9a4a', '#ffb81f'],
+  vegas: {
+    air: 'firefly', soil: T.SNOW, rockTex: T.ROCK, ridge: RIDGE.city, drop: 6,
+    top: '#0b0d40', fog: '#5b48b0', sunCol: [0.36, 0.38, 0.62], skyLight: [0.58, 0.58, 1], groundLight: [0.5, 0.41, 0.67], shade: [0.8, 0.77, 0.92], sun: [-0.3, 0.4, -0.86], glow: [0.9, 0.88, 1],
+    cloud: '#8e8ce0', cloudLow: '#43408f', hill: '#221c66', cap: '#4a3a90', water: '#2a4aa0', stars: 1, lit: 1,
+    grass: '#94709a', grass2: '#7c5c88', bed: '#8d86ab', stone: '#9a8ab8', trunk: '#8a6250', rock: '#9a5f8a',
+    leaf: ['#2f9a6a', '#3aaa74', '#287a66'], scrub: ['#7a8a7a', '#8a8a6a'], flower: ['#ff5fb0', '#8fe0ff', '#ffd23f'], neon: ['#ff2f9f', '#1fd8ff', '#ffd21f', '#9a4fff', '#2fff9a', '#ff6a1f'], logs: ['#a06a4a'], plank: ['#a87a9a', '#8a6aa8', '#c98a7a'], wall: ['#a58ae0', '#6f9ae0', '#e08aa8', '#e0a878', '#7ac0b8'], roof: ['#3a3f8f', '#5a3a86', '#7a3a6a'], trim: ['#ff4fa0', '#35d0ff', '#ffd23f'],
   },
-];
-const COLOURS = ['top', 'fog', 'cloud', 'cloudLow', 'ridge', 'water', 'grass', 'grass2', 'bed', 'stone', 'trunk'];
-const LISTS = ['field', 'leaf', 'flower', 'wall', 'roof', 'trim'];
+  yellowstone: {
+    air: 'leaf', soil: T.GRASS, rockTex: T.GRANITE, ridge: RIDGE.peaks, drop: 7,
+    top: '#2a80e0', fog: '#ffe9c6', sunCol: [0.81, 0.6, 0.34], skyLight: [0.72, 0.74, 0.88], groundLight: [0.58, 0.5, 0.38], shade: [0.79, 0.79, 0.92], sun: [-0.48, 0.76, 0.4], glow: [1, 0.85, 0.55],
+    cloud: '#fff8ea', cloudLow: '#e9c8a4', hill: '#6a7fa0', cap: '#fff6ea', water: '#2fa0c8', stars: 0, lit: 0,
+    grass: '#d3c04c', grass2: '#bba83c', bed: '#a3968c', stone: '#c9b498', trunk: '#8a5636', rock: '#cbbfae',
+    leaf: ['#3f8a4a', '#4f984c', '#337a48'], gold: ['#ffc22a', '#ffae1c', '#ffd24a', '#f0902a'], flower: ['#ffb92a', '#c58bff', '#ffffff'], logs: ['#a8623a', '#94562f', '#b8743f'], plank: ['#c98a5a', '#a86a42', '#d9b088'], wall: ['#ffdf9f', '#e8a06a'], roof: ['#2f6f5a', '#8a3f2a', '#4a5f7a'], trim: ['#e5533b', '#2f7a5f', '#ffb81f'],
+  },
+  coast: {
+    air: 'mote', soil: T.GRASS, rockTex: T.GRANITE, ridge: RIDGE.bay, drop: 14,
+    top: '#1f86f2', fog: '#d9f1fb', sunCol: [0.76, 0.65, 0.44], skyLight: [0.72, 0.8, 0.98], groundLight: [0.55, 0.53, 0.47], shade: [0.78, 0.82, 0.96], sun: [-0.4, 0.8, 0.36], glow: [1, 0.93, 0.74],
+    cloud: '#ffffff', cloudLow: '#c4dcf0', hill: '#5a8aa8', cap: '#a8d0d8', water: '#16a8cc', stars: 0, lit: 0,
+    grass: '#a6d058', grass2: '#8fbc4a', sand: '#ffe2a8', bed: '#aa9f9c', stone: '#e2d6c4', trunk: '#a8734a', rock: '#c9b08e',
+    leaf: ['#3f9a4e', '#52a84c', '#2f8a5a'], flower: ['#ff8a1c', '#ff5f9a', '#ffd23f', '#b58cff'], logs: ['#b8743f'], plank: ['#8fe0d0', '#ffd08a', '#ffb3c8', '#ffffff'], wall: ['#ffb3a0', '#ffe3a0', '#a5e0d0', '#ffc9dc', '#cfe0ff', '#fff3e2', '#c9b8f0'], roof: ['#6a7fa8', '#b8604a', '#4f8f8a'], trim: ['#ff5f7e', '#1fa5c0', '#ffb81f', '#ffffff'], brick: '#efe6d6',
+  },
+};
+const COLOURS = ['top', 'fog', 'cloud', 'cloudLow', 'hill', 'cap', 'water', 'grass', 'grass2', 'bed', 'stone', 'trunk', 'rock'];
+const EXTRA = ['sand', 'brick'];
+const LISTS = ['leaf', 'flower', 'logs', 'plank', 'wall', 'roof', 'trim'];
+const MORE = ['gold', 'scrub', 'neon'];
 const LIGHTS = ['sunCol', 'skyLight', 'groundLight', 'shade', 'sun', 'glow'];
 const unit = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
-for (const z of ZONES) {
-  for (const k of COLOURS) z[k] = rgb(z[k]);
-  for (const k of LISTS) z[k] = z[k].map(rgb);
+for (const [id, z] of Object.entries(LOOKS)) {
+  z.id = id;
+  for (const k of [...COLOURS, ...EXTRA]) if (z[k]) z[k] = rgb(z[k]);
+  for (const k of [...LISTS, ...MORE]) if (z[k]) z[k] = z[k].map(rgb);
   z.sun = unit(z.sun);
+  z.range = [z.ridge, z.ridge, 0];
 }
 
-// The look of the land s metres along: one zone, or two blended.
+// The route the line is taking (see route.js).
+let route = { start: 0, seed: 1 };
+const keyOf = (r) => `${r.start}/${r.seed}`;
+export function setRoute(to) {
+  if (keyOf(to) === keyOf(route)) return;
+  route = { start: to.start, seed: to.seed };
+  stretches.length = 0;
+}
+
+// The look of the land s metres along: one place, or two blended.
 export function lookAt(s) {
-  const i = Math.floor(Math.max(0, s) / ZONE), into = Math.max(0, s) - i * ZONE;
-  const a = ZONES[i % ZONES.length], b = ZONES[(i + 1) % ZONES.length];
-  const t = smooth(ZONE - BLEND, ZONE, into);
+  const at = placeAt(route, s), a = LOOKS[at.place.id];
+  const t = smooth(at.to - BLEND, at.to, s);
   if (t <= 0) return a;
+  const b = LOOKS[PLACES[(at.index + 1) % PLACES.length].id];
   const out = { ...(t < 0.5 ? a : b) };
   for (const key of [...COLOURS, ...LIGHTS]) out[key] = mix(a[key], b[key], t);
-  for (const key of LISTS) out[key] = a[key].map((c, n) => mix(c, b[key][n % b[key].length], t));
+  // (What the ground's made of changes half way, but its colour only little by little.)
   for (const key of ['stars', 'lit']) out[key] = lerp(a[key], b[key], t);
   out.sun = unit(out.sun);
+  out.range = [a.ridge, b.ridge, t];
   return out;
 }
-export const zoneName = (s) => ZONES[Math.floor(Math.max(0, s) / ZONE) % ZONES.length].name;
+// Plain daylight, for the little pictures in the shop.
+export const DAY = LOOKS.yosemite;
+export const placeOf = (s) => placeAt(route, s).place;
+
+// How far into a ski run s is (0: not on one, 1: well into it).
+export function skiing(s) {
+  const k = skiRun(route, s) || skiRun(route, s + 30) || skiRun(route, Math.max(0, s - 30));
+  return k ? smooth(k.a - 25, k.a + 25, s) * (1 - smooth(k.b - 25, k.b + 25, s)) : 0;
+}
 
 // ---- stretches --------------------------------------------------------------------------
 
 const STRETCH = {
-  meadow: { town: 3, open: 4, cutting: 1.6, river: 1.6, station: 1.4, tunnel: 0.8, works: 0.6 },
-  village: { town: 5, open: 2.4, cutting: 1, river: 1.8, station: 2, tunnel: 0.7 },
-  forest: { town: 1.4, open: 3.4, cutting: 2, river: 1.6, station: 0.8, tunnel: 1.6, works: 1.8 },
-  beach: { town: 3, open: 4.5, river: 1.6, station: 1.2, tunnel: 0.5 },
-  night: { town: 5, open: 1, cutting: 1, river: 1.8, station: 2, tunnel: 1.4, works: 1.8 },
-  snow: { town: 3, open: 3.4, cutting: 1.6, river: 1.2, station: 1.4, tunnel: 1.4, works: 0.6 },
+  redwood: { town: 1.2, wild: 6, cutting: 0.8, river: 1.6, station: 1, tunnel: 0.8 },
+  yosemite: { town: 1.2, wild: 6, cutting: 1.6, river: 1.6, station: 1, tunnel: 1.2 },
+  rockies: { town: 2, wild: 4, cutting: 2, river: 1, station: 1, tunnel: 1.4 },
+  desert: { town: 2.4, wild: 6, cutting: 1.8, river: 0.8, station: 1, tunnel: 0.6 },
+  canyon: { town: 1, wild: 5, cutting: 1.4, river: 3, station: 1, tunnel: 1 },
+  vegas: { town: 8, wild: 2, station: 0.6, tunnel: 1.8 },
+  yellowstone: { town: 1.2, wild: 7, cutting: 0.8, river: 1.6, station: 1 },
+  coast: { town: 2.6, wild: 4, river: 3, station: 0.7, tunnel: 0.6 },
 };
 const stretches = [];
 // Stretch n runs from n * 80 m to (n + 1) * 80 m. The cub starts in town.
 function stretch(n) {
-  if (n <= 0) return { type: 'town', wired: false, h: 0 };
-  for (let k = stretches.length; k <= n; k++) {
-    if (k === 0) { stretches.push({ type: 'town', wired: false, h: 0 }); continue; }
-    const R = new Rand(5003 + k * 104729), was = stretches[k - 1].type;
-    // (Never the same thing twice running, but for towns and open country.)
-    const odds = { ...STRETCH[lookAt((k + 0.5) * STRETCH_LEN).kind] };
-    if (was !== 'open') delete odds[was];
-    else odds.open *= 0.4;
-    if (was === 'tunnel') delete odds.river;
+  if (n <= 0) return { type: 'town', h: 0 };
+  for (let k = Math.max(1, stretches.length); k <= n; k++) {
+    const R = new Rand(5003 + k * 104729 + (route.seed % 9973)), was = k > 1 ? stretches[k - 1].type : 'town', mid = (k + 0.5) * STRETCH_LEN;
+    if (skiingAt(route, mid)) { stretches[k] = { type: 'ski', h: 0 }; continue; }
+    const at = placeAt(route, mid), odds = { ...STRETCH[at.place.id] };
+    // (Never the same thing twice running, but for wild country and the Strip.)
+    if (was === 'wild' || (was === 'town' && at.place.id === 'vegas')) odds[was] *= 0.5;
+    else delete odds[was];
+    if (was === 'tunnel' || was === 'ski') { delete odds.river; delete odds.tunnel; }
     if (was === 'river') delete odds.tunnel;
     if (k === 1) odds.town = 0;
-    const type = R.weighted(odds);
-    stretches.push({ type, wired: (type === 'open' || type === 'cutting' || type === 'works') && R.next() < 0.6, h: 3.8 + R.next() * 1.4 });
+    // Every place opens with a good look at it (and the last thing before the skiing is a town).
+    const type = mid - at.from < STRETCH_LEN && k > 1 ? 'wild' : skiingAt(route, mid + STRETCH_LEN) ? 'town' : R.weighted(odds);
+    stretches[k] = { type, h: 4.4 + R.next() * 1.8, what: R.int(1000), sea: at.place.id === 'coast' };
   }
   return stretches[n];
 }
@@ -169,595 +200,212 @@ function landAt(ax, h) {
   return (h * (FOOT - ax)) / (FOOT - BANK);
 }
 
-// ---- helpers ------------------------------------------------------------------------------
+// ---- what grows and lives where --------------------------------------------------------------
 
-const UP = [0, 1, 0];
-// A quad, turned so that it faces the way n points.
-function facing(b, a, c, d, e, color, n) {
-  const ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
-  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-  const many = Array.isArray(color) && typeof color[0] !== 'number';
-  if (nx * n[0] + ny * n[1] + nz * n[2] >= 0) b.quad(a, c, d, e, color);
-  else b.quad(e, d, c, a, many ? color.slice().reverse() : color);
+const hatFor = (look, R) => (look.id === 'rockies' ? 'bobble' : look.id === 'coast' ? '' : R.next() < 0.75 ? 'cowboy' : '');
+
+// Whatever grows here, standing at x, z (or a little further out, if its
+// branches would reach over the line).
+function grow(c, x, z, s) {
+  const { p, R, look, snowy } = c, r = R.next(), clear = (reach) => Math.sign(x) * Math.max(Math.abs(x), LANE + 1.8 + reach);
+  const fir = (q) => pine(p, R, clear(q * 1.5), z, q, look, snowy), gold = (q, bare) => aspen(p, R, clear(q * 1.5), z, q, look, bare), fan = (q) => palm(p, R, clear(q * 2.8), z, q, look);
+  switch (look.id) {
+    case 'redwood': return r < 0.62 ? redwood(p, R, x, z, s * (0.7 + R.next() * 0.5), look) : fir(s * 1.7);
+    case 'yosemite': return r < 0.8 ? fir(s * (1.4 + R.next() * 0.8)) : gold(s);
+    case 'rockies': return r < 0.86 ? fir(s * (1.2 + R.next() * 0.7)) : gold(s, true);
+    case 'desert': return r < 0.6 ? saguaro(p, R, x, z, s) : r < 0.8 ? yucca(p, R, x, z, s) : boulder(p, R, x, z, s * 1.2, look);
+    case 'canyon': return r < 0.35 ? fir(s * 0.85) : r < 0.6 ? yucca(p, R, x, z, s) : r < 0.8 ? tree(p, R, clear(s * 1.4), z, s * 0.75, look) : boulder(p, R, x, z, s * 1.2, look);
+    case 'vegas': return fan(s);
+    case 'yellowstone': return r < 0.6 ? gold(s * 1.15) : fir(s * (1.3 + R.next() * 0.6));
+    default: return r < 0.6 ? fan(s * 1.1) : tree(p, R, clear(s * 1.9), z, s, look);
+  }
+}
+// And the little things between.
+function scrub(c, x, z, s) {
+  const { p, R, look, snowy } = c, r = R.next();
+  if (look.id === 'redwood') return r < 0.85 ? fern(p, R, x, z, s * 1.2, look) : boulder(p, R, x, z, s, look);
+  if (look.id === 'desert' || look.id === 'canyon' || look.id === 'vegas') return r < 0.55 ? sage(p, R, x, z, s, look) : r < 0.8 ? yucca(p, R, x, z, s * 0.8) : boulder(p, R, x, z, s * 0.8, look);
+  return r < 0.55 ? bush(p, R, x, z, s, look, snowy) : r < 0.75 || snowy ? boulder(p, R, x, z, s * 0.9, look, snowy) : flowers(p, R, x, z, look, 9);
 }
 
-// A thin bar from one point to another (a wire, a brace).
-function bar(b, a, e, w, color) {
-  const dx = e[0] - a[0], dz = e[2] - a[2], l = Math.hypot(dx, dz) || 1, px = (-dz / l) * w, pz = (dx / l) * w;
-  b.quad([a[0] - px, a[1], a[2] - pz], [a[0] + px, a[1], a[2] + pz], [e[0] + px, e[1], e[2] + pz], [e[0] - px, e[1], e[2] - pz], color);
-  b.quad([a[0], a[1] - w, a[2]], [a[0], a[1] + w, a[2]], [e[0], e[1] + w, e[2]], [e[0], e[1] - w, e[2]], color);
-}
-
-// An upright picture across the x axis, facing the line from one side
-// (side -1 or 1), from z = near to z = far. uv: which piece of the texture.
-function front(b, x, side, near, far, y0, y1, color, uv) {
-  const n = [-side, 0, 0], cols = Array.isArray(color) && typeof color[0] !== 'number' ? color : [color, color, color, color];
-  if (side > 0) b.pic([x, y0, far], [x, y0, near], [x, y1, near], [x, y1, far], cols, uv, n);
-  else b.pic([x, y0, near], [x, y0, far], [x, y1, far], [x, y1, near], cols, uv, n);
-}
-// One facing back down the line, towards the cub.
-const end = (b, z, xa, xb, y0, y1, color, uv) => b.pic([Math.min(xa, xb), y0, z], [Math.max(xa, xb), y0, z], [Math.max(xa, xb), y1, z], [Math.min(xa, xb), y1, z], color, uv, [0, 0, 1]);
-// Darker towards the ground.
-const footed = (c, k = 0.72) => [shade(c, k), shade(c, k), c, c];
-
-// ---- things that stand on the land ----------------------------------------------------------
-
-function tree(b, R, x, z, s, look) {
-  const c = R.pick(look.leaf), c2 = R.pick(look.leaf), lean = (R.next() - 0.5) * 0.3 * s;
-  b.mat(T.WOOD, { per: 0.8 });
-  b.round(() => b.lathe(7, x, 0, z, [[0.34 * s, 0], [0.2 * s, 0.35 * s], [0.16 * s, 1.9 * s]], shade(look.trunk, 0.8)));
-  b.mat(T.LEAF, { sway: 0.4, rim: 0.4 });
-  const low = shade(c, 0.5), blob = (dx, dy, dz, r, col) => b.ball(x + lean + dx * s, dy * s, z + dz * s, r * s, r * 0.86 * s, r * s, col, 9, 6, low);
-  b.round(() => {
-    blob(0, 2.5, 0, 1.25, c);
-    blob(0.8, 2.75, 0.35, 0.85, mix(c, c2, 0.5));
-    blob(-0.75, 2.6, 0.3, 0.9, c);
-    blob(0.1, 3.45, 0.05, 0.95, mix(mix(c, c2, 0.7), WHITE, 0.08));
-    if (s > 1.2) blob(-0.35, 3.0, 0.75, 0.6, c2);
-  });
-}
-
-// A tall thin tree, like a flame.
-function poplar(b, R, x, z, s, look) {
-  const c = R.pick(look.leaf);
-  b.mat(T.WOOD, { per: 0.8 });
-  b.column(6, x, 0, z, 0.17 * s, 0.12 * s, 1.1 * s, look.trunk);
-  b.mat(T.LEAF, { sway: 0.35, rim: 0.4 });
-  b.round(() => b.lathe(9, x, 0.8 * s, z, [[0, 0, shade(c, 0.5)], [0.62 * s, 0.4 * s, shade(c, 0.62)], [0.8 * s, 1.5 * s, shade(c, 0.85)], [0.55 * s, 3 * s, c], [0.2 * s, 4.1 * s, mix(c, WHITE, 0.12)], [0, 4.6 * s, mix(c, WHITE, 0.2)]], c));
-}
-
-function pine(b, R, x, z, s, look, snowy) {
-  const c = R.pick(look.leaf);
-  b.mat(T.WOOD, { per: 0.8 });
-  b.column(6, x, 0, z, 0.24 * s, 0.18 * s, 1.0 * s, look.trunk);
-  b.mat(T.LEAF, { sway: 0.2, rim: 0.4 });
-  b.round(() => {
-    for (let k = 0; k < 4; k++) {
-      const y = (0.7 + k * 0.95) * s, r = (1.5 - k * 0.32) * s;
-      b.lathe(10, x, y, z, [[r * 0.35, 0.1 * s, shade(c, 0.45)], [r, 0, shade(c, 0.72)], [r * 0.62, 0.6 * s, c], [0, 1.5 * s, mix(c, WHITE, 0.1)]], c, { turn: k });
-      if (snowy) b.paint(T.SNOW, { rim: 0.3 }, () => b.lathe(10, x, y + 0.06 * s, z, [[r * 0.93, 0.06 * s], [r * 0.6, 0.64 * s], [0, 1.52 * s]], WHITE, { turn: k + 0.25 }));
+// A wall of rock running along beside the line, x metres out and h high,
+// in ledges. (Its lumps depend only on how far along they are, so one
+// chunk's wall meets the next one's.) back: how far it leans away.
+const lump = (s, k) => Math.sin(s * 0.13 + k * 2.1) * 0.5 + Math.sin(s * 0.37 + k * 4.7) * 0.32 + Math.sin(s * 0.83 + k * 1.3) * 0.18;
+function cliff(b, side, x, h, z1, z0, look, { rough = 3, back = 6, rows = 5, step = 4, y = 0, per = 13, tall = null } = {}) {
+  const c = look.rock;
+  b.mat(look.rockTex, { rim: 0.08, per });
+  const H = (z) => (tall ? tall(-z) : h * (0.86 + 0.14 * lump(-z * 0.7, 9)));
+  // (Out in ledges: each row stands straight up, then steps back.)
+  const at = (z, k) => { const t = k / rows; return [side * (x + rough * (1 + lump(-z, Math.ceil(k / 2) * 1.7)) + back * Math.floor(k / 2) / Math.max(1, rows / 2)), y + H(z) * t, z]; };
+  for (let za = z1; za > z0 + 0.01; za -= step) {
+    const zb = Math.max(z0, za - step);
+    for (let k = 0; k < rows; k++) {
+      const p = at(za, k), q = at(zb, k), u = at(zb, k + 1), v = at(za, k + 1), t = (k + 1) / rows, tone = 0.78 + 0.22 * t + lump(-za * 1.9, k) * 0.07, lo = shade(c, tone * (k ? 0.94 : 0.8)), hi = mix(shade(c, tone), WHITE, k % 2 ? 0.1 : 0.02);
+      const uu = [-za / per, p[1] / per, -zb / per, v[1] / per + 0.02];
+      if (side > 0) b.pic(q, p, v, u, [lo, lo, hi, hi], [uu[2], uu[1], uu[0], uu[3]]); else b.pic(p, q, u, v, [lo, lo, hi, hi], uu);
     }
-  });
-}
-
-function palm(b, R, x, z, s, look) {
-  const lean = (R.next() - 0.3) * 1.6 * -Math.sign(x), n = 6, h = (4.6 + R.next() * 1.6) * s, at = (t) => [x + lean * t * t, h * t, z];
-  b.mat(T.WOOD, { per: 0.5 });
-  b.round(() => {
-    for (let k = 0; k < n; k++) {
-      const p = at(k / n), q = at((k + 1) / n);
-      b.with(new Float32Array([1, 0, 0, 0, (q[0] - p[0]) / (q[1] - p[1]), 1, 0, 0, 0, 0, 1, 0, p[0], p[1], p[2], 1]), () => b.column(7, 0, 0, 0, lerp(0.24, 0.13, k / n) * s, lerp(0.19, 0.12, k / n) * s, h / n, shade(look.trunk, k % 2 ? 1.05 : 0.9), { noCaps: true }));
-    }
-  });
-  const [tx, ty] = at(1), c = R.pick(look.leaf);
-  b.mat(T.LEAF, { sway: 0.7, rim: 0.4, per: 1.2 });
-  const fronds = 9, t0 = R.next() * 3;
-  for (let k = 0; k < fronds; k++) {
-    const a = t0 + (k * TAU) / fronds, ca = Math.cos(a), sa = Math.sin(a), L = (2.1 + (k % 3) * 0.25) * s;
-    // Each frond is a strip that arches over, folded along its spine.
-    let was = null;
-    for (let i = 0; i <= 4; i++) {
-      const t = i / 4, r = L * (t * 0.95), y = ty + (0.62 * Math.sin(t * 2.2) - 1.05 * t * t) * s, w = (0.1 + 0.42 * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI)) * s;
-      const mid = [tx + ca * r, y, z + sa * r], l = [mid[0] - sa * w, y - w * 0.45, mid[2] + ca * w], q = [mid[0] + sa * w, y - w * 0.45, mid[2] - ca * w];
-      if (was) { const col = mix(shade(c, 0.75), mix(c, WHITE, 0.12), t); facing(b, was[0], l, mid, was[1], shade(col, 0.88), UP); facing(b, was[1], mid, q, was[2], col, UP); }
-      was = [l, mid, q];
-    }
-  }
-  b.mat(T.PLAIN, {});
-  b.round(() => { for (let k = 0; k < 3; k++) b.ball(tx + Math.cos(k * 2.1) * 0.2 * s, ty - 0.14 * s, z + Math.sin(k * 2.1) * 0.2 * s, 0.14 * s, 0.15 * s, 0.14 * s, '#7a4a26', 7, 5); });
-}
-
-function bush(b, R, x, z, s, look, snowy) {
-  const c = R.pick(look.leaf);
-  b.mat(T.LEAF, { sway: 0.15, rim: 0.4 });
-  b.round(() => { for (const [dx, r] of [[-0.35, 0.55], [0.35, 0.5], [0, 0.66]]) b.ball(x + dx * s, 0.34 * s * (r / 0.6), z + dx * 0.3 * s, r * s, r * 0.8 * s, r * s, c, 8, 5, shade(c, 0.5)); });
-  if (snowy) b.paint(T.SNOW, {}, () => b.round(() => b.ball(x, 0.62 * s, z, 0.52 * s, 0.26 * s, 0.5 * s, WHITE, 8, 5)));
-  else if (R.next() < 0.5) { const f = R.pick(look.flower); b.mat(T.PLAIN, { sway: 0.15 }); for (let k = 0; k < 7; k++) { const a = R.next() * TAU, r = R.next() * 0.55; b.ball(x + Math.cos(a) * r * s, (0.76 - r * 0.35) * s, z + Math.sin(a) * r * s, 0.07 * s, 0.07 * s, 0.07 * s, f, 5, 3); } }
-}
-
-function flowers(b, R, x, z, look, n) {
-  b.mat(T.PLAIN, { sway: 0.2, rim: 0 });
-  for (let k = 0; k < n; k++) {
-    const fx = x + (R.next() - 0.5) * 1.6, fz = z + (R.next() - 0.5) * 2.2, h = 0.22 + R.next() * 0.2, c = R.pick(look.flower);
-    b.quad([fx - 0.018, 0, fz], [fx + 0.018, 0, fz], [fx + 0.018, h, fz], [fx - 0.018, h, fz], '#3f9a45');
-    b.with(M.chain(M.move(fx, h, fz), M.rotX(0.7)), () => { for (let q = 0; q < 3; q++) { const a = (q * TAU) / 6; b.quad([-Math.cos(a) * 0.12, 0, -Math.sin(a) * 0.12], [-Math.sin(a) * 0.05, 0.01, Math.cos(a) * 0.05], [Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12], [Math.sin(a) * 0.05, 0.01, -Math.cos(a) * 0.05], c); } b.block(0, 0.012, 0, 0.06, 0.02, 0.06, '#ffd23f'); });
+    b.mat(look.soil, { rim: 0.1 });
+    const v = at(za, rows), u = at(zb, rows);
+    facing(b, v, u, [side * (Math.abs(u[0]) + 26), u[1] + 0.5, zb], [side * (Math.abs(v[0]) + 26), v[1] + 0.5, za], look.grass2, UP);
+    b.mat(look.rockTex, { rim: 0.08, per });
   }
 }
 
-function rock(b, R, x, z, s) {
-  const g = 0.66 + R.next() * 0.2;
-  b.mat(T.PLASTER, { rim: 0.3 });
-  b.ball(x, 0.2 * s, z, 0.8 * s, 0.52 * s, 0.62 * s, [g, g, g * 1.06], 7, 4, [g * 0.6, g * 0.6, g * 0.68]);
-}
-
-function lamp(b, lights, x, z, look, side, tall = 4.4) {
-  b.mat(T.PLAIN, { gloss: 0.4 });
-  b.round(() => b.lathe(8, x, 0, z, [[0.17, 0], [0.17, 0.35], [0.08, 0.5], [0.055, 0.8], [0.055, tall - 0.5], [0.1, tall - 0.45], [0.03, tall - 0.4]], '#2c3a55'));
-  b.rbox(x - 0.03, tall - 0.62, z - 0.03, x - side * 0.62, tall - 0.55, z + 0.03, 0.02, '#2c3a55');
-  // A basket of flowers one side, the lantern on top.
-  b.mat(T.LEAF, { per: 0.8 });
-  b.round(() => b.ball(x - side * 0.5, tall - 0.95, z, 0.26, 0.22, 0.26, look.leaf[0], 8, 5, shade(look.leaf[0], 0.5)));
-  b.mat(T.PLAIN, {});
-  for (let k = 0; k < 6; k++) b.block(x - side * 0.5 + Math.cos(k) * 0.2, tall - 0.88 + (k % 2) * 0.08, z + Math.sin(k) * 0.2, 0.1, 0.1, 0.1, look.flower[k % look.flower.length]);
-  b.mat(T.PLAIN, { emit: 0.35 + 0.65 * look.lit });
-  b.round(() => b.lathe(8, x, tall - 0.4, z, [[0.1, 0], [0.19, 0.12], [0.2, 0.32], [0.13, 0.42]], '#fff0b8'));
-  b.mat(T.PLAIN, { gloss: 0.4 });
-  b.lathe(8, x, tall, z, [[0.25, 0], [0.12, 0.14], [0.03, 0.2], [0, 0.3]], '#2c3a55');
-  if (look.lit > 0.2) lights.push(x, tall - 0.2, z, 1.5 * look.lit, 1, 0.72, 0.34, 1);
-}
-
-// A small animal, waiting for a train or watching the race go by.
-function folk(b, R, x, y, z, turn) {
-  const kind = R.int(4), coat = R.pick(['#ff5f7e', '#2f9bff', '#ffb81f', '#37b45c', '#8a5fd6', '#ff8a1c']);
-  const fur = [['#f3ede2', '#ffb3c0'], ['#8a8fa0', '#ffd0d8'], ['#ffd84a', '#ff9a2a'], ['#ffb6c4', '#ff8aa0']][kind], s = 0.8 + R.next() * 0.35;
-  b.with(M.chain(M.move(x, y, z), M.rotY(turn), M.scale(s)), () => {
-    b.round(() => {
-      b.mat(T.CLOTH, { per: 0.35, rim: 0.4 });
-      b.lathe(10, 0, 0, 0, [[0.2, 0.08], [0.27, 0.2], [0.25, 0.5], [0.12, 0.72]], coat);
-      b.mat(T.PLAIN, { rim: 0.4 });
-      for (const sx of [-1, 1]) { b.ball(sx * 0.12, 0.05, -0.05, 0.1, 0.06, 0.15, '#4a3a34', 7, 4); b.with(M.chain(M.move(sx * 0.24, 0.58, 0), M.rotZ(sx * (sx > 0 && kind % 2 ? 2.5 : 0.35))), () => b.ball(0, -0.13, 0, 0.065, 0.17, 0.07, coat, 7, 5)); }
-      b.ball(0, 0.94, 0, 0.27, 0.25, 0.25, fur[0], 12, 8);
-      if (kind === 0) for (const sx of [-1, 1]) { b.ball(sx * 0.11, 1.32, 0.02, 0.065, 0.24, 0.045, fur[0], 8, 6); b.ball(sx * 0.11, 1.32, -0.02, 0.035, 0.17, 0.02, fur[1], 6, 5); }
-      else if (kind === 1) for (const sx of [-1, 1]) b.lathe(5, sx * 0.17, 1.08, 0, [[0.09, 0], [0, 0.2]], fur[0]);
-      else if (kind === 2) b.ball(0, 0.88, -0.27, 0.11, 0.045, 0.13, fur[1], 8, 5);
-      else for (const sx of [-1, 1]) b.ball(sx * 0.18, 1.14, 0, 0.08, 0.09, 0.05, fur[1], 7, 5);
-      if (kind === 3) b.ball(0, 0.9, -0.26, 0.085, 0.065, 0.05, fur[1], 8, 5);
-      for (const sx of [-1, 1]) b.ball(sx * 0.1, 0.98, -0.235, 0.032, 0.045, 0.02, '#22160f', 6, 5);
-    });
-  });
-}
-
-// ---- buildings ------------------------------------------------------------------------------
-
-// Lit windows laid over some of the painted ones, for the evening.
-const PANE = { [T.HOUSE]: [0.305, 0.695, 0.246, 0.81], [T.FLAT]: [0.176, 0.482, 0.234, 0.816] };
-
-// A house in a street, its front to the line. x: where its front is; near
-// and far: the ends of its front. It has a shop on the ground floor, or not.
-function townhouse(b, lights, R, side, x, near, far, look, snowy) {
-  const wall = R.pick(look.wall), roof = R.pick(look.roof), trim = R.pick(look.trim), pale = mix(wall, WHITE, 0.6);
-  const w = near - far, floors = 2 + R.int(3), tex = R.next() < 0.68 ? T.HOUSE : T.FLAT, base = 3.3, h = base + floors * 3, deep = 7, X = side * x, back = side * (x + deep);
-  const cols = Math.max(1, Math.round(w / 2.7)), ends = 2, shop = R.next() < 0.72;
-  // Upstairs, at the front and on the end you see coming.
-  b.mat(tex, { rim: 0.12 });
-  front(b, X, side, near, far, base, h, [wall, wall, mix(wall, WHITE, 0.1), mix(wall, WHITE, 0.1)], [0, 0, cols, floors]);
-  end(b, near, X, back, base, h, shade(wall, 0.96), [0, 0, ends, floors]);
-  b.mat(T.PLASTER);
-  end(b, near, X, back, 0, base, footed(shade(wall, 0.92)), [0, 0, 2, 0.8]);
-  if (look.lit > 0.25) {
-    b.mat(T.SIGNS, { emit: Math.min(1, look.lit + 0.1), rim: 0 });
-    const [u0, u1, v0, v1] = PANE[tex], cw = w / cols;
-    for (let f = 0; f < floors; f++) {
-      for (let k = 0; k < cols; k++) if (R.next() < 0.62) { const a = side > 0 ? far + (k + u0) * cw : near - (k + u0) * cw, e = side > 0 ? far + (k + u1) * cw : near - (k + u1) * cw; front(b, X - side * 0.03, side, Math.max(a, e), Math.min(a, e), base + (f + v0) * 3, base + (f + v1) * 3, WHITE, SIGN.lit); }
-      for (let k = 0; k < ends; k++) if (R.next() < 0.5) { const xa = Math.min(X, back) + (k + u0) * 3.5; end(b, near + 0.03, xa, xa + (u1 - u0) * 3.5, base + (f + v0) * 3, base + (f + v1) * 3, WHITE, SIGN.lit); }
-    }
+// Water falling from the top of a cliff.
+function waterfall(c, side, x, z, h, w = 4) {
+  const { p, g, lights, look } = c;
+  p.mat(T.WATER, { gloss: 0.3, emit: 0.5, rim: 0 });
+  // (Turned towards you, so you see it coming.)
+  for (const [out, k, c1] of [[0, 1, '#d6efff'], [0.4, 0.5, '#ffffff']]) {
+    const near = [side * (x + 1.6 * k - out), z + (w * k) / 2], far = [side * (x - 4.2 * k - out), z - (w * k) / 2], [a, e] = side > 0 ? [far, near] : [near, far];
+    p.pic([a[0], 0, a[1]], [e[0], 0, e[1]], [e[0], h, e[1]], [a[0], h, a[1]], c1, [0, 0, w / 9, h / 13], [-side * 0.5, 0.3, 0.8]);
   }
-  // Downstairs: a shop with an awning and a sign, or a front door.
-  if (shop) {
-    b.mat(T.SHOP, { rim: 0, emit: 0.12 + look.lit * 0.5 });
-    const n = Math.max(1, Math.round(w / 4.4));
-    front(b, X, side, near, far, 0, base, trim, [0, 0, n, 1]);
-    b.mat(T.SIGNS, { emit: 0.12 + look.lit * 0.7 });
-    front(b, X - side * 0.16, side, near - 0.4, far + 0.4, base - 0.05, base + 0.72, WHITE, SIGN[R.pick(SHOPS)]);
-    b.mat(T.PLAIN, { gloss: 0.1 });
-    b.box(X - side * 0.15, base - 0.05, far + 0.4, X, base + 0.72, near - 0.4, shade(trim, 0.6));
-    const strips = Math.round(w / 0.55), z = (k) => near - 0.15 - ((w - 0.3) * k) / strips, out = 1.35;
-    b.mat(T.CLOTH, { rim: 0.15, emit: 0.06 });
-    for (let k = 0; k < strips; k++) {
-      const c = k % 2 ? WHITE : trim, a = z(k), e = z(k + 1);
-      facing(b, [X, base - 0.1, a], [X, base - 0.1, e], [X - side * out, base - 0.75, e], [X - side * out, base - 0.75, a], c, [-side * 0.4, 1, 0]);
-      facing(b, [X - side * out, base - 0.75, a], [X - side * out, base - 0.75, e], [X - side * out, base - 1.02, e], [X - side * out, base - 1.02, a], shade(c, 0.92), [-side, 0, 0]);
-    }
-    if (look.lit > 0.4) lights.push(X - side * 0.7, 1.7, (near + far) / 2, 2.6 * look.lit, 0.6, 0.4, 0.16, 0);
-  } else {
-    b.mat(tex, { rim: 0.12 });
-    front(b, X, side, near, far, 0, base, footed(wall), [0, 0, cols, 1]);
-    b.mat(T.WOOD, { per: 1.4 });
-    const zm = (near + far) / 2;
-    b.box(X, 0, zm - 0.62, X - side * 0.12, 2.5, zm + 0.62, pale);
-    b.mat(T.PLAIN, { gloss: 0.4 });
-    b.box(X - side * 0.12, 0, zm - 0.48, X - side * 0.16, 2.3, zm + 0.48, trim);
-    b.ball(X - side * 0.2, 1.15, zm - 0.35, 0.05, 0.05, 0.05, '#ffd23f', 6, 4);
-    b.mat(T.STONE);
-    b.box(X, 0, zm - 0.8, X - side * 0.6, 0.18, zm + 0.8, '#d9d4cc');
-  }
-  // Corner stones, bands and a cornice.
-  b.mat(T.PLAIN, { rim: 0.15 });
-  for (const z of [near - 0.12, far + 0.12]) b.box(X - side * 0.05, 0, z - 0.14, X, h, z + 0.14, pale, { noBottom: true });
-  b.box(X - side * 0.16, h - 0.1, far, X, h + 0.2, near + 0.1, pale);
-  b.box(X - side * 0.3, h + 0.2, far, X + side * 0.1, h + 0.36, near + 0.1, mix(wall, WHITE, 0.8));
-  // The roof.
-  const style = R.int(3), tiles = snowy ? T.SNOW : T.ROOF;
-  if (style === 0) {
-    // Pitched, its gable to the street.
-    const zm = (near + far) / 2, top = h + 0.3 + w * 0.42, o = 0.35;
-    b.mat(tex === T.HOUSE ? T.PLASTER : T.BRICK);
-    b.tri([X, h + 0.2, near], [X, h + 0.2, far], [X, top, zm], wall);
-    b.mat(T.SIGNS, { emit: look.lit });
-    front(b, X - side * 0.02, side, zm + 0.42, zm - 0.42, h + 0.7, h + 1.5, WHITE, look.lit > 0.2 ? SIGN.lit : SIGN.clock);
-    b.mat(tiles, { rim: 0.2 });
-    facing(b, [X - side * o, h + 0.1, near + o], [back, h + 0.1, near + o], [back, top + 0.1, zm], [X - side * o, top + 0.1, zm], roof, [0, 1, 0.8]);
-    facing(b, [X - side * o, h + 0.1, far - o], [back, h + 0.1, far - o], [back, top + 0.1, zm], [X - side * o, top + 0.1, zm], shade(roof, 0.86), [0, 1, -0.8]);
-    b.mat(T.PLAIN);
-    for (const [z, d] of [[near + o, 1], [far - o, -1]]) b.quad([X - side * (o + 0.01), h + 0.02, z], [X - side * (o + 0.01), h + 0.26, z], [X - side * (o + 0.01), top + 0.24, zm], [X - side * (o + 0.01), top, zm], mix(wall, WHITE, d > 0 ? 0.85 : 0.8));
-  } else if (style === 1) {
-    // A steep roof sloping back from the street, with dormer windows in it.
-    const top = h + 2.6, X1 = X + side * 1.5;
-    b.mat(tiles, { rim: 0.2 });
-    facing(b, [X - side * 0.2, h + 0.3, near], [X - side * 0.2, h + 0.3, far], [X1, top, far], [X1, top, near], roof, [-side, 0.6, 0]);
-    facing(b, [X1, top, near], [X1, top, far], [back, top + 0.3, far], [back, top + 0.3, near], shade(roof, 0.8), UP);
-    b.quad([X - side * 0.2, h + 0.3, near], [X1, top, near], [back, top + 0.3, near], [back, h + 0.3, near], shade(roof, 0.92));
-    for (let k = 0; k < cols; k++) {
-      const z = near - (k + 0.5) * (w / cols);
-      b.mat(T.PLAIN, { rim: 0.15 });
-      b.box(X + side * 0.05, h + 0.55, z - 0.62, X + side * 1.4, h + 2.0, z + 0.62, pale, { top: roof });
-      b.mat(look.lit > 0.25 ? T.SIGNS : T.GLASS, { gloss: 0.4, emit: 0.1 + look.lit });
-      front(b, X + side * 0.03, side, z + 0.46, z - 0.46, h + 0.7, h + 1.8, WHITE, look.lit > 0.25 ? SIGN.lit : [0, 0, 1, 1]);
-    }
-  } else {
-    // Flat, with a parapet, a water tank and some washing or a garden.
-    b.mat(snowy ? T.SNOW : T.PAVE);
-    facing(b, [X, h + 0.2, near], [X, h + 0.2, far], [back, h + 0.2, far], [back, h + 0.2, near], snowy ? WHITE : '#b8b0a6', UP);
-    b.mat(T.BRICK);
-    b.box(X, h + 0.2, far, X + side * 0.25, h + 1.0, near, shade(wall, 0.92), { top: snowy ? WHITE : pale });
-    b.box(X, h + 0.2, near - 0.25, back, h + 1.0, near, shade(wall, 0.88), { top: snowy ? WHITE : pale });
-    const tx = X + side * 2.4, tz = lerp(near, far, 0.3 + R.next() * 0.4);
-    if (R.next() < 0.6) {
-      b.mat(T.WOOD, { per: 1.2 });
-      b.round(() => b.column(12, tx, h + 1.7, tz, 1.05, 1.0, 1.9, '#a8683a', { noCaps: true }));
-      b.mat(tiles);
-      b.column(12, tx, h + 3.6, tz, 1.2, 0, 0.9, roof);
-      b.mat(T.PLAIN);
-      for (const [dx, dz] of [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]]) b.block(tx + dx, h + 0.2, tz + dz, 0.12, 1.5, 0.12, '#4a5160');
-      for (const y of [2.0, 3.1]) b.round(() => b.column(12, tx, h + y, tz, 1.07, 1.07, 0.1, '#4a5160', { noCaps: true }));
-    } else for (let k = 0; k < 3; k++) b.with(M.move(0, h + 0.3, 0), () => bush(b, R, X + side * 1.1, lerp(near, far, (k + 0.6) / 3.4), 1.0, look, snowy));
-  }
-  // Chimneys.
-  if (style !== 2 && R.next() < 0.8) {
-    const z = near - w * 0.25, cx = X + side * 3, y = h + 0.6;
-    b.mat(T.BRICK, { per: 1.4 });
-    b.box(cx - 0.4, y, z - 0.35, cx + 0.4, y + 3.1, z + 0.35, '#c8674a');
-    b.mat(T.PLAIN);
-    b.box(cx - 0.48, y + 3.1, z - 0.43, cx + 0.48, y + 3.3, z + 0.43, snowy ? WHITE : '#e8e0d0');
-    for (const d of [-0.2, 0.2]) b.column(7, cx + d, y + 3.3, z, 0.13, 0.11, 0.4, '#d9683a');
-  }
-}
-
-// A cottage standing on its own in a garden, turned to face the line.
-function cottage(b, lights, R, x, z, look, snowy) {
-  const side = Math.sign(x), wall = R.pick(look.wall), roof = R.pick(look.roof), trim = R.pick(look.trim), w = 6, d = 5, h = 3;
-  const X = x - side * d * 0.5, B = x + side * d * 0.5, near = z + w / 2, far = z - w / 2, ry = h + 2.7, o = 0.5;
-  b.mat(T.HOUSE, { rim: 0.15 });
-  front(b, X, side, near, far, 0, h, footed(wall, 0.82), [0, 0, 2, 1]);
-  end(b, near, X, B, 0, h, footed(shade(wall, 0.95), 0.8), [0, 0, 2, 1]);
-  if (look.lit > 0.25) { b.mat(T.SIGNS, { emit: look.lit }); for (const k of [0, 1]) front(b, X - side * 0.03, side, near - (k + 0.31) * 3, near - (k + 0.69) * 3, 0.74, 2.43, WHITE, SIGN.lit); lights.push(X - side * 0.4, 1.6, z, 2.2 * look.lit, 0.5, 0.34, 0.14, 0); }
-  b.mat(T.PLASTER);
-  b.tri([X, h, near], [B, h, near], [(X + B) / 2, ry - 0.1, near], wall);
-  const xm = (X + B) / 2;
-  b.mat(snowy ? T.SNOW : T.ROOF, { rim: 0.25 });
-  facing(b, [X - side * o, h - 0.35, near + o], [X - side * o, h - 0.35, far - o], [xm, ry, far - o], [xm, ry, near + o], roof, [-side, 1, 0]);
-  facing(b, [B + side * o, h - 0.35, near + o], [B + side * o, h - 0.35, far - o], [xm, ry, far - o], [xm, ry, near + o], shade(roof, 0.82), [side, 1, 0]);
-  b.mat(T.PLAIN, { rim: 0.2 });
-  for (const [xa, k] of [[X - side * o, 1], [B + side * o, 0.92]]) b.quad([xa, h - 0.48, near + o + 0.01], [xa, h - 0.24, near + o + 0.01], [xm, ry + 0.12, near + o + 0.01], [xm, ry - 0.14, near + o + 0.01], shade(mix(wall, WHITE, 0.8), k));
-  b.rbox(X, 0, z - 0.55, X - side * 0.12, 2.2, z + 0.55, 0.05, trim);
-  b.mat(T.BRICK, { per: 1.4 });
-  b.box(xm + side * 0.8 - 0.35, h + 1, far + 0.8, xm + side * 0.8 + 0.35, ry + 0.9, far + 1.5, '#c8674a');
-}
-
-function windmill(b, R, x, z, look) {
-  b.with(M.chain(M.move(x, 0, z), M.scale(1.6)), () => {
-    b.mat(T.BRICK, { per: 1.8, rim: 0.2 });
-    b.round(() => b.lathe(12, 0, 0, 0, [[1.7, 0, shade(look.wall[0], 0.75)], [1.45, 1.6, look.wall[0]], [1.0, 6.2, mix(look.wall[0], WHITE, 0.3)]], look.wall[0]));
-    b.mat(T.ROOF);
-    b.round(() => b.lathe(12, 0, 6.1, 0, [[1.25, 0], [1.05, 0.5], [0.5, 1.2], [0, 1.45]], look.roof[0]));
-    b.mat(T.PLAIN);
-    b.rbox(-0.4, 0, 1.35, 0.4, 1.7, 1.7, 0.05, look.trim[0]);
-    b.with(M.chain(M.move(0, 5.7, 1.35), M.rotZ(R.next() * TAU)), () => {
-      b.ball(0, 0, 0.06, 0.22, 0.22, 0.14, '#ffd23f', 10, 6);
-      for (let k = 0; k < 4; k++) b.with(M.rotZ((k * TAU) / 4), () => {
-        b.mat(T.WOOD); b.box(-0.07, 0, -0.05, 0.07, 3.9, 0.05, '#8a5a33');
-        b.mat(T.CLOTH, { emit: 0.1 }); b.box(0.07, 0.9, -0.03, 0.9, 3.8, 0.03, '#fff8ee');
-        b.mat(T.PLAIN); for (let y = 1.2; y < 3.8; y += 0.62) b.box(0.05, y, 0.03, 0.92, y + 0.06, 0.05, '#c98a4a');
-      });
-    });
-  });
-}
-
-// ---- little scenes for open country -----------------------------------------------------------
-
-function beehives(b, R, side, x, z, look) {
-  for (let k = 0; k < 4; k++) {
-    const hx = side * (x + (k % 2) * 1.7), hz = z - k * 1.25, c = R.pick(look.trim), c2 = R.pick(look.flower);
-    b.mat(T.WOOD, { per: 0.9, rim: 0.3 });
-    for (const [dx, dz] of [[-0.35, -0.3], [0.35, -0.3], [0.35, 0.3], [-0.35, 0.3]]) b.block(hx + dx, 0, hz + dz, 0.09, 0.35, 0.09, '#8a5a33');
-    b.rbox(hx - 0.5, 0.35, hz - 0.42, hx + 0.5, 0.82, hz + 0.42, 0.04, c);
-    b.rbox(hx - 0.47, 0.82, hz - 0.39, hx + 0.47, 1.22, hz + 0.39, 0.04, mix(c2, WHITE, 0.3));
-    b.rbox(hx - 0.56, 1.22, hz - 0.48, hx + 0.56, 1.36, hz + 0.48, 0.05, '#fff6e2');
-    b.mat(T.PLAIN); b.box(hx - side * 0.5, 0.42, hz - 0.2, hx - side * 0.53, 0.5, hz + 0.2, '#2a1c12');
-  }
-}
-function haystack(b, R, x, z) {
-  b.mat(T.FUR, { per: 1 });
-  b.round(() => b.lathe(12, x, 0, z, [[1.2, 0, '#c99427'], [1.3, 0.5, '#f0bd35'], [1.05, 1.3, '#ffd45a'], [0.4, 2.1, '#ffe07a'], [0, 2.3, '#ffe99a']], '#f2c23a'));
-}
-function roundBale(b, R, x, z) {
-  b.mat(T.FUR, { per: 1 });
-  b.with(M.chain(M.move(x, 0.68, z), M.rotY(R.next() * 3), M.rotZ(Math.PI / 2)), () => b.round(() => b.lathe(16, 0, -0.6, 0, [[0, 0], [0.6, 0.02], [0.68, 0.1], [0.68, 1.1], [0.6, 1.18], [0, 1.2]], '#f2c23a')));
-}
-function sunflower(b, R, x, z) {
-  const h = 1.3 + R.next() * 0.7;
-  b.mat(T.PLAIN, { sway: 0.25, rim: 0.2 });
-  b.box(x - 0.03, 0, z - 0.03, x + 0.03, h, z + 0.03, '#3f9a45');
-  for (const s of [-1, 1]) b.tri([x, h * 0.4, z], [x + s * 0.34, h * 0.55, z + 0.1], [x + s * 0.1, h * 0.4 + 0.2, z], '#4fae4a');
-  b.with(M.chain(M.move(x, h, z), M.rotX(Math.PI / 2 - 0.35)), () => {
-    for (let k = 0; k < 9; k++) { const a = (k * TAU) / 9; b.quad([Math.cos(a - 0.3) * 0.13, 0.02, Math.sin(a - 0.3) * 0.13], [Math.cos(a - 0.2) * 0.34, 0.03, Math.sin(a - 0.2) * 0.34], [Math.cos(a + 0.2) * 0.34, 0.03, Math.sin(a + 0.2) * 0.34], [Math.cos(a + 0.3) * 0.13, 0.02, Math.sin(a + 0.3) * 0.13], k % 2 ? '#ffd23f' : '#ffb81f'); }
-    b.column(9, 0, 0.02, 0, 0.17, 0.14, 0.05, '#7a4a22');
-  });
-}
-function snowman(b, R, x, z) {
-  b.mat(T.SNOW, { rim: 0.4 });
-  b.round(() => { b.ball(x, 0.5, z, 0.62, 0.56, 0.62, WHITE, 14, 9); b.ball(x, 1.25, z, 0.43, 0.41, 0.43, WHITE, 12, 8); b.ball(x, 1.85, z, 0.31, 0.3, 0.31, WHITE, 12, 8); });
-  b.mat(T.PLAIN);
-  b.column(10, x, 2.1, z, 0.42, 0.42, 0.05, '#22304f'); b.column(10, x, 2.14, z, 0.26, 0.25, 0.36, '#22304f'); b.column(10, x, 2.15, z, 0.27, 0.27, 0.08, '#e5383b');
-  b.round(() => b.column(12, x, 1.52, z, 0.36, 0.3, 0.14, '#e5383b'));
-  b.with(M.chain(M.move(x, 1.85, z + 0.28), M.rotX(Math.PI / 2)), () => b.column(7, 0, 0, 0, 0.06, 0, 0.36, '#ff8a1c'));
-  for (const [dx, y, r] of [[-0.1, 1.95, 0.3], [0.1, 1.95, 0.3], [0, 1.35, 0.43], [0, 1.15, 0.43]]) b.ball(x + dx, y, z + r * 0.94, 0.04, 0.04, 0.03, '#22160f', 6, 4);
-}
-function umbrella(b, R, x, z, look) {
-  const c = R.pick(look.trim), n = 10, at = (k, r, y) => [x + Math.cos((k / n) * TAU) * r, y, z + Math.sin((k / n) * TAU) * r];
-  b.mat(T.PLAIN, { gloss: 0.2 }); b.column(6, x, 0, z, 0.04, 0.04, 2.3, '#ffffff');
-  b.mat(T.CLOTH, { emit: 0.1, rim: 0.3 });
-  for (let k = 0; k < n; k++) b.quad(at(k + 1, 1.5, 1.85), at(k, 1.5, 1.85), at(k, 0.06, 2.45), at(k + 1, 0.06, 2.45), k % 2 ? WHITE : c);
-  b.mat(T.CLOTH); b.box(x + 0.4, 0.02, z - 0.9, x + 1.2, 0.06, z + 0.9, R.pick(look.trim));
-}
-function beachHut(b, R, side, x, z, look) {
-  const c = R.pick(look.trim), X = side * x, B = side * (x + 2.6), w = 1.15;
-  b.mat(T.PLAIN, { rim: 0.2 });
-  for (let k = 0; k < 6; k++) { const a = z + w - (k * w * 2) / 6, e = a - w / 3; front(b, X, side, a, e, 0.3, 2.3, k % 2 ? WHITE : c, [0, 0, 1, 1]); }
-  b.mat(T.WOOD, { per: 1.4 });
-  end(b, z + w, X, B, 0.3, 2.3, mix(c, WHITE, 0.25), [0, 0, 1.8, 1.4]);
-  b.tri([X, 2.3, z + w], [X, 2.3, z - w], [X, 3.2, z], mix(c, WHITE, 0.4));
-  facing(b, [X - side * 0.3, 2.15, z + w + 0.2], [B, 2.15, z + w + 0.2], [B, 3.35, z], [X - side * 0.3, 3.35, z], c, [0, 1, 0.8]);
-  facing(b, [X - side * 0.3, 2.15, z - w - 0.2], [B, 2.15, z - w - 0.2], [B, 3.35, z], [X - side * 0.3, 3.35, z], shade(c, 0.85), [0, 1, -0.8]);
-  b.box(X - side * 0.5, 0, z - w, B, 0.3, z + w, '#c98a4a');
-  b.mat(T.PLAIN); b.rbox(X, 0.3, z - 0.38, X - side * 0.05, 1.9, z + 0.38, 0.02, '#ffffff');
-}
-
-// ---- things over and beside the line ------------------------------------------------------------
-
-// A stone road bridge over the line: tall enough to float under on balloons.
-const ARCH = 12.8;
-function roadBridge(b, z, look, snowy) {
-  const stone = mix(look.stone, WHITE, 0.15), dark = shade(stone, 0.66), light = mix(stone, WHITE, 0.35), a = BED + 2.3, d = 2.6, n = 16;
-  const under = (x) => ARCH - 4.4 + 3.9 * Math.sqrt(Math.max(0, 1 - (x / a) ** 2));
-  b.mat(T.STONE, { rim: 0.15 });
-  for (const sx of [-1, 1]) {
-    b.box(sx * a, 0, z - d, sx * (a + 2.6), ARCH, z + d, stone, { noTop: true, noBottom: true });
-    b.box(sx * (a - 0.15), 0, z - d - 0.15, sx * (a + 2.75), 1.1, z + d + 0.15, shade(stone, 0.86), { noBottom: true });
-    b.mat(snowy ? T.SNOW : T.GRASS);
-    b.quad([sx * (a + 2.6), ARCH + 0.5, z + d], [sx * (a + 2.6), ARCH + 0.5, z - d], [sx * (a + 30), 0, z - d], [sx * (a + 30), 0, z + d], look.grass);
-    b.tri([sx * (a + 2.6), 0, z + d], [sx * (a + 30), 0, z + d], [sx * (a + 2.6), ARCH + 0.5, z + d], look.grass2);
-    b.mat(T.STONE, { rim: 0.15 });
-  }
-  for (let k = 0; k < n; k++) {
-    const x0 = -a + (2 * a * k) / n, x1 = -a + (2 * a * (k + 1)) / n, y0 = under(x0), y1 = under(x1);
-    b.quad([x0, y0, z + d], [x1, y1, z + d], [x1, ARCH, z + d], [x0, ARCH, z + d], stone);
-    b.quad([x0, y0, z - d], [x1, y1, z - d], [x1, y1, z + d], [x0, y0, z + d], dark);
-    b.paint(T.PLASTER, { rim: 0.15 }, () => b.quad([x0, y0, z + d + 0.08], [x1, y1, z + d + 0.08], [x1 * 1.04, y1 + 0.6, z + d + 0.08], [x0 * 1.04, y0 + 0.6, z + d + 0.08], k % 2 ? light : shade(light, 0.9)));
-  }
-  b.mat(T.PLASTER, { rim: 0.2 });
-  b.box(-a - 2.8, ARCH, z - d - 0.12, a + 2.8, ARCH + 0.34, z + d + 0.12, light);
-  b.mat(T.BRICK);
-  b.box(-a - 2.6, ARCH + 0.34, z + d - 0.4, a + 2.6, ARCH + 1.3, z + d, look.roof[0], { top: light });
-  b.mat(T.PLASTER, { rim: 0.2 });
-  b.box(-a - 2.7, ARCH + 1.3, z + d - 0.5, a + 2.7, ARCH + 1.48, z + d + 0.1, snowy ? WHITE : light);
-  // A crest over the middle.
-  b.mat(T.SIGNS, { emit: 0.15 });
-  end(b, z + d + 0.14, -0.9, 0.9, ARCH - 0.1, ARCH + 1.5, WHITE, SIGN.face);
-}
-
-// A gantry over all three tracks, carrying the wires.
-function gantry(p, z, look) {
-  const steel = mix(look.trim[1 % look.trim.length], rgb('#8790a0'), 0.35), dark = shade(steel, 0.7), top = WIRE + 1.25;
-  for (const side of [-1, 1]) {
-    const x = side * MAST;
-    p.mat(T.PLASTER); p.rbox(x - 0.4, 0, z - 0.4, x + 0.4, 0.5, z + 0.4, 0.06, '#d9d4cc');
-    p.mat(T.PLAIN, { gloss: 0.3 });
-    for (const [dx, dz] of [[-0.19, -0.19], [0.19, -0.19], [0.19, 0.19], [-0.19, 0.19]]) p.box(x + dx - 0.05, 0.5, z + dz - 0.05, x + dx + 0.05, top, z + dz + 0.05, steel, { noTop: true, noBottom: true });
-    for (let y = 0.5, k = 0; y < top - 0.8; y += 1.1, k++) for (const dz of [0.19, -0.19]) bar(p, [x - (k % 2 ? 1 : -1) * 0.19, y, z + dz], [x + (k % 2 ? 1 : -1) * 0.19, y + 1.1, z + dz], 0.03, dark);
-  }
-  p.box(-MAST - 0.25, top - 0.12, z - 0.2, MAST + 0.25, top + 0.08, z + 0.2, steel);
-  p.box(-MAST, top - 1.0, z - 0.16, MAST, top - 0.84, z + 0.16, steel);
-  for (let k = 0; k < 12; k++) { const xa = -MAST + (MAST * k) / 6, xb = -MAST + (MAST * (k + 1)) / 6; bar(p, [xa, k % 2 ? top - 0.12 : top - 0.84, z], [xb, k % 2 ? top - 0.84 : top - 0.12, z], 0.045, dark); }
-  for (const lane of [-1, 0, 1]) p.box(lane * LANE - 0.06, WIRE, z - 0.06, lane * LANE + 0.06, top - 0.84, z + 0.06, '#d9683a');
-}
-
-// Colour-light signals on a post.
-function signal(b, lights, R, x, z) {
-  const go = R.next() < 0.5, side = Math.sign(x);
-  b.mat(T.PLAIN, { gloss: 0.4 });
-  b.round(() => b.column(8, x, 0, z, 0.08, 0.07, 4.6, '#dfe5ee'));
-  b.rbox(x - 0.16, 0, z - 0.16, x + 0.16, 1.0, z + 0.16, 0.04, '#2b3144');
-  b.rbox(x - side * 0.55 - 0.27, 3.7, z - 0.02, x - side * 0.55 + 0.27, 5.2, z + 0.16, 0.08, '#1a2030');
-  b.rbox(x - side * 0.55, 4.0, z - 0.04, x, 4.12, z + 0.04, 0.02, '#dfe5ee');
-  for (const [y, on, c] of [[4.78, !go, '#ff3b3b'], [4.12, go, '#3bff8a']]) {
-    b.mat(T.PLAIN, { emit: on ? 1 : 0.1 });
-    b.with(M.chain(M.move(x - side * 0.55, y, z + 0.16), M.rotX(Math.PI / 2)), () => b.column(12, 0, 0, 0, 0.17, 0.17, 0.02, on ? c : shade(rgb(c), 0.3)));
-    if (on) { const q = rgb(c); lights.push(x - side * 0.55, y, z + 0.3, 0.8, q[0], q[1] * 0.8, q[2] * 0.8, 0); }
-  }
-}
-
-// Flags on a string from one side of the street to the other.
-function bunting(b, z, y, look) {
-  const n = 22, X = FRONT, at = (k) => { const t = k / n; return [lerp(-X, X, t), y - Math.sin(t * Math.PI) * 0.9, z]; };
-  b.mat(T.PLAIN, {});
-  for (let k = 0; k < n; k++) { const p = at(k), q = at(k + 1); b.quad([p[0], p[1] - 0.02, z], [q[0], q[1] - 0.02, z], [q[0], q[1] + 0.02, z], [p[0], p[1] + 0.02, z], '#ffffff'); }
-  b.mat(T.CLOTH, { emit: 0.25, sway: 0.25, rim: 0 });
-  const cs = ['#ff4a5a', '#ffd23f', '#2f9bff', '#37c46a', '#ff8fd0'].map(rgb);
-  for (let k = 0; k < n; k++) { const p = at(k + 0.12), q = at(k + 0.88), m = at(k + 0.5); b.tri([p[0], p[1], z], [m[0], m[1] - 0.75, z], [q[0], q[1], z], cs[(k + Math.round(look.lit)) % 5]); }
+  g.mat(T.WATER, { gloss: 0.8, rim: 0 }); g.column(16, side * (x - 4), 0, z, 6.4, 6.2, 0.07, look.water);
+  for (let k = 0; k < 6; k++) boulder(p, c.R, side * (x - 4 + Math.cos(k * 1.05) * 6), z + Math.sin(k * 1.05) * 6, 0.8 + (k % 3) * 0.4, look);
+  lights.push(side * (x - 1.5), 0.6, z, w, 1, 1, 1, 3);
 }
 
 // ---- the stretches, one side of a chunk at a time --------------------------------------------------
 
 function townSide(c, side) {
-  const { p, g, R, z1, z0, look, lights, snowy, bridge } = c;
-  // The pavement, behind a wall or railings along the line.
-  const kerb = side * (BED + 0.45);
-  g.mat(snowy ? T.SNOW : T.PAVE);
-  facing(g, [kerb, 0.14, z1], [kerb, 0.14, z0], [side * (FRONT + 8), 0.14, z0], [side * (FRONT + 8), 0.14, z1], snowy ? WHITE : '#d8cfc4', UP);
-  const wall = R.next() < 0.5;
-  if (wall) {
-    p.mat(T.BRICK, { rim: 0.1 });
-    const h = 1.5, col = look.wall[Math.abs(c.index) % look.wall.length], x = side * (BED + 0.3);
-    front(p, x, side, z1, z0, 0, h, footed(col, 0.62), [0, 0, 10, h / 2]);
-    p.mat(T.PLASTER, { rim: 0.2 });
-    p.box(x - side * 0.08, h, z0, x + side * 0.35, h + 0.16, z1, snowy ? WHITE : mix(col, WHITE, 0.65));
-    for (let z = z1 - 2.5; z > z0; z -= 5) p.rbox(x - side * 0.12, 0, z - 0.3, x + side * 0.4, h + 0.36, z + 0.3, 0.05, mix(col, WHITE, 0.45));
-    // Posters pasted along it.
-    p.mat(T.SIGNS, { rim: 0 });
-    for (let k = 0; k < 4; k++) if (R.next() < 0.65) { const z = z1 - 1 - k * 5 - R.next() * 0.4; front(p, x - side * 0.02, side, z, z - 1.05, 0.25, 1.35, WHITE, SIGN[R.pick(['wanted', 'show', 'face', 'sale'])]); }
-  } else {
-    const x = side * (BED + 0.4), c1 = R.pick(look.trim);
-    p.mat(T.STONE); p.box(x - side * 0.12, 0, z0, x + side * 0.12, 0.34, z1, mix(look.stone, WHITE, 0.3));
-    p.mat(T.PLAIN, { gloss: 0.3 });
-    for (const y of [0.62, 1.16]) p.box(x - 0.03, y, z0, x + 0.03, y + 0.07, z1, c1);
-    for (let z = z1 - 0.25; z > z0; z -= 0.5) p.box(x - 0.022, 0.34, z - 0.022, x + 0.022, 1.3, z + 0.022, c1, { noBottom: true });
-    for (let z = z1; z > z0; z -= 5) { p.box(x - 0.07, 0.3, z - 0.07, x + 0.07, 1.4, z + 0.07, c1); p.ball(x, 1.47, z, 0.1, 0.1, 0.1, '#ffd23f', 7, 5); }
-  }
-  for (const dz of [5, 15]) lamp(p, lights, side * (BED + 0.95), z1 - dz, look, side);
-  // What's on the pavement.
+  const { p, g, R, z1, z0, zm, look, lights, snowy, index } = c, id = look.id;
+  const paved = id === 'coast' || id === 'vegas';
+  // The pavement, or a boardwalk.
+  const kerb = side * (BED + 0.45), H = paved ? 0.14 : 0.3;
+  g.mat(snowy ? T.SNOW : paved ? T.PAVE : T.WOOD, { per: paved ? 2.4 : 1.7 });
+  facing(g, [kerb, H, z1], [kerb, H, z0], [side * (FRONT + 8), H, z0], [side * (FRONT + 8), H, z1], snowy ? WHITE : id === 'vegas' ? '#a89ac8' : paved ? '#e2d9cc' : '#d0a070', UP);
+  p.mat(T.WOOD, { per: 1.4 }); facing(p, [kerb, 0, z1], [kerb, 0, z0], [kerb, H, z0], [kerb, H, z1], shade(look.stone, 0.7), [-side, 0, 0]);
+  // Along the front of it: railings to hitch a horse to, or a low wall.
+  const x = side * (BED + 0.5);
+  if (id === 'vegas') { p.mat(T.PLAIN, { emit: 0.9, rim: 0 }); p.box(x - 0.05, 0.62, z0, x + 0.05, 0.72, z1, look.neon[Math.abs(index) % 6]); p.mat(T.PANEL, { gloss: 0.4 }); p.box(x - 0.14, 0, z0, x + 0.14, 0.6, z1, '#4a3f8a'); }
+  else if (paved) { p.mat(T.PLASTER); p.box(x - 0.16, 0, z0, x + 0.16, 0.8, z1, '#fff6e8', { top: '#ffffff' }); }
+  else { p.mat(T.WOOD, { per: 1 }); for (let z = z1 - 1.2; z > z0; z -= 2.5) p.box(x - 0.08, 0, z - 0.08, x + 0.08, 1.15, z + 0.08, '#8a5a38'); for (const y of [0.62, 1.0]) p.box(x - 0.05, y, z0, x + 0.05, y + 0.1, z1, '#a8734a', { top: snowy ? WHITE : '#c08a5a' }); }
+  for (const dz of paved ? [5, 15] : [10]) lamp(p, lights, side * (BED + 1.0), z1 - dz, look, side);
+  // Who and what is on it.
   for (let k = 0; k < 4; k++) {
-    const x = side * (BED + 1.7), z = z1 - 1.5 - k * 5 - R.next() * 1.5, roll = R.next();
-    if (roll < 0.3) {
-      p.mat(T.WOOD, { per: 0.9 }); p.rbox(x - 0.5, 0.14, z - 0.5, x + 0.5, 0.75, z + 0.5, 0.05, '#b9743c');
-      p.with(M.move(0, 0.5, 0), () => (R.next() < 0.5 ? bush(p, R, x, z, 0.95, look, snowy) : look.kind === 'beach' ? palm(p, R, x, z, 0.62, look) : tree(p, R, x, z, 0.72, look)));
-    } else if (roll < 0.62) { folk(p, R, x, 0.14, z, side > 0 ? 1.3 : -1.3); if (R.next() < 0.5) folk(p, R, x + side * 0.3, 0.14, z - 0.9, side > 0 ? 1.8 : -1.8); }
-    else if (roll < 0.8) {
-      // A market stall.
-      const col = R.pick(look.trim);
-      p.mat(T.WOOD, { per: 0.9 }); p.box(x - 0.45, 0.14, z - 1, x + 0.45, 1.0, z + 1, '#c98a4a');
-      p.mat(T.PLAIN, { gloss: 0.3 }); p.round(() => { for (let i = 0; i < 12; i++) p.ball(x + ((i % 3) - 1) * 0.27, 1.08, z - 0.8 + Math.floor(i / 3) * 0.52, 0.14, 0.13, 0.14, ['#ff4a3a', '#ffb81f', '#7ac84a', '#ff8a1c'][Math.floor(i / 3)], 7, 5); });
-      for (const dz of [-0.95, 0.95]) p.box(x + side * 0.42, 1, z + dz - 0.04, x + side * 0.5, 2.6, z + dz + 0.04, '#ffffff');
-      p.mat(T.CLOTH, { emit: 0.08 });
-      for (let i = 0; i < 6; i++) { const a = z + 1.15 - i * 0.384; facing(p, [x + side * 0.6, 2.7, a], [x + side * 0.6, 2.7, a - 0.384], [x - side * 0.75, 2.2, a - 0.384], [x - side * 0.75, 2.2, a], i % 2 ? WHITE : col, UP); }
-    } else {
-      p.mat(T.PLAIN, { gloss: 0.4 }); p.round(() => p.lathe(12, x, 0.14, z, [[0.24, 0], [0.24, 0.95], [0.29, 1.0], [0.27, 1.12], [0, 1.2]], '#e5383b'));
-      p.box(x - side * 0.25, 0.95, z - 0.12, x - side * 0.27, 1.0, z + 0.12, '#22160f');
-    }
+    const px = side * (BED + 1.7), z = z1 - 1.5 - k * 5 - R.next() * 1.5, roll = R.next();
+    if (roll < 0.42) { folk(p, R, px, H, z, side > 0 ? 1.3 : -1.3, hatFor(look, R)); if (R.next() < 0.5) folk(p, R, px + side * 0.3, H, z - 0.9, side > 0 ? 1.8 : -1.8, hatFor(look, R)); }
+    else if (roll < 0.66 && !paved) { p.mat(T.WOOD, { per: 0.7, rim: 0.2 }); p.round(() => { p.lathe(11, px, H, z, [[0.3, 0], [0.38, 0.4], [0.3, 0.85], [0, 0.85]], '#a8683a'); if (R.next() < 0.5) p.lathe(11, px + side * 0.2, H, z - 0.8, [[0.3, 0], [0.38, 0.4], [0.3, 0.85], [0, 0.85]], '#b9743c'); }); p.mat(T.PLAIN, { gloss: 0.3 }); p.column(11, px, H + 0.18, z, 0.37, 0.37, 0.07, '#4a4a52', { noCaps: true }); }
+    else if (roll < 0.8 || paved) { p.mat(T.WOOD, { per: 0.9 }); p.rbox(px - 0.5, H, z - 0.5, px + 0.5, 0.75, z + 0.5, 0.05, id === 'vegas' ? '#6a5ab8' : '#b9743c'); p.with(M.move(0, 0.5, 0), () => (paved ? palm(p, R, px, z, 0.8, look) : bush(p, R, px, z, 0.95, look, snowy))); }
+    else { p.mat(T.SIGNS, { rim: 0 }); end(p, z + 0.02, px - 0.42, px + 0.42, H + 0.4, H + 1.5, WHITE, SIGN[R.pick(['wanted', 'wanted', 'show'])]); p.mat(T.WOOD, { per: 0.8 }); p.box(px - 0.5, H, z - 0.1, px + 0.5, H + 1.6, z, '#8a5a38'); }
   }
-  if (bridge) return;
-  // The houses, shoulder to shoulder.
+  // The buildings, shoulder to shoulder.
+  if (id === 'redwood' || id === 'yosemite' || id === 'yellowstone') {
+    // (Up here it's cabins under the trees.)
+    if (index % 2 === (side > 0 ? 0 : 1)) cabin(p, lights, R, side * (FRONT + 5.5), zm, look, false, true);
+    else { cabin(p, lights, R, side * (FRONT + 3.4), z1 - 4.2, look, false); cabin(p, lights, R, side * (FRONT + 3.4), z1 - 14.4, look, false); }
+    for (let k = 0; k < 3; k++) grow(c, side * (FRONT + 12 + R.next() * 8), z1 - 3 - k * 6.5, 1.2);
+    return;
+  }
   let z = z1;
   while (z > z0 + 1) {
-    let w = 5 + R.next() * 2.6;
-    if (z - w < z0 + 4.2) w = z - z0;
-    townhouse(p, lights, R, side, FRONT + (R.next() < 0.3 ? 0.35 : 0), z, z - w, look, snowy);
+    let w = id === 'vegas' ? 9 + R.next() * 3 : 5.4 + R.next() * 2.4;
+    if (z - w < z0 + 4.4) w = z - z0;
+    if (id === 'vegas') casino(p, lights, R, side, FRONT + R.next() * 0.8, z, z - w, look);
+    else if (id === 'coast') townhouse(p, lights, R, side, FRONT + (R.next() < 0.3 ? 0.35 : 0), z, z - w, look, false);
+    else falsefront(p, lights, R, side, FRONT + 0.4, z, z - w, look, snowy);
     z -= w;
   }
 }
 
-function openSide(c, side) {
-  const { p, g, R, z1, z0, zm, look, lights, snowy, bridge } = c, kind = look.kind, edge = BED + 0.55;
-  if (kind === 'beach') {
-    // Sand, with the sea along the right-hand side.
+// Wild country, with one thing worth looking at in each chunk.
+function wildSide(c, side) {
+  const { p, g, R, z1, z0, zm, look, lights, snowy, st, index } = c, id = look.id, edge = BED + 0.55, first = ((index % SEG) + SEG) % SEG, far = (st.what + (side > 0 ? 1 : 0)) % 2;
+  let clear = null, many = 6, from = 2.4, out = 20, low = 6;
+  const keep = (x, z, r) => { clear = [x, z, r]; };
+  if (id === 'redwood') {
+    // Giants close by, more behind them, and ferns all over the floor.
+    for (let k = 0; k < 2; k++) redwood(p, R, side * (edge + 2.6 + R.next() * 1.6), z1 - 4 - k * 10 - R.next() * 4, 1.05 + R.next() * 0.45, look);
+    many = 5; from = 7; low = 11;
+    if (R.next() < 0.3) { p.mat(T.BARK); const lx = edge + 1.7; p.with(M.chain(M.move(side * lx, 0.75, zm), M.rotX(Math.PI / 2)), () => p.round(() => p.lathe(12, 0, -3.4, 0, [[0, 0, '#e0b080'], [0.85, 0.02, '#e0b080'], [0.85, 0.05], [0.8, 6.7], [0, 6.8]], look.trunk))); }
+    if (R.next() < 0.3) elk(p, R, side * (edge + 5.6), zm + 5, 1, side * 1.2);
+  } else if (id === 'yosemite') {
+    // The valley's walls, a long way up; a waterfall; a meadow with deer in it.
+    if (far) { const h = 46; cliff(p, side, 24, h, z1, z0, look, { rough: 4, back: 9, rows: 6, step: 5 }); if (first === 1 || first === 3) waterfall(c, side, 24.5, zm, h * 0.9, first === 1 ? 6 : 3); many = first % 2 ? 1 : 3; out = 9; }
+    else { if (first === 2) dome(p, R, side * 62, zm, 26, 38, look); many = 9; }
+    const roll = R.next();
+    if (roll < 0.3) { elk(p, R, side * (edge + 4), zm, 1.1, side * 1.3); keep(edge + 4, zm, 3); } else if (roll < 0.5) { tent(p, R, side * (edge + 4), zm + 2, side * -0.9, look); tent(p, R, side * (edge + 6), zm - 3, side * -0.6, look); campfire(p, lights, R, side * (edge + 2.6), zm - 1); folk(p, R, side * (edge + 3.4), 0, zm - 2.4, side * 1.4, 'cowboy'); keep(edge + 5, zm, 5); } else if (roll < 0.62) { beehives(p, R, side, edge + 2.4, zm + 2, look); keep(edge + 3, zm, 4); }
+    low = 9;
+  } else if (id === 'rockies') {
+    if (far && first % 2 === 0) dome(p, R, side * 58, zm, 24, 30, look);
+    if (R.next() < 0.3) { cabin(p, lights, R, side * (edge + 5.5), zm, look, true); keep(edge + 5.5, zm, 6); } else if (R.next() < 0.3) { snowman(p, R, side * (edge + 2.4), zm + 2); keep(edge + 2.4, zm + 2, 2.4); } else if (R.next() < 0.3) { elk(p, R, side * (edge + 3.6), zm, 1.1, side * 1.2); keep(edge + 3.6, zm, 3); }
+    many = 9;
+    p.mat(T.SNOW, { rim: 0.2 }); p.round(() => { for (let k = 0; k < 6; k++) p.ball(side * (edge + 0.5 + R.next() * 0.5), 0, z1 - 1.6 - k * 3.4, 0.9, 0.5 + R.next() * 0.35, 1.9, WHITE, 10, 5); });
+  } else if (id === 'desert') {
+    if (first === 1 || (first === 3 && far)) butte(p, R, side * (40 + R.next() * 16), zm, 9 + R.next() * 6, 24 + R.next() * 10, look);
+    if (first === 0) { butte(p, R, side * 74, zm, 6, 38, look); }
+    const roll = R.next();
+    if (roll < 0.18) { windpump(p, R, side * (edge + 4), zm, look); keep(edge + 4.5, zm, 4); } else if (roll < 0.34) { wagon(p, R, side * (edge + 3.4), zm, 0.6 * side); keep(edge + 3.4, zm, 3.4); } else if (roll < 0.5) { post(p, side, edge + 1.6, zm, 1.2, 2, 2, R.next() < 0.5 ? WEST.route : WEST.slow); keep(edge + 1.6, zm, 1.6); } else if (roll < 0.6) { bison(p, R, side * (edge + 3.4), zm, 0.95, side * 1.2); keep(edge + 3.4, zm, 3); }
+    many = 5; low = 8; out = 26;
+  } else if (id === 'canyon') {
+    // The rim: on one side the ground simply stops.
+    if (c.rim === side) { for (let k = 0; k < 4; k++) R.next() < 0.6 && boulder(p, R, side * (12.6 + R.next()), z1 - 3 - k * 5, 0.8 + R.next() * 0.5, look); many = 1; out = 2; low = 3; if (first % 2) { folk(p, R, side * (edge + 3), 0, zm, side * -1.6 + Math.PI, 'cowboy'); post(p, side, edge + 1.7, zm + 5, 1.0, 1.8, 1.6, WEST.park); } }
+    else { if (first % 2) butte(p, R, side * (42 + R.next() * 10), zm, 12, 20 + R.next() * 8, look); if (R.next() < 0.3) cairn(p, R, side * (edge + 1.4), zm, look); if (R.next() < 0.25) { tent(p, R, side * (edge + 4), zm, side * -0.8, look); campfire(p, lights, R, side * (edge + 2.2), zm + 2); keep(edge + 4, zm, 3.4); } many = 6; }
+  } else if (id === 'vegas') {
+    // Out of town: billboards, and a motel in the dark.
+    const B = [WEST.casino, WEST.motel, WEST.diner, WEST.stars, WEST.route][(st.what + first + (side > 0 ? 2 : 0)) % 5];
+    p.mat(T.PLAIN); post(p, side, edge + 4.4, zm, 3.2, 6.4, 3.8, B, 0.95, '#4a3f7a'); p.mat(T.PLAIN, { emit: 1, rim: 0 }); for (let k = 0; k < 13; k++) for (const y of [3.05, 7.08]) p.block(side * (edge + 4.4) - 3.2 + k * 0.533, y, zm + 0.1, 0.16, 0.16, 0.1, k % 2 ? '#fff3b0' : look.neon[0]);
+    lights.push(side * (edge + 4.4), 5, zm + 1, 5, 0.5, 0.25, 0.5, 1); keep(edge + 4.4, zm, 3.6);
+    if (first === 1) { const X = edge + 10; p.mat(T.PLASTER, { emit: 0.1 }); p.box(side * X, 0, z0 + 1, side * (X + 6), 3.2, z1 - 1, '#e08ab0'); p.mat(T.PLAIN, { emit: 1 }); p.box(side * (X - 0.8), 3.2, z0 + 0.6, side * (X + 6), 3.42, z1 - 0.6, look.neon[1]); p.mat(T.SIGNS, { emit: 1, rim: 0 }); for (let k = 0; k < 6; k++) front(p, side * (X - 0.04), side, z1 - 2.2 - k * 2.9, z1 - 3.6 - k * 2.9, 0.9, 2.3, WHITE, SIGN.lit); keep(edge + 9, zm, 8); }
+    many = 5; low = 8;
+  } else if (id === 'yellowstone') {
+    const roll = (st.what + first * 3 + (side > 0 ? 1 : 0)) % 6;
+    if (roll === 0) { geyser(p, lights, R, side * (edge + 7), zm, 13); keep(edge + 7, zm, 5); } else if (roll === 1) { hotspring(p, lights, R, side * (edge + 7.2), zm, 4.6); keep(edge + 7.2, zm, 7); } else if (roll < 4) { const n = 1 + R.int(3); for (let k = 0; k < n; k++) bison(p, R, side * (edge + 3 + k * 2.6), zm + 3 - k * 3.4, 0.95 + R.next() * 0.25, side * (0.8 + R.next())); keep(edge + 4.4, zm, 5); } else if (roll === 4) { elk(p, R, side * (edge + 3.6), zm, 1.15, side * 1.3); keep(edge + 3.6, zm, 3); }
+    if (far && first === 2) dome(p, R, side * 66, zm, 22, 26, look);
+    many = 8;
+  } else {
+    // The coast: sand and surf to the right, golden hills to the left.
     if (side > 0) {
       g.mat(T.WATER, { gloss: 0.6 });
-      facing(g, [13, 0.05, z1], [13, 0.05, z0], [150, 0.05, z0], [150, 0.05, z1], [mix(look.water, WHITE, 0.5), mix(look.water, WHITE, 0.5), look.water, look.water], UP);
+      facing(g, [17, 0.05, z1], [17, 0.05, z0], [150, 0.05, z0], [150, 0.05, z1], [mix(look.water, WHITE, 0.55), mix(look.water, WHITE, 0.55), look.water, look.water], UP);
       g.mat(T.PLASTER, { emit: 0.3 });
-      for (let z = z1; z > z0; z -= 2) { const w = (q) => 13 + Math.sin(q * 0.31) * 0.5 + Math.sin(q * 0.9) * 0.2; facing(g, [w(z) - 0.4, 0.07, z], [w(z - 2) - 0.4, 0.07, z - 2], [w(z - 2) + 0.35, 0.07, z - 2], [w(z) + 0.35, 0.07, z], WHITE, UP); }
-      if (R.next() < 0.5) sailboat(p, R, 26 + R.next() * 40, 0.05, zm, look);
+      for (const [bx, wide] of [[17, 0.5], [20.5, 0.3], [25, 0.34]]) for (let z = z1; z > z0; z -= 2) { const w = (q) => bx + Math.sin(q * 0.31 + bx) * 0.6 + Math.sin(q * 0.9) * 0.24; facing(g, [w(z) - wide, 0.08, z], [w(z - 2) - wide, 0.08, z - 2], [w(z - 2) + wide, 0.08, z - 2], [w(z) + wide, 0.08, z], WHITE, UP); }
+      if (R.next() < 0.6) sailboat(p, R, 32 + R.next() * 40, 0.05, zm, look);
+      if (first === 1) for (const [dx, s] of [[34, 5], [41, 3.4], [30, 2.6]]) { p.mat(look.rockTex, { per: 6 }); crag(p, R, dx, zm - dx * 0.3 + 10, 9, [[s, -0.3, shade(look.rock, 0.5)], [s * 0.9, s * 0.8, look.rock], [s * 0.6, s * 2.1, mix(look.rock, WHITE, 0.15)], [0, s * 2.4, look.grass2]], look.rock); }
+      for (let k = 0; k < 4; k++) palm(p, R, side * (edge + 2.6 + R.next() * 3), z1 - 2.5 - k * 5 + R.next() * 2, 1 + R.next() * 0.4, look);
+      for (let k = 0; k < 3; k++) if (R.next() < 0.7) umbrella(p, R, side * (edge + 3 + R.next() * 4), z1 - 3 - k * 6, look);
+      for (let k = 0; k < 3; k++) if (R.next() < 0.6) { const sx = edge + 1.4 + R.next(), z = z1 - 4 - k * 6, col = R.pick(look.trim); p.mat(T.PLAIN, { gloss: 0.6, rim: 0.4 }); p.with(M.chain(M.move(sx, 1.3, z), M.rotZ(0.12)), () => { p.round(() => p.ball(0, 0, 0, 0.36, 1.4, 0.08, col, 14, 9)); p.box(-0.04, -1.2, 0.05, 0.04, 1.2, 0.1, WHITE); }); }
+      if (R.next() < 0.45) { const hx = edge + 5.5; beachHut(p, R, side, hx, zm + 6, look); beachHut(p, R, side, hx, zm + 1.6, look); }
+      if (first === 2 && far) post(p, side, edge + 1.6, zm - 3, 1.0, 1.9, 1.9, WEST.surf);
+      return;
     }
-    for (let k = 0; k < 5; k++) palm(p, R, side * (edge + 0.9 + R.next() * (side > 0 ? 4.5 : 16)), z1 - 2 - k * 4 + R.next() * 2, 0.95 + R.next() * 0.5, look);
-    for (let k = 0; k < 3; k++) if (R.next() < 0.7) umbrella(p, R, side * (edge + 2 + R.next() * 3), z1 - 3 - k * 6, look);
-    if (side < 0 || R.next() < 0.3) for (let k = 0; k < 4; k++) if (R.next() < 0.75) beachHut(p, R, side, edge + (side > 0 ? 3 : 6), z1 - 2.5 - k * 4.6, look);
-    for (let k = 0; k < 2; k++) folk(p, R, side * (edge + 1 + R.next() * 2), 0, z1 - 3 - R.next() * 14, side > 0 ? 1.4 : -1.4);
-    for (let k = 0; k < 5; k++) if (R.next() < 0.5) rock(p, R, side * (edge + 0.4 + R.next() * 5), z1 - R.next() * CHUNK, 0.4 + R.next() * 0.6);
-    return;
+    cliff(p, side, 26, 12, z1, z0, { ...look, rock: mix(look.rock, look.grass, 0.35) }, { rough: 3, back: 12, rows: 4, step: 5 });
+    if (first === 0 && far) { lighthouse(p, lights, R, side * (edge + 9), zm); keep(edge + 9, zm, 4); }
+    many = 5; out = 12;
   }
   const at = (x, z, fn) => { const y = landAt(Math.abs(x), wallAt(-z)); if (y > 0) p.with(M.move(0, y, 0), fn); else fn(); };
-  // Along the line: a hedge, a painted fence, or flowers.
-  const along = R.int(3), x = side * (edge + 0.3);
-  if (along === 0) {
-    const col = kind === 'forest' ? rgb('#c98a4a') : WHITE;
-    p.mat(T.WOOD, { per: 1, rim: 0.2 });
-    for (let z = z1 - 0.3; z > z0; z -= 0.62) { p.box(x - 0.04, 0, z - 0.16, x + 0.04, 1.0, z + 0.16, col); p.tri([x - side * 0.04, 1, z + 0.16], [x - side * 0.04, 1, z - 0.16], [x - side * 0.04, 1.2, z], col); }
-    for (const y of [0.3, 0.72]) p.box(x + side * 0.04, y, z0, x + side * 0.1, y + 0.12, z1, shade(col, 0.88));
-  } else if (along === 1) {
-    const col = kind === 'village' ? look.leaf[0] : look.leaf[2];
-    p.mat(T.LEAF, { rim: 0.35 });
-    for (let z = z1; z > z0 + 0.1; z -= 5) p.rbox(x - 0.45, 0, z - 4.9, x + 0.45, 1.15, z - 0.05, 0.28, kind === 'snow' ? look.leaf[0] : col, { top: snowy ? WHITE : mix(col, WHITE, 0.14) });
-  } else for (let k = 0; k < 8; k++) flowers(p, R, x + side * R.next() * 0.8, z1 - 1.2 - k * 2.4, look, snowy ? 0 : 7);
-  if (snowy && along === 2) for (let k = 0; k < 5; k++) { p.mat(T.SNOW); p.round(() => p.ball(x + side * R.next(), 0.05, z1 - 2 - k * 4, 1.0, 0.45, 1.5, WHITE, 10, 5)); }
-  // Something to look at, if there's room.
-  let clear = null;
-  if (!bridge) {
-    const roll = R.next(), X = side * (edge + 5.5);
-    if (roll < 0.34) { cottage(p, lights, R, X, zm, look, snowy); clear = [Math.abs(X), zm, 6]; }
-    else if (roll < 0.44 && !snowy) { windmill(p, R, side * (edge + 9), zm, look); clear = [edge + 9, zm, 5]; }
-    else if (roll < 0.66 && kind !== 'night') {
-      clear = [edge + 3, zm, 4.6];
-      if (snowy) { snowman(p, R, side * (edge + 2.4), zm + 2); snowman(p, R, side * (edge + 3.4), zm - 2); }
-      else if (R.next() < 0.5) beehives(p, R, side, edge + 2.2, zm + 3, look);
-      else for (let k = 0; k < 15; k++) sunflower(p, R, side * (edge + 1.8 + (k % 5) * 0.8 + R.next() * 0.3), zm + 2 - Math.floor(k / 5) * 1.5 + R.next() * 0.4);
-    } else if (roll < 0.8 && !snowy) { for (let k = 0; k < 3; k++) (k ? roundBale : haystack)(p, R, side * (edge + 3 + k * 1.8), zm - 3 + k * 3 + R.next()); clear = [edge + 5, zm, 5]; }
-  }
-  const many = kind === 'forest' ? 13 : kind === 'snow' ? 11 : 9;
-  for (let k = 0; k < many; k++) {
-    const ax = edge + 2 + R.next() ** 1.4 * 24, z = z0 + ((k + R.next()) / many) * CHUNK, s = 1.05 + R.next() * 0.75;
-    if (bridge && Math.abs(z - zm) < 5) continue;
-    if (clear && Math.abs(ax - clear[0]) < clear[2] && Math.abs(z - clear[1]) < clear[2] + 1) continue;
-    at(side * ax, z, () => { const r = R.next(); if (snowy || (kind === 'forest' && r < 0.25)) pine(p, R, side * ax, z, s * 1.1, look, snowy); else if (r > 0.82) poplar(p, R, side * ax, z, s * 1.25, look); else tree(p, R, side * ax, z, s, look); });
-  }
-  for (let k = 0; k < 5; k++) { const ax = edge + 1.3 + R.next() * 5, z = z1 - R.next() * CHUNK; if (!clear || Math.abs(z - clear[1]) > clear[2]) (R.next() < 0.75 ? bush(p, R, side * ax, z, 0.7 + R.next() * 0.6, look, snowy) : rock(p, R, side * ax, z, 0.6 + R.next() * 0.8)); }
+  const free = (ax, z, r) => !(clear && Math.hypot(ax - clear[0], z - clear[1]) < clear[2] + r) && !(c.over && Math.abs(z - zm) < 5.5 && ax < BED + 14);
+  for (let k = 0; k < many; k++) { const ax = edge + from + R.next() ** 1.3 * out, z = z0 + ((k + R.next()) / many) * CHUNK, s = 0.95 + R.next() * 0.5; if (free(ax, z, 1)) at(side * ax, z, () => grow(c, side * ax, z, s)); }
+  for (let k = 0; k < low; k++) { const ax = edge + 0.9 + R.next() ** 1.5 * 9, z = z1 - ((k + R.next()) / low) * CHUNK, s = 0.6 + R.next() * 0.5; if (free(ax, z, 0.2)) at(side * ax, z, () => scrub(c, side * ax, z, s)); }
 }
 
 function cuttingSide(c, side) {
-  const { p, g, R, z1, z0, look, snowy, bridge, zm } = c;
-  const step = 2.5, stone = look.stone, coping = snowy ? WHITE : mix(stone, WHITE, 0.45), inward = [-side, 0, 0], x = side * WALL, xc = side * (WALL + 0.55);
+  const { p, g, R, z1, z0, zm, look, snowy } = c, step = 2.5, rows = 4, rock = look.rock, inward = [-side, 0.15, 0];
+  // Blasted out of the rock: rough, but never any nearer the line than this.
+  const x = (z, k) => side * (WALL + 0.1 + (1 + lump(-z * 2.2, k * 1.9)) * 0.55 + k * 0.16), H = (z) => wallAt(-z) * (1 + lump(-z * 0.9, 5) * 0.16);
   for (let za = z1; za > z0 + 0.01; za -= step) {
-    const zb = Math.max(z0, za - step), ha = wallAt(-za), hb = wallAt(-zb);
+    const zb = Math.max(z0, za - step), ha = H(za), hb = H(zb);
     if (ha < 0.02 && hb < 0.02) continue;
-    const k = Math.round(-za / step);
-    p.mat(T.STONE, { rim: 0.12 });
-    facing(p, [x, 0, za], [x, 0, zb], [x, hb, zb], [x, ha, za], footed(stone, 0.58), inward);
-    if (k % 3 === 0 && ha > 0.6) p.rbox(x - side * 0.26, 0, za - 0.5, x + side * 0.05, ha + 0.12, za + 0.5, 0.05, mix(stone, WHITE, 0.14), { top: coping });
-    p.mat(T.PLASTER, { rim: 0.15 });
-    facing(p, [x - side * 0.14, ha - 0.04, za], [x - side * 0.14, hb - 0.04, zb], [x - side * 0.14, hb + 0.26, zb], [x - side * 0.14, ha + 0.26, za], coping, inward);
-    facing(p, [x - side * 0.14, ha + 0.26, za], [x - side * 0.14, hb + 0.26, zb], [xc, hb + 0.26, zb], [xc, ha + 0.26, za], coping, UP);
-    g.mat(snowy ? T.SNOW : T.GRASS, { rim: 0 });
-    facing(g, [xc, ha + 0.2, za], [xc, hb + 0.2, zb], [side * BANK, hb, zb], [side * BANK, ha, za], look.grass, UP);
-    facing(g, [side * BANK, ha, za], [side * BANK, hb, zb], [side * FOOT, 0, zb], [side * FOOT, 0, za], look.grass2, [side * 0.3, 1, 0]);
-    // Ivy trailing down, and bushes along the top.
-    if (ha > 3 && hb > 3 && R.next() < 0.4) { const col = R.pick(look.leaf); p.mat(T.LEAF, { rim: 0.3 }); p.round(() => { for (let q = 0; q < 4; q++) p.ball(x - side * 0.05, ha - q * 0.6, (za + zb) / 2 + Math.sin(q * 2 + k) * 0.4, 0.26, 0.55, 0.85 - q * 0.16, col, 7, 5, shade(col, 0.6)); }); }
-    if (ha > 2 && R.next() < 0.5) p.with(M.move(0, ha, 0), () => bush(p, R, side * (WALL + 1.4), (za + zb) / 2, 0.8 + R.next() * 0.5, look, snowy));
+    p.mat(look.rockTex, { rim: 0.12, per: 5.5 });
+    for (let k = 0; k < rows; k++) {
+      const lo = shade(rock, 0.6 + (k / rows) * 0.34 + lump(-za * 3, k) * 0.05), hi = shade(rock, 0.68 + ((k + 1) / rows) * 0.36);
+      facing(p, [x(za, k), (ha * k) / rows, za], [x(zb, k), (hb * k) / rows, zb], [x(zb, k + 1), (hb * (k + 1)) / rows, zb], [x(za, k + 1), (ha * (k + 1)) / rows, za], [lo, lo, hi, hi], inward);
+    }
+    const ta = wallAt(-za), tb = wallAt(-zb);
+    g.mat(look.soil, { rim: 0 });
+    facing(g, [x(za, rows), ha, za], [x(zb, rows), hb, zb], [side * BANK, tb, zb], [side * BANK, ta, za], look.grass, UP);
+    facing(g, [side * BANK, ta, za], [side * BANK, tb, zb], [side * FOOT, 0, zb], [side * FOOT, 0, za], look.grass2, [side * 0.3, 1, 0]);
+    if (snowy && ha > 1) { p.mat(T.SNOW, { rim: 0.3 }); p.round(() => p.ball(x(za, rows), ha, (za + zb) / 2, 0.7, 0.4, 1.7, WHITE, 9, 5)); }
+    if (ha > 2 && R.next() < 0.5) p.with(M.move(0, ha - 0.1, 0), () => scrub(c, side * (WALL + 2.6), (za + zb) / 2, 0.8 + R.next() * 0.4));
+    if (R.next() < 0.3) boulder(p, R, side * (WALL - 0.1), (za + zb) / 2, 0.42, look, snowy);
   }
-  // Somebody has been here with a spray can.
   const h = Math.min(wallAt(-z1), wallAt(-z0), wallAt(-zm));
-  if (h > 3) for (const dz of [1, 11]) if (R.next() < 0.7) { const n = R.int(4), z = z1 - dz - R.next() * 2; p.mat(n < 2 ? T.GRAF : T.GRAF2, { rim: 0, emit: 0.08 }); front(p, x - side * 0.02, side, z, z - 5.6, 0.35, 3.0, stone, [0, n % 2 ? 0 : 0.5, 1, n % 2 ? 0.5 : 1]); }
-  for (let k = 0; k < 8; k++) {
-    const ax = WALL + 2.5 + R.next() * 14, z = z0 + ((k + R.next()) / 8) * CHUNK, y = landAt(ax, wallAt(-z)), s = 1 + R.next() * 0.7;
-    if (bridge && Math.abs(z - zm) < 5) continue;
-    p.with(M.move(0, y, 0), () => (snowy || (look.kind === 'forest' && k % 3 === 0) ? pine(p, R, side * ax, z, s, look, snowy) : k % 4 === 3 ? poplar(p, R, side * ax, z, s, look) : tree(p, R, side * ax, z, s, look)));
+  if (h > 3 && R.next() < 0.5) { const n = R.int(4); p.mat(n < 2 ? T.GRAF : T.GRAF2, { rim: 0, emit: 0.08 }); front(p, side * (WALL + 0.02), side, zm + 3, zm - 2.6, 0.35, 3.0, rock, [0, n % 2 ? 0 : 0.5, 1, n % 2 ? 0.5 : 1]); }
+  for (let k = 0; k < 6; k++) {
+    const ax = WALL + 3.4 + R.next() * 13, z = z0 + ((k + R.next()) / 6) * CHUNK, y = landAt(ax, wallAt(-z));
+    if (c.over && Math.abs(z - zm) < 5) continue;
+    p.with(M.move(0, y, 0), () => (look.id === 'redwood' ? pine(p, R, side * ax, z, 1.7, look) : grow(c, side * ax, z, 0.9 + R.next() * 0.5)));
   }
 }
 
@@ -768,15 +416,15 @@ function stationSide(c, side) {
     const zb = Math.max(z0, za - step), pa = platAt(-za), pb = platAt(-zb);
     if (pa <= 0 && pb <= 0) continue;
     const ha = PLAT_H * pa, hb = PLAT_H * pb;
-    p.mat(T.BRICK, { rim: 0.1 });
-    facing(p, [x0, 0, za], [x0, 0, zb], [x0, hb - 0.12, zb], [x0, ha - 0.12, za], footed(look.stone, 0.6), inward);
+    p.mat(T.WOOD, { rim: 0.1, per: 1.4 });
+    facing(p, [x0, 0, za], [x0, 0, zb], [x0, hb - 0.12, zb], [x0, ha - 0.12, za], footed(rgb('#a87a4e'), 0.6), inward);
     p.mat(T.PLASTER, { rim: 0.2 });
     facing(p, [x0 - side * 0.12, ha - 0.14, za], [x0 - side * 0.12, hb - 0.14, zb], [x0 - side * 0.12, hb, zb], [x0 - side * 0.12, ha, za], '#fff8ea', inward);
     facing(p, [x0 - side * 0.12, ha, za], [x0 - side * 0.12, hb, zb], [x0 + side * 0.4, hb, zb], [x0 + side * 0.4, ha, za], '#fff8ea', UP);
     p.mat(T.PLAIN, { emit: 0.1 });
     facing(p, [x0 + side * 0.4, ha + 0.004, za], [x0 + side * 0.4, hb + 0.004, zb], [x0 + side * 0.62, hb + 0.004, zb], [x0 + side * 0.62, ha + 0.004, za], '#ffd23f', UP);
-    p.mat(T.PAVE, { rim: 0 });
-    facing(p, [x0 + side * 0.62, ha, za], [x0 + side * 0.62, hb, zb], [x1, hb, zb], [x1, ha, za], '#ddd4c8', UP);
+    p.mat(T.WOOD, { rim: 0, per: 1.6 });
+    facing(p, [x0 + side * 0.62, ha, za], [x0 + side * 0.62, hb, zb], [x1, hb, zb], [x1, ha, za], snowy ? '#e9eef6' : '#d3a678', UP);
     if (pa < 1 || pb < 1) continue;
     const k = Math.round(-za / step), cx = side * (PLAT + 2.7), h = 3.75;
     if (k % 2 === 0) {
@@ -791,7 +439,7 @@ function stationSide(c, side) {
         p.mat(T.PLAIN); for (const z of [zb - 0.2, za - 1.4]) p.rbox(bx - 0.25, PLAT_H, z - 0.05, bx + 0.32, PLAT_H + 0.45, z + 0.05, 0.02, post);
       } else if (roll < 0.62) { p.mat(T.WOOD, { per: 0.8 }); p.rbox(bx - 0.4, PLAT_H, za - 2.2, bx + 0.4, PLAT_H + 0.6, za - 1.4, 0.04, '#b9743c'); p.rbox(bx - 0.3, PLAT_H + 0.6, za - 2.0, bx + 0.25, PLAT_H + 1.05, za - 1.5, 0.05, R.pick(look.trim)); }
     }
-    if (R.next() < 0.45) folk(p, R, side * (PLAT + 1.1 + R.next() * 1.0), PLAT_H, za - R.next() * 2, side * (1 + R.next()));
+    if (R.next() < 0.45) folk(p, R, side * (PLAT + 1.1 + R.next() * 1.0), PLAT_H, za - R.next() * 2, side * (1 + R.next()), hatFor(look, R));
     // The roof: a scalloped edge in two colours, and lamps under it.
     const ry0 = PLAT_H + h, ry1 = ry0 + 0.6, rx0 = side * (PLAT + 0.5), rx1 = side * (PLAT + PLAT_W + 0.3);
     p.mat(snowy ? T.SNOW : T.CORR, { rim: 0.2, gloss: snowy ? 0 : 0.2 });
@@ -807,70 +455,73 @@ function stationSide(c, side) {
       p.mat(T.PLAIN, { emit: 0.4 + 0.6 * look.lit }); p.round(() => p.ball(side * (PLAT + 1.4), ry0 - 0.42, za - 1.2, 0.2, 0.2, 0.2, '#fff3c4', 10, 7));
       if (look.lit > 0.2) lights.push(side * (PLAT + 1.4), ry0 - 0.42, za - 1.2, 1.5 * look.lit, 1, 0.74, 0.38, 0);
     }
-    if (k % 4 === 3) { p.mat(T.SIGNS, { emit: 0.25 + look.lit * 0.5, rim: 0 }); end(p, za - 1.2, side * (PLAT + 0.75), side * (PLAT + 2.25), ry0 - 0.95, ry0 - 0.2, WHITE, SIGN.hive); }
+    if (k % 4 === 3) { p.mat(T.SIGNS2, { emit: 0.25 + look.lit * 0.5, rim: 0 }); end(p, za - 1.2, side * (PLAT + 0.75), side * (PLAT + 2.25), ry0 - 1.3, ry0 - 0.2, WHITE, WEST.park); }
   }
-  // The station building on one side, houses behind the other.
-  if (first === 1 || first === 2) {
-    let z = z1;
-    while (z > z0 + 1) { let w = 5 + R.next() * 2.4; if (z - w < z0 + 4) w = z - z0; townhouse(p, lights, R, side, PLAT + PLAT_W + 0.4, z, z - w, look, snowy); z -= w; }
-  } else for (let k = 0; k < 5; k++) { const x = side * (PLAT + PLAT_W + 1.5 + R.next() * 8), z = z1 - 2 - k * 3.6; if (look.kind === 'beach') palm(p, R, x, z, 1.1, look); else if (snowy) pine(p, R, x, z, 1.3, look, true); else tree(p, R, x, z, 1.2 + R.next() * 0.5, look); }
+  // The depot behind, and what grows there.
+  if (first === 1) cabin(p, lights, R, side * (PLAT + PLAT_W + 5.4), (z1 + z0) / 2, look, snowy, true);
+  else if (first === 2) watertower(p, R, side * (PLAT + PLAT_W + 4), (z1 + z0) / 2, look, snowy);
+  else for (let k = 0; k < 4; k++) grow(c, side * (PLAT + PLAT_W + 2 + R.next() * 9), z1 - 2.5 - k * 4.6, 1 + R.next() * 0.4);
 }
 
-function sailboat(b, R, x, y, z, look) {
-  b.with(M.chain(M.move(x, y, z), M.rotY(R.next() * 6), M.scale(1.3 + R.next() * 0.8)), () => {
-    b.mat(T.WOOD, { per: 1.2, rim: 0.2 });
-    b.quad([-0.6, 0.55, 1.4], [-0.35, 0, 1.1], [-0.35, 0, -1.2], [-0.6, 0.55, -1.3], R.pick(look.trim)); b.quad([0.6, 0.55, 1.4], [0.35, 0, 1.1], [0.35, 0, -1.2], [0.6, 0.55, -1.3], R.pick(look.trim));
-    b.quad([-0.6, 0.55, 1.4], [0.6, 0.55, 1.4], [0.35, 0, 1.1], [-0.35, 0, 1.1], '#ffffff');
-    for (const s of [-1, 1]) b.tri([s * 0.6, 0.55, -1.3], [0, 0.65, -2.2], [s * 0.35, 0, -1.2], '#ffffff');
-    b.quad([-0.6, 0.5, 1.4], [0.6, 0.5, 1.4], [0.6, 0.5, -1.3], [-0.6, 0.5, -1.3], '#d9a066');
-    b.box(-0.05, 0.5, -0.05, 0.05, 4.4, 0.05, '#8a5a33');
-    b.mat(T.CLOTH, { emit: 0.25 }); b.tri([0, 1, 0.1], [0, 1, 1.9], [0, 4.2, 0.1], '#ffffff'); b.tri([0, 1, -0.15], [0, 1, -1.7], [0, 3.8, -0.15], R.pick(look.trim));
-  });
-}
-
-// A bridge over a river: a steel arch each side, and the water far below.
+// A bridge: a timber trestle over a gorge, or the great red one over the bay.
 function riverSide(c, side) {
-  const { p, g, R, z1, z0, zm, look, lights, index } = c;
-  const col = look.trim[(Math.floor(index / SEG) + 1) % look.trim.length], dark = shade(col, 0.66), x = side * (BED + 0.55), L = STRETCH_LEN, n0 = Math.floor(index / SEG) * L;
+  const { p, g, R, z1, z0, zm, look, lights, index, snowy } = c, L = STRETCH_LEN, n0 = Math.floor(index / SEG) * L, deep = -look.drop, x = side * (BED + 0.6), bay = look.id === 'coast', step = 2.5;
   g.mat(T.WATER, { gloss: 0.75, rim: 0 });
-  for (let k = 0; k < 2; k++) { const a = z1 - k * 10; facing(g, [0, RIVER, a], [0, RIVER, a - 10], [side * 135, RIVER, a - 10], [side * 135, RIVER, a], look.water, UP); }
-  // The side of the deck, and a kerb along it.
-  p.mat(T.PLASTER, { rim: 0.2 });
-  p.box(side * BED, -1.0, z0, x + side * 0.4, 0.3, z1, mix(look.stone, WHITE, 0.35));
-  p.mat(T.PLAIN, { gloss: 0.35, rim: 0.3 });
-  const arch = (s) => 0.7 + Math.max(0, Math.sin(((s - n0) / L) * Math.PI)) ** 0.8 * 7.6, step = 2.5;
-  for (let za = z1; za > z0 + 0.01; za -= step) {
-    const zb = za - step, ha = arch(-za), hb = arch(-zb), k = Math.round(-za / step);
-    // The arch: a box girder, with a lighter top edge.
-    for (const [dx, cc] of [[-0.2, col], [0.2, dark]]) facing(p, [x + dx, ha - 0.32, za], [x + dx, hb - 0.32, zb], [x + dx, hb + 0.3, zb], [x + dx, ha + 0.3, za], cc, [dx, 0, 0]);
-    facing(p, [x - 0.2, ha + 0.3, za], [x - 0.2, hb + 0.3, zb], [x + 0.2, hb + 0.3, zb], [x + 0.2, ha + 0.3, za], mix(col, WHITE, 0.4), UP);
-    facing(p, [x - 0.2, ha - 0.32, za], [x - 0.2, hb - 0.32, zb], [x + 0.2, hb - 0.32, zb], [x + 0.2, ha - 0.32, za], dark, [0, -1, 0]);
-    // Hangers, and railings.
-    if (ha > 1.5) { p.box(x - 0.09, 0.3, za - 0.09, x + 0.09, ha - 0.3, za + 0.09, col, { noTop: true, noBottom: true }); if (k % 2 === 0 && hb > 1.6) bar(p, [x, 0.4, za], [x, hb - 0.3, zb], 0.05, dark); }
-    p.box(x - side * 0.3 - 0.03, 1.05, zb, x - side * 0.3 + 0.03, 1.13, za, WHITE);
-    p.box(x - side * 0.3 - 0.03, 0.3, za - 0.04, x - side * 0.3 + 0.03, 1.1, za + 0.04, WHITE);
-    if (look.lit > 0.2 && k % 2 === 0) lights.push(x, ha + 0.45, za, 0.7 * look.lit, 1, 0.75, 0.4, 0);
-  }
-  // Boats, and islands with trees on.
-  if (R.next() < 0.75) sailboat(p, R, side * (14 + R.next() * 36), RIVER, zm + R.next() * 8, look);
-  if (R.next() < 0.5) {
-    const ix = side * (24 + R.next() * 30), snowy = look.kind === 'snow';
-    p.with(M.move(ix, RIVER, zm), () => {
-      p.mat(T.PLASTER); p.round(() => p.ball(0, -0.3, 0, 6.4, 1.0, 5.4, '#f0d9a0', 12, 6));
-      p.mat(snowy ? T.SNOW : T.GRASS); p.round(() => p.ball(0, 0, 0, 5.2, 1.5, 4.3, look.grass, 12, 6));
-      p.with(M.move(0, 1.2, 0), () => { for (let k = 0; k < 4; k++) { const tx = Math.cos(k * 1.7) * 2.2, tz = Math.sin(k * 1.7) * 1.8; if (look.kind === 'beach') palm(p, R, tx, tz, 1, look); else if (snowy) pine(p, R, tx, tz, 1.1, look, true); else tree(p, R, tx, tz, 1.1, look); } });
-    });
+  const wide = look.id === 'canyon' ? 26 : 135;
+  for (let k = 0; k < 2; k++) { const a = z1 - k * 10; facing(g, [0, deep, a], [0, deep, a - 10], [side * wide, deep, a - 10], [side * wide, deep, a], look.water, UP); }
+  if (look.id === 'canyon') { g.mat(look.soil, { rim: 0 }); facing(g, [side * 24, deep + 0.4, z1], [side * 24, deep + 0.4, z0], [side * 135, deep + 3, z0], [side * 135, deep + 3, z1], look.grass2, UP); if (index % 2) butte(p, R, side * (46 + R.next() * 12), zm, 11, 20 + R.next() * 7, { ...look, grass: look.grass2 }); }
+  if (bay) {
+    const red = rgb('#f0512f'), dark = shade(red, 0.62), top = HIGH + 9.5, T1 = n0 + 14, T2 = n0 + 66;
+    p.mat(T.PLASTER, { rim: 0.2 }); p.box(side * BED, -1.6, z0, x + side * 0.5, 0.3, z1, dark);
+    // The cables: up over each tower, and low in the middle.
+    const cable = (s) => { const t = clamp((s - T1) / (T2 - T1), 0, 1); return s < T1 ? lerp(4, top, (s - n0) / 14) : s > T2 ? lerp(top, 4, (s - T2) / 14) : 4.2 + (top - 4.2) * (2 * t - 1) ** 2; };
+    p.mat(T.PLAIN, { gloss: 0.35, rim: 0.3 });
+    for (let za = z1; za > z0 + 0.01; za -= step) {
+      const zb = za - step, ha = cable(-za), hb = cable(-zb);
+      for (const [dy, w] of [[0, 0.2]]) { facing(p, [x - w, ha, za], [x - w, hb, zb], [x + w, hb, zb], [x + w, ha, za], mix(red, WHITE, 0.25), UP); facing(p, [x - side * w, ha - w, za], [x - side * w, hb - w, zb], [x - side * w, hb + w, zb], [x - side * w, ha + w, za], red, [-side, 0, 0]); facing(p, [x - w, ha - w, za], [x - w, hb - w, zb], [x + w, hb - w, zb], [x + w, ha - w, za], dark, [0, -1, 0]); }
+      p.box(x - 0.05, 0.3, za - 0.05, x + 0.05, ha, za + 0.05, red, { noTop: true, noBottom: true });
+      p.box(x - side * 0.3 - 0.05, 1.1, zb, x - side * 0.3 + 0.05, 1.22, za, red); p.box(x - side * 0.3 - 0.04, 0.3, za - 0.05, x - side * 0.3 + 0.04, 1.15, za + 0.05, red); p.box(x - side * 0.3 - 0.04, 0.3, za - 1.3, x - side * 0.3 + 0.04, 1.15, za - 1.2, red);
+    }
+    for (const s of [T1, T2]) {
+      if (s < -z1 || s >= -z0) continue;
+      // A tower, stepped, with struts right across above the line.
+      const z = -s, X = side * (BED + 1.5);
+      p.mat(T.PANEL, { gloss: 0.25, rim: 0.25 });
+      for (const [y0, y1, w] of [[deep, 6, 1.0], [6, HIGH + 1, 0.86], [HIGH + 1, top + 0.8, 0.7]]) { p.box(X - w, y0, z - w * 1.25, X + w, y1, z + w * 1.25, red, { noBottom: true }); p.box(X - w - 0.12, y1 - 0.3, z - w * 1.25 - 0.12, X + w + 0.12, y1, z + w * 1.25 + 0.12, dark); }
+      for (const [y, h] of [[HIGH + 0.4, 1.9], [HIGH + 5, 1.5], [top - 0.6, 1.3]]) { p.box(0, y, z - 0.6, X, y + h, z + 0.6, red); p.box(0, y + h * 0.3, z + 0.6, X - side * 1.3, y + h * 0.7, z + 0.64, dark); }
+      p.mat(T.PLAIN, { emit: 0.8 }); p.ball(X, top + 1.2, z, 0.3, 0.3, 0.3, '#ff3b2a', 9, 6); lights.push(X, top + 1.2, z, 1.4, 1, 0.2, 0.12, 0);
+      p.mat(T.PLASTER); p.column(14, X, deep, z, 4.2, 3.6, 2.4, '#d9d0c4');
+    }
+    if (R.next() < 0.8) sailboat(p, R, side * (18 + R.next() * 36), deep, zm + R.next() * 8, look);
+  } else {
+    const wood = rgb(look.id === 'rockies' ? '#8a5f44' : '#a8683e'), dark = shade(wood, 0.66);
+    p.mat(T.WOOD, { per: 1.4, rim: 0.15 });
+    p.box(side * BED, -0.9, z0, x + side * 0.4, 0.26, z1, wood, { top: snowy ? WHITE : mix(wood, WHITE, 0.2) });
+    // Timber trusses either side: posts, crosses and a top rail; and the legs below.
+    const T0 = 4.6;
+    for (let k = 0; k < 4; k++) {
+      const za = z1 - k * 5, zb = za - 5;
+      p.box(x - 0.17, 0.2, za - 0.17, x + 0.17, T0, za + 0.17, wood, { noBottom: true });
+      bar(p, [x, 0.4, za], [x, T0 - 0.2, zb], 0.13, dark); bar(p, [x, T0 - 0.2, za], [x, 0.4, zb], 0.13, dark);
+      p.box(x - 0.2, T0 - 0.1, zb, x + 0.2, T0 + 0.26, za, wood, { top: snowy ? WHITE : mix(wood, WHITE, 0.2) });
+      p.box(x - side * 0.26 - 0.06, 1.1, zb, x - side * 0.26 + 0.06, 1.28, za, mix(wood, WHITE, 0.25));
+      p.box(x - 0.2, deep, za - 0.2, x + 0.2 , -0.8, za + 0.2, dark, { noTop: true, noBottom: true }); bar(p, [x, -0.9, za], [x + side * 5, deep, za], 0.2, wood);
+      for (let y = -4; y > deep; y -= 4.5) p.box(x - 0.1, y, zb, x + 0.1, y + 0.3, za, wood);
+    }
+    if (look.lit > 0.2) lights.push(x, 1.6, zm, 1.2 * look.lit, 1, 0.75, 0.4, 0);
+    // Rocks in the water, and trees on islands.
+    for (let k = 0; k < 3; k++) if (R.next() < 0.7) p.with(M.move(0, deep, 0), () => boulder(p, R, side * (10 + R.next() * 16), z1 - 3 - k * 6, 1.2 + R.next() * 1.4, look, snowy));
+    if (look.id !== 'canyon' && R.next() < 0.5) p.with(M.move(side * (26 + R.next() * 24), deep, zm), () => { p.mat(look.soil); p.round(() => p.ball(0, 0, 0, 6, 1.4, 5, look.grass, 12, 6)); p.with(M.move(0, 1, 0), () => { for (let k = 0; k < 3; k++) pine(p, R, Math.cos(k * 2) * 2.2, Math.sin(k * 2) * 1.8, 1.7, look, snowy); }); });
   }
   // The far bank, at the end of the bridge.
   if (((index % SEG) + SEG) % SEG === SEG - 1) {
-    p.mat(T.STONE, { rim: 0.1 });
-    p.quad([Math.min(0, side * 24), RIVER, z0], [Math.max(0, side * 24), RIVER, z0], [Math.max(0, side * 24), 0, z0], [Math.min(0, side * 24), 0, z0], footed(look.stone, 0.6));
-    p.mat(look.kind === 'snow' ? T.SNOW : T.GRASS, { rim: 0 });
-    for (const [a, e] of [[24, 80], [80, 135]]) p.quad([Math.min(side * a, side * e), RIVER, z0 + 5], [Math.max(side * a, side * e), RIVER, z0 + 5], [Math.max(side * a, side * e), 0.02, z0 - 0.5], [Math.min(side * a, side * e), 0.02, z0 - 0.5], look.grass2);
+    p.mat(look.rockTex, { rim: 0.1, per: 6 });
+    for (let k = 0; k < 6; k++) { const xa = k * 22, xb = xa + 22, q = (v) => z0 + (v < 12 ? 0 : 2.5 * (1 + lump(v, 3))); facing(p, [side * xa, deep, q(xa) + 2.5], [side * xb, deep, q(xb) + 2.5], [side * xb, 0.02, q(xb)], [side * xa, 0.02, q(xa)], footed(look.rock, 0.66), [0, 0, 1]); }
+    g.mat(look.soil, { rim: 0 }); facing(g, [side * 12, 0.01, z0 + 5.2], [side * 132, 0.01, z0 + 5.2], [side * 132, 0.01, z0], [side * 12, 0.01, z0], look.grass, UP);
   }
 }
 
-// A tunnel, with glazed tiles, lamps along both sides, and a hill on top.
+// A tunnel through the rock, held up with timbers, and a hill on top.
 const TUN = BED + 1.15;
 const tunnelAt = (k, n, inset = 0) => {
   if (k === 0) return [TUN - inset, 0];
@@ -879,20 +530,21 @@ const tunnelAt = (k, n, inset = 0) => {
   return [Math.cos(a) * (TUN - inset), 6.4 + Math.sin(a) * (7 - inset)];
 };
 function tunnel(c) {
-  const { p, g, R, z1, z0, look, lights, snowy, index } = c, n = 16, band = look.trim[Math.floor(index / SEG) % look.trim.length], start = ((index % SEG) + SEG) % SEG === 0;
-  const tile = mix(mix(look.wall[0], WHITE, 0.55), rgb('#9aa6c8'), 0.4);
+  const { p, g, R, z1, z0, look, lights, snowy, index } = c, neon = look.id === 'vegas', n = 16, band = look.trim[Math.floor(index / SEG) % look.trim.length], start = ((index % SEG) + SEG) % SEG === 0;
+  const tile = neon ? rgb('#3a2f7a') : mix(look.rock, rgb('#6a5a5a'), 0.2);
   for (let q = 0; q < 4; q++) {
     const za = z1 - q * 5, zb = za - 5, light = start && q === 0 ? 0.95 : 0.6;
     for (let k = 0; k < n; k++) {
       const [xa, ya] = tunnelAt(k, n), [xb, yb] = tunnelAt(k + 1, n), low = k === 0 || k === n - 1, nor = low ? [-Math.sign(xa || 1), 0, 0] : [-(xa + xb) / 2, 6.4 - (ya + yb) / 2, 0];
-      p.mat(low ? T.TILES : T.BRICK, { gloss: low ? 0.35 : 0, rim: 0, emit: low ? 0.12 : 0 });
-      const cl = shade(low ? tile : mix(look.stone, rgb('#6a6f9a'), 0.45), light * (low ? 0.95 : 0.7));
+      p.mat(neon ? T.PANEL : look.rockTex, { gloss: neon ? 0.4 : 0, rim: 0, emit: low ? 0.12 : 0.04, per: neon ? 2.8 : 5 });
+      const cl = shade(tile, light * (low ? 1 : 0.8));
       facing(p, [xa, ya, za], [xa, ya, zb], [xb, yb, zb], [xb, yb, za], cl, nor);
-      // The rib that holds it up.
+      // The timbers that hold it up (or rings of light, on the Strip).
+      const beam = neon ? look.neon[Math.abs(q + index) % look.neon.length] : rgb('#b07a4a');
       const [ra, sa] = tunnelAt(k, n, 0.38), [rb, sb] = tunnelAt(k + 1, n, 0.38);
-      p.mat(T.STONE, { rim: 0, emit: 0.05 });
-      p.quad([xa, ya, za], [xb, yb, za], [rb, sb, za], [ra, sa, za], shade(look.stone, light * 0.8));
-      facing(p, [ra, sa, za], [ra, sa, za - 0.7], [rb, sb, za - 0.7], [rb, sb, za], shade(look.stone, light), nor);
+      p.mat(neon ? T.PLAIN : T.WOOD, { rim: 0, emit: neon ? 0.9 : 0.05, per: 1.2 });
+      p.quad([xa, ya, za], [xb, yb, za], [rb, sb, za], [ra, sa, za], shade(beam, neon ? 1 : light * 0.9));
+      facing(p, [ra, sa, za], [ra, sa, za - 0.7], [rb, sb, za - 0.7], [rb, sb, za], shade(beam, neon ? 0.8 : light), nor);
     }
     for (const side of [-1, 1]) {
       p.mat(T.PLAIN, { emit: 0.45, gloss: 0.3 });
@@ -900,11 +552,11 @@ function tunnel(c) {
       p.mat(T.PLAIN, { emit: 1 });
       p.rbox(side * (TUN - 0.25), 4.7, za - 3.6, side * (TUN - 0.05), 5.05, za - 2.0, 0.08, '#fff0c0');
       lights.push(side * (TUN - 0.4), 4.85, za - 2.8, 2.4, 0.75, 0.55, 0.28, 1);
-      if (q % 2) { p.mat(T.SIGNS, { emit: 0.55 }); front(p, side * (TUN - 0.04), side, za - 1.6, za - 3.7, 2.7, 4.3, WHITE, SIGN[R.pick(['show', 'sale', 'face', 'wanted'])]); }
+      if (q % 2) { p.mat(T.SIGNS, { emit: 0.55 }); front(p, side * (TUN - 0.04), side, za - 1.6, za - 3.7, 2.7, 4.3, WHITE, SIGN[R.pick(['show', 'face', 'wanted'])]); }
     }
   }
   // The hill.
-  g.mat(snowy ? T.SNOW : T.GRASS, { rim: 0 });
+  g.mat(look.soil, { rim: 0 });
   const top = 15.6;
   for (const side of [-1, 1]) {
     facing(g, [0, top + 1.2, z1], [0, top + 1.2, z0], [side * 13, top - 0.6, z0], [side * 13, top - 0.6, z1], look.grass, UP);
@@ -912,9 +564,9 @@ function tunnel(c) {
     if (start) {
       // The way in.
       g.tri([side * 13, 0, z1], [side * 38, 0, z1], [side * 13, top - 0.6, z1], look.grass);
-      for (let k = 0; k < 3; k++) p.with(M.move(0, 13.6 - k * 2.6, 0), () => bush(p, R, side * (14 + k * 4.4), z1 + 0.2, 1.8, look, snowy));
-      for (let k = 0; k < 4; k++) p.with(M.move(0, top - 0.2, 0), () => (snowy ? pine : tree)(p, R, side * (2.5 + k * 3), z1 - 3 - (k % 2) * 3, 1.25, look, snowy));
-      p.mat(T.STONE, { rim: 0.12 });
+      for (let k = 0; k < 3; k++) p.with(M.move(0, 13.2 - k * 2.6, 0), () => boulder(p, R, side * (14 + k * 4.4), z1 + 0.2, 1.8, look, snowy));
+      for (let k = 0; k < 4; k++) p.with(M.move(0, top - 0.2, 0), () => (look.id === 'redwood' ? pine(p, R, side * (2.5 + k * 3), z1 - 3 - (k % 2) * 3, 1.4, look) : grow(c, side * (2.5 + k * 3), z1 - 3 - (k % 2) * 3, 1.1)));
+      p.mat(T.STONE, { rim: 0.12, per: 2.4 });
       p.box(side * 11.5, 0, z1 - 0.6, side * 13.6, top + 0.6, z1 + 0.5, mix(look.stone, WHITE, 0.12));
       p.mat(T.PLASTER); p.rbox(side * 11.3, top + 0.6, z1 - 0.8, side * 13.8, top + 1.1, z1 + 0.7, 0.1, snowy ? WHITE : mix(look.stone, WHITE, 0.55));
       lamp(p, lights, side * (BED + 0.7), z1 + 1.2, look, side, 5);
@@ -936,88 +588,142 @@ function tunnel(c) {
     p.mat(T.PLASTER, { rim: 0.2 });
     p.rbox(-12, Y, z1 - 0.7, 12, Y + 0.6, z1 + 0.5, 0.1, snowy ? WHITE : mix(look.stone, WHITE, 0.55));
     p.mat(T.PLAIN, { gloss: 0.3 }); p.with(M.chain(M.move(0, 14.4, z1 + 0.35), M.rotX(Math.PI / 2)), () => p.column(6, 0, 0, 0, 1.5, 1.4, 0.2, '#ffb300', { turn: 0 }));
-    p.mat(T.SIGNS, { emit: 0.2 }); end(p, z1 + 0.58, -0.95, 0.95, 13.45, 15.35, WHITE, SIGN.face);
+    p.mat(neon ? T.SIGNS2 : T.SIGNS, { emit: neon ? 0.9 : 0.2 }); end(p, z1 + 0.58, -0.95, 0.95, 13.45, 15.35, WHITE, neon ? WEST.stars : SIGN.face);
   }
 }
 
-// A goods yard: sheds, stacks of containers, a water tower and a crane.
-function worksSide(c, side) {
-  const { p, g, R, z1, z0, zm, look, lights, snowy } = c, edge = BED + 0.5;
-  g.mat(T.PLASTER, { rim: 0 });
-  facing(g, [side * edge, 0.03, z1], [side * edge, 0.03, z0], [side * 28, 0.03, z0], [side * 28, 0.03, z1], snowy ? '#e4ecf6' : '#b9aa9a', UP);
-  // A chain fence with signs on.
-  p.mat(T.PLAIN, { gloss: 0.3 });
-  const x = side * (edge + 0.1);
-  for (let z = z1; z > z0; z -= 2.5) p.box(x - 0.05, 0, z - 0.05, x + 0.05, 1.7, z + 0.05, '#8a94a8');
-  for (let y = 0.3; y < 1.75; y += 0.34) p.box(x - 0.015, y, z0, x + 0.015, y + 0.03, z1, '#aab4c6');
-  p.mat(T.SIGNS, {}); front(p, x - side * 0.06, side, zm + 0.6, zm - 0.6, 0.5, 1.6, WHITE, SIGN[R.pick(['arrow', 'face', 'wanted'])]);
-  const roll = R.next();
-  if (roll < 0.5) {
-    // Containers, stacked.
-    for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) {
-      const high = r ? 3 : 1 + R.int(3), X = side * (edge + 1.4 + r * 3), near = z1 - 0.5 - k * 6.5;
-      for (let q = 0; q < high; q++) {
-        const col = R.pick(['#f0432f', '#2388f0', '#23b06a', '#ff9a1c', '#8a5be8', '#ffd23f', '#1fb5c0'].map(rgb)), y = q * 2.6;
-        p.mat(T.CORR, { gloss: 0.15, per: 1.7 }); p.box(X, y + 0.05, near - 6, X + side * 2.5, y + 2.55, near, col, { noBottom: true, top: snowy && q === high - 1 ? WHITE : mix(col, WHITE, 0.1) });
-        p.mat(T.PLAIN, { gloss: 0.2 }); const f = shade(col, 0.7);
-        for (const yy of [y + 0.03, y + 2.45]) { p.box(X - side * 0.04, yy, near - 6.03, X + side * 0.1, yy + 0.14, near + 0.03, f); p.box(X - side * 0.04, yy, near - 0.1, X + side * 2.54, yy + 0.14, near + 0.04, f); }
-        for (const xx of [X - side * 0.04, X + side * 2.42]) p.box(xx, y, near - 0.1, xx + side * 0.12, y + 2.6, near + 0.04, f);
-        if (R.next() < 0.4) { p.mat(T.SIGNS); front(p, X - side * 0.05, side, near - 2.2, near - 3.8, y + 0.55, y + 2.05, WHITE, SIGN.face); }
-        else if (R.next() < 0.5) { const n = R.int(4); p.mat(n < 2 ? T.GRAF : T.GRAF2, { rim: 0 }); front(p, X - side * 0.05, side, near - 0.6, near - 5.2, y + 0.25, y + 2.45, col, [0, n % 2 ? 0 : 0.5, 1, n % 2 ? 0.5 : 1]); }
-      }
-    }
-  } else {
-    // A shed with a saw-toothed roof.
-    const X = side * (edge + 2.2), B = side * (edge + 13), h = 6, col = R.pick(look.wall), teeth = 3, w = 17 / teeth;
-    p.mat(T.CORR, { gloss: 0.1, per: 2.4, rim: 0.1 });
-    front(p, X, side, z1 - 1, z1 - 18, 0, h, footed(col), [0, 0, 7, 2.4]);
-    end(p, z1 - 1, X, B, 0, h, footed(shade(col, 0.92)), [0, 0, 4.5, 2.4]);
-    for (let k = 0; k < teeth; k++) {
-      const a = z1 - 1 - k * w, e = a - w;
-      p.mat(T.CORR, { rim: 0.1 }); p.tri([X, h, a], [X, h, e], [X, h + 2.4, a], col);
-      p.mat(T.GLASS, { gloss: 0.7, emit: 0.1 + look.lit * 0.6 }); for (let i = 0; i < 4; i++) end(p, a, lerp(X, B, i / 4), lerp(X, B, (i + 1) / 4), h, h + 2.4, look.lit > 0.4 ? '#ffe0a0' : WHITE, [0, 0, 1, 1]);
-      p.mat(snowy ? T.SNOW : T.CORR); facing(p, [X, h + 2.4, a], [B, h + 2.4, a], [B, h, e], [X, h, e], snowy ? WHITE : look.roof[0], [0, 1, -0.4]);
-    }
-    p.mat(T.PLAIN, { gloss: 0.2 }); p.rbox(X, 0, zm - 2, X - side * 0.12, 4, zm + 2, 0.04, R.pick(look.trim));
-    p.mat(T.PLAIN, { emit: 0.1 }); for (let k = 0; k < 6; k++) front(p, X - side * 0.13, side, zm + 1.9, zm - 1.9, 0.3 + k * 0.6, 0.36 + k * 0.6, '#ffffff', [0, 0, 1, 1]);
-    p.mat(T.SIGNS, { emit: 0.15 + look.lit * 0.6 }); front(p, X - side * 0.05, side, zm + 3.6, zm - 3.6, 4.3, 5.7, WHITE, SIGN.honey);
-    if (look.lit > 0.3) lights.push(X - side * 0.5, 4.2, zm, 2.4 * look.lit, 0.8, 0.6, 0.3, 1);
+// ---- the ski slope --------------------------------------------------------------------------------
+
+const PISTE = BED + 1.0; // half the width of the slope
+// How high the snow is, |x| metres out: a bank at the edge, then the
+// mountain, up on the left and falling away on the right.
+const snowAt = (side, ax) => (ax < PISTE ? 0 : ax < PISTE + 1.6 ? 0.75 * (ax - PISTE) / 1.6 : side < 0 ? 0.75 + (ax - PISTE - 1.6) * 0.27 : 0.75 - Math.max(0, ax - PISTE - 4) * 0.34);
+
+// One side of the slope. From the top down: bare rock and snow, with the
+// wind over it; then forest, thicker and thicker; then the village, and a
+// crowd to see you over the finish. (It's all built as if on the flat, and
+// let down the mountain when it's drawn: see route.js. So whatever ought to
+// stand up level is levelled here.)
+function skiSide(c, side) {
+  const { p, g, R, z1, z0, zm, look, lights } = c, run = c.ski, into = -z1 - run.a, n = Math.round(into / CHUNK), last = Math.round((run.b - run.a) / CHUNK) - 1;
+  const X = (ax) => side * ax, H = (ax) => snowAt(side, ax), hill = mountain(c.route, run.a + 1), u = n / last;
+  const stand = (ax, z, fn) => p.with(M.chain(M.move(0, H(ax), 0), M.level(z, steepness(hill, -z))), fn);
+  g.mat(T.SNOW, { rim: 0 });
+  for (let k = 0; k < 4; k++) {
+    const a = z1 - k * 5, e = a - 5;
+    // Combed snow in the middle; the bank; and the mountainside.
+    for (let q = 0; q < 6; q++) { const xa = (q * PISTE) / 6, xb = ((q + 1) * PISTE) / 6; facing(g, [X(xa), 0.05, a], [X(xa), 0.05, e], [X(xb), 0.05, e], [X(xb), 0.05, a], q % 2 ? '#a9c2e6' : '#c9d8ef', UP); }
+    const edge = [PISTE, PISTE + 0.8, PISTE + 1.6, PISTE + 4, 26, 95];
+    for (let q = 0; q < edge.length - 1; q++) facing(g, [X(edge[q]), H(edge[q]) + 0.03, a], [X(edge[q]), H(edge[q]) + 0.03, e], [X(edge[q + 1]), H(edge[q + 1]) + 0.03, e], [X(edge[q + 1]), H(edge[q + 1]) + 0.03, a], ['#9dbae2', '#c6d7ef', '#dbe6f7', '#d3e0f4', '#c9d8f0'][q], UP);
   }
-  if (R.next() < 0.6) {
-    // A water tower, or rather a honey tower.
-    const tx = side * (edge + 17), tz = zm + 4;
-    p.mat(T.PLAIN, { gloss: 0.3 });
-    for (const [dx, dz] of [[-1.6, -1.6], [1.6, -1.6], [1.6, 1.6], [-1.6, 1.6]]) { p.box(tx + dx - 0.14, 0, tz + dz - 0.14, tx + dx + 0.14, 9, tz + dz + 0.14, '#c94a3a'); bar(p, [tx + dx, 1, tz + dz], [tx - dx, 8, tz + dz], 0.06, '#a83a2c'); }
-    p.mat(T.PANEL, { gloss: 0.4 }); p.round(() => p.lathe(16, tx, 9, tz, [[0, -0.8], [1.8, -0.5], [2.5, 0.3], [2.5, 3.4], [1.6, 4.4], [0, 4.9]], '#ffb81f'));
-    p.mat(T.SIGNS, { emit: 0.15 }); end(p, tz + 2.6, tx - 1.1, tx + 1.1, 9.6, 11.8, WHITE, SIGN.face);
+  // The edge of the course, dyed blue in the snow as they do for a race.
+  g.mat(T.SNOW, { emit: 0.1, rim: 0 });
+  for (let k = 0; k < 4; k++) { const a = z1 - k * 5, e = a - 5, x = PISTE - 0.55; facing(g, [X(x), 0.065, a], [X(x), 0.065, e], [X(x + 0.3), 0.065, e], [X(x + 0.3), 0.065, a], '#3f86ee', UP); }
+  // Marker poles, and netting on the outside of the turns.
+  for (let z = z1 - 2.5; z > z0; z -= 5) { const ax = PISTE + 0.5, col = side < 0 ? '#ff5a1f' : '#1f7bf0'; p.mat(T.PLAIN, { emit: 0.15 }); p.round(() => { p.column(6, X(ax), 0, z, 0.05, 0.05, 2.0, col); p.with(M.chain(M.move(X(ax), 2.0, z), M.rotX(Math.PI / 2)), () => p.column(10, 0, -0.03, 0, 0.27, 0.27, 0.06, col)); }); }
+  if ((n + (side > 0 ? 1 : 0)) % 3 === 0 || (side > 0 && u < 0.3)) {
+    const ax = PISTE + 1.3; p.mat(T.PLAIN, { emit: 0.12 });
+    for (let y = 0.7; y < 2.05; y += 0.26) for (let z = z1; z > z0; z -= 10) p.box(X(ax) - 0.02, y, z - 10, X(ax) + 0.02, y + 0.05, z, '#ff6a1f', { noFront: true, noBack: true });
+    for (let z = z1; z > z0; z -= 0.8) p.box(X(ax) - 0.015, 0.6, z - 0.02, X(ax) + 0.015, 1.95, z + 0.02, '#ff7a30', { noTop: true, noBottom: true });
+    for (let z = z1; z > z0; z -= 5) p.box(X(ax) - 0.05, 0.3, z - 0.05, X(ax) + 0.05, 2.2, z + 0.05, '#ffd23f');
   }
-  for (const dz of [4, 14]) lamp(p, lights, side * (edge + 0.7), z1 - dz, look, side, 5.2);
+  // The chairlift, all the way up the left-hand side.
+  const lift = PISTE + 5.2, up = H(lift), Y = up + 8.6;
+  if (side < 0) {
+    p.mat(T.PLAIN, { rim: 0 }); for (const d of [-1.5, 1.5]) for (let z = z1; z > z0; z -= 10) p.box(X(lift) + d - 0.035, Y, z - 10, X(lift) + d + 0.035, Y + 0.07, z, '#2b3144', { noFront: true, noBack: true });
+    if (n % 2 === 0) { p.mat(T.PLAIN, { gloss: 0.35 }); p.round(() => p.lathe(9, X(lift), up - 0.4, z1 - 4, [[0.42, 0], [0.3, 0.5], [0.2, 9]], '#e5383b')); p.box(X(lift) - 1.9, Y + 0.1, z1 - 4.2, X(lift) + 1.9, Y + 0.4, z1 - 3.8, '#e5383b'); for (const d of [-1.5, 1.5]) for (let k = -2; k <= 2; k++) p.block(X(lift) + d, Y + 0.02, z1 - 4 + k * 0.35, 0.12, 0.16, 0.26, '#22304f'); }
+    for (const [d, z] of [[-1.5, z1 - 8], [1.5, z1 - 14], [-1.5, z1 - 18.5]]) p.with(M.level(z, steepness(hill, -z)), () => {
+      const cx = X(lift) + d, y = Y - 2.5; p.mat(T.PLAIN, { gloss: 0.3 }); p.box(cx - 0.04, y + 0.5, z - 0.04, cx + 0.04, Y, z + 0.04, '#5a6478');
+      p.rbox(cx - 0.75, y, z - 0.3, cx + 0.75, y + 0.12, z + 0.3, 0.05, '#2388f0'); p.rbox(cx - 0.75, y + 0.12, z - 0.36, cx + 0.75, y + 0.75, z - 0.26, 0.05, '#2388f0');
+      if (R.next() < 0.6) p.with(M.move(0, y + 0.02, 0), () => folk(p, R, cx - 0.32, 0, z, Math.PI, 'bobble')); if (R.next() < 0.35) p.with(M.move(0, y + 0.02, 0), () => folk(p, R, cx + 0.36, 0, z, Math.PI, 'bobble'));
+    });
+  }
+  // Rock standing out of the snow: great crags of it above you at the top,
+  // and an outcrop here and there on the way down.
+  const rocks = (ax, z, tall, wide) => stand(ax, z, () => { p.mat(look.rockTex, { rim: 0.1, per: 6 }); crag(p, R, X(ax), z, 7, [[wide, -3], [wide * 0.86, tall * 0.4], [wide * 0.62, tall * 0.52], [wide * 0.5, tall * 0.86], [wide * 0.16, tall]], shade(look.rock, 0.88)); p.mat(T.SNOW, { rim: 0.3 }); crag(p, R, X(ax), z, 7, [[wide * 0.74, tall * 0.46], [wide * 0.5, tall * 0.6], [0.05, tall * 0.62]], WHITE, { rough: 0.06 }); crag(p, R, X(ax), z, 7, [[wide * 0.44, tall * 0.88], [wide * 0.2, tall * 1.03], [0.02, tall * 1.06]], WHITE, { rough: 0.06 }); });
+  const top = u < 0.26, village = u > 0.84;
+  if (top) {
+    if (side < 0) { rocks(PISTE + 17 + R.next() * 5, zm + 4, 10 + R.next() * 9, 5.5); if (n % 2) rocks(PISTE + 31, zm - 5, 20 + R.next() * 8, 9); }
+    else if (n % 2) rocks(PISTE + 9 + R.next() * 6, zm, 5 + R.next() * 3, 3.2);
+  } else if (!village && R.next() < 0.3) rocks(PISTE + (side < 0 ? 13 : 8) + R.next() * 5, zm, 5 + R.next() * 5, 3.4);
+
+  // Something to see.
+  const roll = R.next(), ax = PISTE + (side < 0 ? 13.5 : 8.5);
+  let clear = null;
+  if (n === 0 || (village && (n + (side > 0 ? 1 : 0)) % 2 === 0) || (!top && !village && roll < 0.08)) {
+    // A lodge, on a stone footing to keep it level.
+    stand(ax, zm, () => { const big = village || R.next() < 0.5, k = big ? 1.75 : 1; p.mat(T.ROCK, { per: 4, rim: 0.1 }); p.box(X(ax) - 2.7 * k, -5.5, zm - 3 * k, X(ax) + 2.7 * k, 0.02, zm + 3 * k, '#9aa2b4'); cabin(p, lights, R, X(ax), zm, look, true, big); });
+    clear = 7.5;
+  } else if (!top && !village && roll < 0.2) stand(PISTE + 2.6, zm, () => { snowman(p, R, X(PISTE + 2.6), zm + 1); });
+  else if (roll > 0.8) stand(PISTE + 3.4, zm - 5.5, () => post(p, side, PISTE + 4.4, zm - 5.5, 1.4, 2.4, 1.6, WEST.ski));
+  else if (!top && roll > 0.66) {
+    // A snow gun, blowing.
+    stand(PISTE + 2.4, zm, () => { const gx = X(PISTE + 2.6); p.mat(T.PLAIN, { gloss: 0.4 }); for (const d of [-0.5, 0.5]) bar(p, [gx + d, 0, zm + 0.4], [gx, 1.6, zm], 0.06, '#22304f'); bar(p, [gx, 0, zm - 0.6], [gx, 1.6, zm], 0.06, '#22304f'); p.with(M.chain(M.move(gx, 1.8, zm), M.rotY(side * 0.7), M.rotX(1.9)), () => p.round(() => p.lathe(14, 0, -0.6, 0, [[0.36, 0], [0.5, 0.15], [0.48, 1.0], [0.55, 1.1], [0.4, 1.05], [0, 0.6]], '#ffb81f'))); });
+    lights.push(X(PISTE + 2.2), 2.4 + H(PISTE + 2.4), zm + 0.6, 1, 1, 1, 1, 6);
+  }
+  // The crowd: a few by the start, and rows of them for the finish.
+  const crowd = n === 0 ? 3 : n >= last - 1 ? 7 : u > 0.6 && roll < 0.4 ? 3 : 0;
+  for (let k = 0; k < crowd; k++) { const z = z1 - 2 - (k * 17) / crowd, a = PISTE + 2.2 + (k % 2) * 0.9; stand(a, z, () => folk(p, R, X(a), 0, z, side * 1.3, 'bobble')); }
+  if (n >= last - 1) for (let k = 0; k < 4; k++) { const z = z1 - 2.5 - k * 5, x = X(PISTE + 1.5), col = ['#e5383b', '#ffd23f', '#2388f0', '#2f9a4a'][k]; p.mat(T.PLAIN, { emit: 0.15 }); p.box(x - 0.04, 0, z - 0.04, x + 0.04, 4.6, z + 0.04, '#f4f7ff'); p.box(x - 0.03, 2.5, z - 1.0, x + 0.03, 4.5, z - 0.05, col); }
+  // Trees: a few small ones where the rock ends, then thick on both sides.
+  const many = u < 0.16 ? 0 : top ? 3 : village ? 5 : 10;
+  for (let k = 0; k < many; k++) { const tx = PISTE + 2.8 + R.next() ** 1.2 * 24, z = z0 + ((k + R.next()) / many) * CHUNK; if (clear && Math.abs(tx - ax) < clear) continue; if (side < 0 && Math.abs(tx - lift) < 2.6) continue; stand(tx, z, () => pine(p, R, X(tx), z, top ? 0.75 + R.next() * 0.4 : 1.35 + R.next() * 0.9, look, true)); }
+  if (R.next() < 0.6) stand(PISTE + 2.4, z1 - 1.5, () => boulder(p, R, X(PISTE + 2.4), z1 - 1.5, top ? 1.3 : 0.9, look, true));
+}
+// Right across the slope: the start, the finish, and banners between.
+function skiOver(c) {
+  const { p, z1, z0, look, lights } = c, n = Math.round((-z1 - c.ski.a) / CHUNK), last = Math.round((c.ski.b - c.ski.a) / CHUNK) - 1;
+  // Snow drifted over the ends of the rails.
+  p.mat(T.SNOW, { rim: 0.2 });
+  if (n === 0) for (const lane of [-1, 0, 1]) p.round(() => p.ball(lane * LANE, 0, z1 + 0.3, 1.7, 0.27, 2.2, WHITE, 14, 5));
+  if (n === last) for (const lane of [-1, 0, 1]) p.round(() => p.ball(lane * LANE, 0, z0 - 0.3, 1.7, 0.27, 2.2, WHITE, 14, 5));
+  if (n !== 0 && n !== last) return;
+  const z = n ? z0 + 4 : z1 - 6, X = PISTE + 0.7, col = rgb(n ? '#e5383b' : '#1f6fe0'), r = 0.75;
+  // An inflated arch.
+  p.mat(T.PLAIN, { gloss: 0.45, rim: 0.4 });
+  p.round(() => { for (const sx of [-1, 1]) p.column(14, sx * X, 0, z, r, r, HIGH, sx < 0 ? col : mix(col, WHITE, 0.1), { noCaps: true }); for (const sx of [-1, 1]) p.ball(sx * X, HIGH, z, r, r, r, col, 14, 9); p.with(M.chain(M.move(X, HIGH, z), M.rotZ(Math.PI / 2)), () => p.column(14, 0, 0, 0, r, r, X * 2, col, { noCaps: true })); });
+  p.mat(T.SIGNS2, { emit: 0.25, rim: 0 }); end(p, z + r + 0.08, -4.4, 4.4, HIGH - 0.5, HIGH + 2.6, WHITE, WEST[n ? 'finish' : 'ski']);
+  p.mat(T.PLAIN); p.box(-4.5, HIGH - 0.6, z + r - 0.1, 4.5, HIGH + 2.7, z + r + 0.06, shade(col, 0.7));
+  for (const sx of [-1, 1]) lights.push(sx * X, HIGH + 0.8, z + r, 1.1, 1, 0.8, 0.5, 0);
 }
 
 // ---- a chunk of the world ----------------------------------------------------------------------------
 
 export function buildChunk(index) {
-  const R = new Rand(9001 + index * 7919);
-  const z1 = -index * CHUNK, z0 = z1 - CHUNK, zm = (z0 + z1) / 2;
-  const look = lookAt(index * CHUNK + CHUNK / 2), st = stretchOf(index), type = st.type, snowy = look.kind === 'snow';
+  const R = new Rand(9001 + index * 7919 + (route.seed % 7919));
+  const z1 = -index * CHUNK, z0 = z1 - CHUNK, zm = (z0 + z1) / 2, mid = index * CHUNK + CHUNK / 2;
+  const look = lookAt(mid), st = stretchOf(index), type = st.type, snowy = look.id === 'rockies', first = ((index % SEG) + SEG) % SEG;
   const g = new Builder(6000), p = new Builder(20000), lights = [];
-  const bridge = index > 5 && index % 9 === 6 && (type === 'open' || type === 'cutting');
-  const c = { g, p, R, z1, z0, zm, look, st, lights, snowy, bridge, index };
-  const soil = snowy ? T.SNOW : look.kind === 'beach' ? T.SNOW : T.GRASS;
+  // Now and then there's something to run under, half way along wild country.
+  const over = index > 3 && first === 2 && (type === 'wild' || type === 'cutting') && (mid - placeAt(route, mid).from < STRETCH_LEN ? type === 'wild' : st.what % 5 < 2);
+  const c = { g, p, R, z1, z0, zm, look, st, lights, snowy, over, index, route, ski: skiRun(route, mid), rim: 0 };
+  if (type === 'wild' && look.id === 'canyon') c.rim = st.what % 2 ? 1 : -1;
 
-  // The land, and a patchwork of fields further out.
-  if (type !== 'river') {
-    g.mat(soil, { rim: 0 });
+  // The land.
+  if (type !== 'river' && type !== 'ski') {
     for (const side of [-1, 1]) for (let k = 0; k < 2; k++) {
-      const a = z1 - k * 10, sea = look.kind === 'beach' && type === 'open' && side > 0;
-      facing(g, [side * BED, 0, a], [side * BED, 0, a - 10], [side * (sea ? 14 : 95), 0, a - 10], [side * (sea ? 14 : 95), 0, a], look.grass, UP);
-      if (type === 'open' && !sea && k === 0 && look.kind !== 'beach') {
-        g.mat(snowy ? T.SNOW : T.FIELD, { rim: 0 });
-        const xa = 30 + R.next() * 6, xb = xa + 12 + R.next() * 16;
-        facing(g, [side * xa, 0.03, z1 - 1], [side * xa, 0.03, z0 + 1], [side * xb, 0.03, z0 + 1], [side * xb, 0.03, z1 - 1], R.pick(look.field), UP);
-        g.mat(soil, { rim: 0 });
-      }
+      const a = z1 - k * 10, sea = look.id === 'coast' && type === 'wild' && side > 0, wide = sea ? 18 : c.rim === side ? 14 : 95;
+      g.mat(sea ? T.SNOW : look.soil, { rim: 0 });
+      facing(g, [side * BED, 0, a], [side * BED, 0, a - 10], [side * wide, 0, a - 10], [side * wide, 0, a], sea ? look.sand || look.grass : [look.grass, look.grass, look.grass2, look.grass2], UP);
     }
+    if (c.rim) {
+      // The Grand Canyon: down in steps to the river, and up the far side.
+      const s = c.rim, d = look.drop, far = { ...look, rock: mix(look.rock, look.fog, 0.12) };
+      p.mat(T.ROCK, { rim: 0.05, per: 9 });
+      for (let k = 0; k < 4; k++) { const za = z1 - k * 5, zb = za - 5, w = (q, i) => 14 + i * 5 + lump(-q, i) * (i ? 2 : 0.8); for (let i = 0; i < 3; i++) facing(p, [s * w(za, i), (-d * i) / 3, za], [s * w(zb, i), (-d * i) / 3, zb], [s * (w(zb, i) + 1.4), (-d * (i + 1)) / 3, zb], [s * (w(za, i) + 1.4), (-d * (i + 1)) / 3, za], shade(look.rock, 0.8 - i * 0.1), [s, 0.5, 0]); }
+      g.mat(look.soil, { rim: 0 }); facing(g, [s * 15, -d, z1], [s * 15, -d, z0], [s * 150, -d, z0], [s * 150, -d, z1], look.grass2, UP);
+      g.mat(T.WATER, { gloss: 0.7, rim: 0 }); facing(g, [s * 34, -d + 0.1, z1], [s * 34, -d + 0.1, z0], [s * 44, -d + 0.1, z0], [s * 44, -d + 0.1, z1], look.water, UP);
+      cliff(p, s, 62, d + 3, z1, z0, far, { rough: 6, back: 26, rows: 6, step: 5, y: -d, per: 12 });
+      if (first % 2) p.with(M.move(0, -d, 0), () => butte(p, R, s * (52 + R.next() * 4), zm, 5, d * 0.95, far));
+      // A rail along the edge.
+      p.mat(T.WOOD, { per: 1 }); for (let z = z1 - 1.2; z > z0; z -= 3.3) p.box(s * 13.2 - 0.1, 0, z - 0.1, s * 13.2 + 0.1, 1.1, z + 0.1, '#8a5a38'); for (const y of [0.5, 0.92]) p.box(s * 13.2 - 0.05, y, z0, s * 13.2 + 0.05, y + 0.12, z1, '#a8734a');
+    }
+  }
+
+  if (type === 'ski') {
+    for (const side of [-1, 1]) skiSide(c, side);
+    skiOver(c);
+    return { index, ground: g, props: p, lights };
   }
 
   // The track bed: ballast in three raised shoulders, sleepers and rails.
@@ -1053,17 +759,11 @@ export function buildChunk(index) {
 
   // What's beside the line.
   if (type === 'tunnel') tunnel(c);
-  else for (const side of [-1, 1]) ({ town: townSide, open: openSide, cutting: cuttingSide, station: stationSide, river: riverSide, works: worksSide }[type])(c, side);
-  if (type === 'town' && index > 0 && index % 2) bunting(p, zm, 13.4, look);
-  if (bridge) roadBridge(p, zm, look, snowy);
-
-  // Overhead: gantries and their wires on an electrified stretch.
-  if (st.wired) {
-    if (index % 2 === 0) gantry(p, z1 - 1, look);
-    g.mat(T.PLAIN, { rim: 0 });
-    for (const lane of [-1, 0, 1]) for (const y of [WIRE, WIRE + 0.42]) g.box(lane * LANE - 0.025, y - 0.02, z0, lane * LANE + 0.025, y + 0.03, z1, '#2f3440');
-  }
-  if (index > 1 && index % 3 === 1 && type !== 'station' && type !== 'tunnel' && type !== 'river') signal(p, lights, R, (index % 2 ? 1 : -1) * (BED + 0.12), zm + 3);
+  else for (const side of [-1, 1]) ({ town: townSide, wild: wildSide, cutting: cuttingSide, station: stationSide, river: riverSide }[type])(c, side);
+  if (type === 'town' && index > 0 && index % 2) (look.id === 'vegas' ? neonArch(p, lights, R, zm, look) : bunting(p, zm, 13.6, look));
+  if (over) ({ redwood: () => drivethrough(p, R, zm, look), desert: () => rockArch(p, R, zm, look), canyon: () => rockArch(p, R, zm, look), vegas: () => neonArch(p, lights, R, zm, look), coast: () => {} }[look.id] || (() => roadBridge(p, zm, look, snowy)))();
+  // Telegraph poles beside the line.
+  if ((type === 'wild' || type === 'cutting') && look.id !== 'vegas' && !(look.id === 'coast')) telegraph(p, -(BED + (type === 'cutting' ? 0.32 : 0.75)), z1 - 1, CHUNK, look);
   return { index, ground: g, props: p, lights };
 }
 
@@ -1071,7 +771,7 @@ export function buildChunk(index) {
 // across from the worker that builds them).
 export function chunkData(index) {
   const c = buildChunk(index);
-  return { index, ground: c.ground.finish(), props: c.props.finish(), lights: new Float32Array(c.lights) };
+  return { index, type: stretchOf(index).type, key: keyOf(route), ground: c.ground.finish(), props: c.props.finish(), lights: new Float32Array(c.lights) };
 }
 
 // Chunks this close ahead are built there and then if they're missing;
@@ -1113,8 +813,17 @@ export class World {
     this.asked.clear();
   }
 
-  // A chunk has come back from the worker.
+  // Sets out on another route: everything there is belongs to the old one.
+  go(to) {
+    if (keyOf(to) === keyOf(route)) return;
+    setRoute(to);
+    this.asked.clear();
+    this.clear();
+  }
+
+  // A chunk has come back from the worker. (It may be for a route since given up.)
   take(c) {
+    if (c.key !== keyOf(route)) return;
     this.asked.delete(c.index);
     if (c.index < this.from || c.index > this.to || this.chunks.has(c.index)) return;
     this.put(c);
@@ -1138,7 +847,7 @@ export class World {
       if (far && i * CHUNK > s + MUST) {
         if (!this.asked.has(i)) {
           this.asked.add(i);
-          this.worker.postMessage(i);
+          this.worker.postMessage({ index: i, route });
         }
       } else if (budget > 0 || (far && (i + 1) * CHUNK > s - 8)) {
         this.put(chunkData(i));
@@ -1176,6 +885,7 @@ export class World {
   cast(s) { for (const c of this.order) if (c.index * CHUNK < s + SHADOW_FAR && (c.index + 1) * CHUNK > s - 26) this.R.cast(c.props); }
 
   // Calls fn with each lamp: x, y, z, how big its glow is, its colour, and
-  // whether it lights a patch of ground.
+  // what sort it is: 0 a lamp, 1 one that lights a patch of ground, 2 a
+  // geyser, 3 the foot of a waterfall, 4 a chimney, 5 a hot spring, 6 a snow gun.
   lamps(fn) { for (const c of this.order) for (let k = 0; k < c.lights.length; k += 8) fn(c.lights, k); }
 }
