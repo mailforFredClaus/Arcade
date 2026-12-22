@@ -2,7 +2,7 @@
 export const PALETTE = [
   null,
   '#fbf8ff', // 1 white
-  '#34304a', // 2 black
+  '#2b2838', // 2 black
   '#f2303f', // 3 red
   '#ff8420', // 4 orange
   '#ffd024', // 5 yellow

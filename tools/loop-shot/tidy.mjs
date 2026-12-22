@@ -1,7 +1,7 @@
 // Boiling a picture's colours down.
 
 // How far apart two colours must be to share a picture (as measured by
-// colourGap in paint.browser.js): frogs and blocks of different colours
+// colourGap in paint.browser.js): cannons and blocks of different colours
 // must never be mistaken for each other.
 export const APART = 0.13;
 

@@ -4,10 +4,10 @@
 // Levels already in levels.json are kept unless --redo is given. It's safe to
 // stop it and start it again: levels.json is written as it goes.
 //
-// What makes a level is the order the frogs stand in. Deal them out any
+// What makes a level is the order the cannons stand in. Deal them out any
 // old how and the picture as good as clears itself: just tapping whatever
 // colour you can see wins every time. So the order is searched for. Starting
-// from one that is known to work, frogs are swapped about over and over,
+// from one that is known to work, cannons are swapped about over and over,
 // and a swap is kept when it makes the level harder for the pretend players
 // (see players.mjs) and there is still a way through. Each level has a goal,
 // `ease`: how often the luckiest of the pretend players may win.
@@ -88,20 +88,18 @@ export function specFor(n) {
 
 // ---- one level -------------------------------------------------------------------------
 
-function frogsFor(cells, r, go) {
+function cannonsFor(cells, r, go) {
   const counts = new Map();
   for (const c of cells) if (c) counts.set(c, (counts.get(c) || 0) + 1);
   let total = 0;
   for (const k of counts.values()) total += k;
-  // (About 10 shots each on a small picture and 20 on a big one, though every
-  // so often a try is made the other way.)
-  const S = total < 330 ? 10 : go % 4 === 3 && total < 480 ? 10 : 20, out = [];
+  // (Round numbers, and bigger ones on a bigger picture.)
+  const sizes = total < 330 || (go % 4 === 3 && total < 480) ? [10, 10, 10, 10, 20] : total < 680 ? [10, 20, 20, 20, 40] : [20, 20, 30, 40, 50], out = [];
   for (const c of [...counts.keys()].sort((a, b) => a - b)) {
     let k = counts.get(c);
     while (k > 0) {
-      const roll = r();
-      let ammo = Math.min(k, roll < 0.22 ? 2 * S : roll < 0.45 && S > 10 ? 10 : S);
-      if (k - ammo < 4) ammo = k; // no frogs with just a shot or two
+      let ammo = Math.min(k, r.pick(sizes));
+      if (k - ammo < 4) ammo = k; // no cannons with just a shot or two
       out.push({ id: 0, c, ammo });
       k -= ammo;
     }
@@ -127,7 +125,7 @@ export function build(n, { p, flip }, secs, salt = 0) {
   const make = (cols, x = {}) => ({ w, h, cells, cols, slots: x.slots || slots, keyAt: x.keyAt || null, locks: x.locks || 0 });
   let best = null, slots = 5;
 
-  // Swap frogs about from st = { level, way, val, cost, seed, r } until time's up.
+  // Swap cannons about from st = { level, way, val, cost, seed, r } until time's up.
   const climb = (st, end) => {
     const { r } = st, from = Date.now(), C = st.level.cols.length, k = st.level.cols.reduce((t, c) => t + c.length, 0);
     const keep = () => { if (!best || st.cost < best.cost) best = { ...st }; };
@@ -140,7 +138,7 @@ export function build(n, { p, flip }, secs, salt = 0) {
         if (r() < 0.55) [nx[a][x], nx[b][y]] = [nx[b][y], nx[a][x]];
         else if (nx[a].length > Math.max(2, k / C - 2) && nx[b].length < k / C + 2) { const [c] = nx[a].splice(x, 1); nx[b].splice(y, 0, c); }
       }
-      // (A locked frog never starts at the front.)
+      // (A locked cannon never starts at the front.)
       if (nx.some((col) => !col.length || col[0].lock)) continue;
       const lv = make(nx, st.level), v = trial(lv, st.seed), c = cost(v);
       if (c > st.cost + heat * r()) continue;
@@ -158,13 +156,13 @@ export function build(n, { p, flip }, secs, salt = 0) {
   for (let go = 0; go < GOES || (!best && go < 20); go++) {
     // Some pictures are too easy whatever the order. With a spot or two fewer they aren't.
     if (n > 6 && go > 1 && best && best.val.win > spec.ease + 0.12) slots = Math.max(n < 12 ? 4 : 3, slots - 1);
-    const r = rngFor(n * 7919 + go * 104729 + 13 + salt * 15485863), frogs = frogsFor(cells, r, go), k = frogs.length;
+    const r = rngFor(n * 7919 + go * 104729 + 13 + salt * 15485863), cannons = cannonsFor(cells, r, go), k = cannons.length;
     const C = n <= 2 ? 2 : k < 9 ? 2 : k < 15 ? 3 : n < 10 ? 3 + (k >= 20) : k >= 30 && r() < 0.25 ? 5 : r() < 0.4 ? 3 : 4;
-    // An order that works, with every frog to hand; dealt out at random, it still does.
-    const free = make(frogs.map((c) => [c])), order = search(new Quick(free), 8) || search(new Quick(free), 60);
+    // An order that works, with every cannon to hand; dealt out at random, it still does.
+    const free = make(cannons.map((c) => [c])), order = search(new Quick(free), 8) || search(new Quick(free), 60);
     if (!order) continue;
     const cols = Array.from({ length: C }, () => []);
-    for (const m of order) if (m < k) { const low = Math.min(...cols.map((c) => c.length)); r.pick(cols.filter((c) => c.length <= low + 1)).push(frogs[m]); }
+    for (const m of order) if (m < k) { const low = Math.min(...cols.map((c) => c.length)); r.pick(cols.filter((c) => c.length <= low + 1)).push(cannons[m]); }
     let level = make(cols), way = search(new Quick(level), spec.fair);
     if (!way) continue;
     // A better place to start: the hardest of a number of deals made at
@@ -172,7 +170,7 @@ export function build(n, { p, flip }, secs, salt = 0) {
     if (spec.ease < 0.6 && go % 2 === 0) {
       let top = cost(trial(level, 1));
       for (let i = 0; i < 40; i++) {
-        const deck = frogs.slice(), nx = Array.from({ length: C }, () => []);
+        const deck = cannons.slice(), nx = Array.from({ length: C }, () => []);
         for (let j = deck.length - 1; j > 0; j--) { const x = Math.floor(r() * (j + 1)); [deck[j], deck[x]] = [deck[x], deck[j]]; }
         deck.forEach((c, j) => nx[j % C].push(c));
         const lv = make(nx), c = cost(trial(lv, 1));
@@ -230,9 +228,13 @@ if (!isMainThread && workerData === 'levels') {
   done.length = Math.min(done.length, TOTAL);
   const todo = [];
   // (--soft 0.2: those that turned out that much too easy, as well.)
-  // (--only 30,93: just those, from a different start each time --salt changes.)
-  const only = arg('only', '').split(',').filter(Boolean).map(Number), salt = +arg('salt', 0);
+  // (--only 30,93: just those, from a different start each time --salt changes.
+  // --only easy: whichever are more than --soft too easy.)
+  const easy = () => done.filter((l) => l && Math.max(...Object.values(l.wins)) > l.ease + soft).map((l) => l.n);
+  const only = arg('only', '') === 'easy' ? easy() : arg('only', '').split(',').filter(Boolean).map(Number), salt = +arg('salt', 0);
   if (only.length) todo.push(...only); else for (let n = from; n <= to; n++) if (redo || !fits(done[n - 1], picks[n - 1]) || Math.max(...Object.values(done[n - 1].wins)) > done[n - 1].ease + soft) todo.push(n);
+  // How much too easy a level is, going by the luckiest of the pretend players.
+  const over = (l) => Math.max(0, Math.max(...Object.values(l.wins)) - l.ease);
   const save = async () => {
     await writeFile(file, `[\n${Array.from(done, (l) => JSON.stringify(l || null)).join(',\n')}\n]\n`);
     if (done.length < TOTAL || Array.from(done).some((l) => !l)) return;
@@ -255,7 +257,9 @@ ${done.map((l) => `  [${l.flip ? -l.p - 1 : l.p}, '${l.cols}', [${l.keys}], '${l
     const next = () => { if (at >= todo.length) { wk.terminate(); return ok(); } const n = todo[at++]; wk.postMessage([n, picks[n - 1], secs, salt]); };
     wk.on('message', (l) => {
       if (l.error) console.log(`level ${l.n}: ${l.error}`);
-      else { done[l.n - 1] = l; console.log(`${l.n} ${l.tier} ${pictures[l.p].name}: goal ${l.ease}, wins ${Object.values(l.wins).map((v) => v.toFixed(2)).join(' ')}, far ${l.far}, ${l.cols.split(/[ /]/).length} frogs, ${l.slots} spots`); }
+      // (A second go at a level only counts if it comes out better.)
+      else if (only.length && fits(done[l.n - 1], picks[l.n - 1]) && !redo && over(l) >= over(done[l.n - 1])) console.log(`${l.n}: no better (${over(l).toFixed(2)} against ${over(done[l.n - 1]).toFixed(2)})`);
+      else { done[l.n - 1] = l; console.log(`${l.n} ${l.tier} ${pictures[l.p].name}: goal ${l.ease}, wins ${Object.values(l.wins).map((v) => v.toFixed(2)).join(' ')}, far ${l.far}, ${l.cols.split(/[ /]/).length} cannons, ${l.slots} spots`); }
       writing = writing.then(save);
       next();
     });

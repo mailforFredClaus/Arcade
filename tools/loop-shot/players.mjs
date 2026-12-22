@@ -14,9 +14,9 @@ const out = new Int16Array(16), seen = new Int16Array(32);
 
 // Each plays from q (which it uses up). It returns how comfortable a game it
 // was: below 1 for a loss (the share of the picture it cleared), and from 1
-// to 2 for a win (2 if hardly a frog ever had to wait).
+// to 2 for a win (2 if hardly a cannon ever had to wait).
 
-// The tapper sends anything at all, but does stop short of a frog that
+// The tapper sends anything at all, but does stop short of a cannon that
 // can't have anywhere to wait.
 export function tapper(q, r) {
   const all = q.left;
@@ -33,7 +33,7 @@ export function tapper(q, r) {
   return q.left ? 1 - q.left / all : 2 - strain / turns / q.S;
 }
 
-// The matcher goes by eye: it sends frogs whose colour it can see plenty
+// The matcher goes by eye: it sends cannons whose colour it can see plenty
 // of, sends waiting ones round again when it sees something for them, and
 // only digs blindly when nothing matches.
 export function matcher(q, r) {
@@ -63,7 +63,7 @@ export function matcher(q, r) {
   return q.left ? 1 - q.left / all : 2 - strain / turns / q.S;
 }
 
-// The counter knows exactly what every frog would do on its next lap. It
+// The counter knows exactly what every cannon would do on its next lap. It
 // never sends one that would have nowhere to wait, likes best those that
 // use all their shots, and takes a spot only when it must.
 export function counter(q, r, work) {
@@ -101,9 +101,9 @@ export function tryOut(level, who, runs, seed) {
 }
 
 // The rusher plays in real time, on the engine itself: a tap every so many
-// ticks, several frogs on the loop at once, going by eye like the matcher
+// ticks, several cannons on the loop at once, going by eye like the matcher
 // and allowing for what is already out there. It keeps a spot for every
-// frog it has in play, unless it thinks the next one will finish.
+// cannon it has in play, unless it thinks the next one will finish.
 export function rusher(level, r, every = 0.13) {
   const s = newGame(level), all = s.left, wait = Math.round(s.tr.total * every);
   let idle = 0;

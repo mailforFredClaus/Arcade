@@ -5,7 +5,7 @@ import { PICTURES, LEVELS } from './level-data.js';
 
 // Raise this whenever the levels change, so a half-played level saved by the
 // old version isn't resumed.
-export const VERSION = 6;
+export const VERSION = 7;
 export const COUNT = LEVELS.length;
 
 // Which of the levels is number n: after the last they go round again,
@@ -28,7 +28,7 @@ export function levelOf([name, w, blocks], flip, columns, keys, slots = SLOTS) {
   if (flip) for (let y = 0; y < h; y++) cells.splice(y * w, w, ...cells.slice(y * w, y * w + w).reverse());
   let id = 0;
   const cols = columns.split('/').map((col) => col.split(' ').map((f) => {
-    // A colour, how many shots, then h: hidden, p1: chained (pair 1), k1: locked (lock 1).
+    // A colour, how many shots, then h: hidden, p1: linked (pair 1), k1: locked (lock 1).
     const m = /^(\w)(\d+)(h?)(?:p(\d))?(?:k(\d))?$/.exec(f), out = { id: ++id, c: parseInt(m[1], 36), ammo: +m[2] };
     if (m[3]) out.hid = true;
     if (m[4]) out.pair = +m[4];

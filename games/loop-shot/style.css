@@ -26,7 +26,7 @@ body { background: #4b4488; }
 .lvl { font-size: 19px; text-shadow: 0 1.5px 0 var(--theme-edge); }
 .tier-tag { background: #ffd45c; color: #7a3c00; text-shadow: none; }
 
-/* Messages come up over the track, clear of the frogs you're tapping. */
+/* Messages come up over the track, clear of the cannons you're tapping. */
 .toast { top: calc(var(--safe-top) + 78px); bottom: auto; transform: translate(-50%, -12px); }
 
 /* How much of the picture is gone. */

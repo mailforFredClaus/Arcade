@@ -15,21 +15,21 @@ const same = (s, q) => s.left === q.left && s.locked === q.locked && s.cells.eve
   && s.slots.every((c, i) => (c ? c.ammo === q.sa[i] && c.c === q.sc[i] && c.id === q.sid[i] : !q.sa[i]));
 
 function check(n) {
-  const bad = [], fail = (what) => bad.push(what), level = makeLevel(n), C = level.cols.length, frogs = level.cols.flat();
+  const bad = [], fail = (what) => bad.push(what), level = makeLevel(n), C = level.cols.length, cannons = level.cols.flat();
 
-  // Between them the frogs have exactly the shots it takes, colour by colour.
+  // Between them the cannons have exactly the shots it takes, colour by colour.
   const need = [];
   for (const c of level.cells) if (c) need[c] = (need[c] || 0) + 1;
-  for (const f of frogs) need[f.c] = (need[f.c] || 0) - f.ammo;
+  for (const f of cannons) need[f.c] = (need[f.c] || 0) - f.ammo;
   if (need.some((v) => v)) fail('shots and blocks don’t match');
   if (level.cells.length !== level.w * level.h || level.cells.some((c) => c && !PALETTE[c])) fail('the picture isn’t right');
-  if (new Set(frogs.map((f) => f.id)).size !== frogs.length) fail('two frogs with one number');
+  if (new Set(cannons.map((f) => f.id)).size !== cannons.length) fail('two cannons with one number');
 
-  // Chains hold two frogs, in different columns. Locks have a key each.
+  // Bars link two cannons, in different columns. Locks have a key each.
   const pairs = new Map();
   level.cols.forEach((col, j) => col.forEach((f) => { if (f.pair) pairs.set(f.pair, [...(pairs.get(f.pair) || []), j]); }));
-  for (const [k, at] of pairs) if (at.length !== 2 || at[0] === at[1]) fail(`chain ${k} is wrong`);
-  const locks = frogs.filter((f) => f.lock).map((f) => f.lock).sort(), keys = level.keyAt ? [...level.keyAt].filter((k) => k).sort() : [];
+  for (const [k, at] of pairs) if (at.length !== 2 || at[0] === at[1]) fail(`link ${k} is wrong`);
+  const locks = cannons.filter((f) => f.lock).map((f) => f.lock).sort(), keys = level.keyAt ? [...level.keyAt].filter((k) => k).sort() : [];
   if (String(locks) !== String(keys) || locks.length !== level.locks) fail('locks and keys don’t match');
   if (level.keyAt && level.keyAt.some((k, i) => k && !level.cells[i])) fail('a key on bare floor');
 
@@ -39,7 +39,7 @@ function check(n) {
     let all = 0;
     for (let lane = 0; lane < tr.L; lane++) { const p = firstBlock(level.cells, tr, lane); if (p >= 0) { all++; seen.set(level.cells[p], (seen.get(level.cells[p]) || 0) + 1); } }
     const most = Math.max(...seen.values()) / all;
-    if (!level.cells.includes(0) && most > 0.62) fail(`${Math.round(most * 100)}% of the outside is one colour`);
+    if (most > (level.cells.includes(0) ? 0.7 : 0.62)) fail(`${Math.round(most * 100)}% of the outside is one colour`);
   }
 
   // The way through that comes with the level does win, on the real thing,
@@ -98,10 +98,10 @@ else {
     }
   }
   {
-    // A frog with a shot too many comes back to wait; one more spot saves a lost game.
+    // A cannon with a shot too many comes back to wait; one more spot saves a lost game.
     const one = (id, c, ammo) => ({ id, c, ammo }), level = { w: 2, h: 2, cells: [1, 1, 1, 2], cols: [[one(1, 1, 4), one(2, 2, 1)]], slots: 1 }, s = newGame(level);
     launch(s, 0); settle(s);
-    if (!s.slots[0] || s.slots[0].ammo !== 1 || s.left !== 1) fail('a frog with shots left should wait');
+    if (!s.slots[0] || s.slots[0].ammo !== 1 || s.left !== 1) fail('a cannon with shots left should wait');
     launch(s, 0); settle(s);
     if (s.over !== 'won') fail('clearing every block should win');
     const t = newGame({ ...level, cells: [1, 2, 2, 2], cols: [[one(1, 1, 3), one(2, 3, 1)]] });

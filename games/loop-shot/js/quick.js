@@ -1,8 +1,8 @@
-// Loop Shot, played fast: whole laps at a time, one frog after another.
+// Loop Shot, played fast: whole laps at a time, one cannon after another.
 //
 // The game itself (engine.js) moves in ticks. For working things out (Hint,
 // and the tools that build the levels) that's far too slow, so here a lap is
-// done in one go. For a frog alone on the loop, or a chained pair, it comes
+// done in one go. For a cannon alone on the loop, or a linked pair, it comes
 // to exactly what the engine makes of it: the tests check.
 
 import { trackFor } from './engine.js';
@@ -27,7 +27,7 @@ export class Quick {
     this.rgt = new Int16Array(h).fill(w - 1);
     this.lft = new Int16Array(h);
     this.heads = new Uint8Array(this.C);
-    // Waiting spots: colour and shots (0 shots: free), and which frog it is.
+    // Waiting spots: colour and shots (0 shots: free), and which cannon it is.
     this.sc = new Uint8Array(this.S);
     this.sa = new Int16Array(this.S);
     this.sid = new Int16Array(this.S);
@@ -102,7 +102,7 @@ export class Quick {
     if (this.keyAt && this.keyAt[p]) this.locked &= ~(1 << this.keyAt[p]);
   }
 
-  // One frog goes round. Returns the shots it has left.
+  // One cannon goes round. Returns the shots it has left.
   lap(c, ammo) {
     const L = this.tr.L, cells = this.cells;
     for (let lane = 0; lane < L; lane++) {
@@ -156,7 +156,7 @@ export class Quick {
     return !!c && !(c.lock && (this.locked >> c.lock) & 1) && !(c.pair && this.mate(i) < 0);
   }
 
-  // Send the front of column i (m < C) or the frog in spot m - C, and let
+  // Send the front of column i (m < C) or the cannon in spot m - C, and let
   // it come round. Returns how many blocks it took.
   play(m) {
     const before = this.left;
@@ -204,7 +204,7 @@ export class Quick {
 
 // Look for a way to finish: at each turn, keep the `width` most promising
 // positions and try everything from each. rank, if given, is when the
-// level's own answer sends each frog (by id).
+// level's own answer sends each cannon (by id).
 // Returns the moves (as numbered by Quick.play), or null if none was found;
 // `null` with done.sure set means there is certainly no way.
 export function search(q0, width = 60, rank = null, done = {}) {
@@ -237,12 +237,12 @@ export function search(q0, width = 60, rank = null, done = {}) {
   return null;
 }
 
-// How promising a position is: blocks gone are good, frogs left waiting
+// How promising a position is: blocks gone are good, cannons left waiting
 // are bad, and more so the fewer spots there are left.
 function worth(q, rank) {
   const free = q.S - q.used;
   let v = -q.left - 14 * q.used - (free < 2 ? 40 * (2 - free) : 0);
-  // Waiting frogs that could shoot something now aren't so bad.
+  // Waiting cannons that could shoot something now aren't so bad.
   for (let k = 0; k < q.S; k++) if (q.sa[k] && q.sa[k] <= 6) v += 5;
   if (rank) {
     // Ahead of the answer in one column and behind it in another? Then we've wandered off.
@@ -256,7 +256,7 @@ function worth(q, rank) {
   return v;
 }
 
-// When each frog (by id) is first sent, going by a way through the level.
+// When each cannon (by id) is first sent, going by a way through the level.
 export function rankOf(level, way) {
   const q = new Quick(level), rank = [];
   let k = 0;

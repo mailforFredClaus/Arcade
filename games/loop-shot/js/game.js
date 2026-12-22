@@ -1,10 +1,10 @@
-// Loop Shot: send frogs round the picture until every block is gone.
+// Loop Shot: send cannons round the picture until every block is gone.
 
 import { TPL, firstBlock, newGame, clone, step, settle, launch, relaunch, addSlot, whyNot, mateCol, front, onLoop, waiting, pack, unpack } from './engine.js';
 import { Quick } from './quick.js';
 import { makeLevel, VERSION } from './levels.js';
 import { PALETTE } from './palette.js';
-import { TAU, FONT, INK, LIFT, LIGHT, HIDDEN, roomFor, block, loadFrogs, readyFrogs, drawFrog, drawKey, drawChain, glow, rgbOf, art, portrait } from './look.js';
+import { TAU, FONT, INK, LIFT, LIGHT, HIDDEN, roomFor, block, loadCannons, readyCannons, drawCannon, drawKey, drawLink, glow, rgbOf, art, portrait } from './look.js';
 import { store, sfx, haptic, unlockAudio, lockViewport, registerOffline } from '../../../shared/arcade.js';
 import { cards, switchRow, toast, confetti, ICON } from '../../../shared/ui.js';
 
@@ -53,16 +53,16 @@ const bullets = []; // { cell, c, x, y, t0, dur }
 const pops = []; // { cell, c, t0 }
 const poofs = []; // { x, y, c, t0 }
 const keysFlying = []; // { cell, lock, t0 }
-const hops = new Map(); // frog id -> { x, y, d, ang, t0 }: where it jumped from
-const shakes = new Map(); // frog id -> when it shook "no"
-const flashes = new Map(); // frog id -> when a mystery showed itself
-const kicks = new Map(); // frog id -> when it last fired
-const lands = new Map(); // frog id -> when it landed from a jump (for the squash)
+const hops = new Map(); // cannon id -> { x, y, d, ang, t0 }: where it jumped from
+const shakes = new Map(); // cannon id -> when it shook "no"
+const flashes = new Map(); // cannon id -> when a mystery showed itself
+const kicks = new Map(); // cannon id -> when it last fired
+const lands = new Map(); // cannon id -> when it landed from a jump (for the squash)
 const rings = []; // { x, y, c, r0, r1, t0, dur, width }
 const sparks = []; // { x, y, vx, vy, c, size, spin, t0, life }
 let wash = null; // { c, t0, dur }: a wash of colour over the whole screen
 let introWait = false, introAt = -1e9; // the level's opening: waiting to start, and when it did
-let slide = []; // per column: how far its frogs still have to shuffle up (rows)
+let slide = []; // per column: how far its cannons still have to shuffle up (rows)
 let acc = 0, lastT = 0, tps = 60;
 let streak = 0, lastShot = 0, lastSound = 0;
 
@@ -93,11 +93,11 @@ function startLevel(n, resume = false) {
   undoStack = [];
   wonCard = null;
   resetMotion();
-  introWait = !calm; // the blocks drop into place and the frogs hop in
+  introWait = !calm; // the blocks drop into place and the cannons hop in
   introAt = -1e9;
   const lap = clamp(3 + state.tr.L / 42, 3.8, 5.3); // seconds for one lap
   tps = state.tr.total / lap;
-  readyFrogs(new Set([HIDDEN, ...level.cols.flat().map((c) => c.c)]));
+  readyCannons(new Set([HIDDEN, ...level.cols.flat().map((c) => c.c)]));
   dress();
   layout();
   updateHud();
@@ -150,7 +150,7 @@ function tapColumn(j) {
     ripple(at.x, at.y, '#ff6f8a', geo.q * 0.3, geo.q * 0.66, 260);
     sfx('nope');
     toast(why === 'locked' ? 'Locked. Shoot the block that holds the key.'
-      : why === 'mate' ? 'It’s chained to another frog. Both have to be at the front.'
+      : why === 'mate' ? 'It’s linked to another cannon. Both have to be at the front.'
         : c.pair ? 'These two go together, and the loop only has room for one.' : 'The loop is full. Wait for a space.');
     requestDraw();
     return;
@@ -259,7 +259,7 @@ const running = () => state && !state.over && !ui.isOpen() && onLoop(state) > 0;
 const ev = [];
 
 // How many ticks until anything on the loop next has something to do: a
-// shot to fire, or a frog to set off or come home.
+// shot to fire, or a cannon to set off or come home.
 function ticksToAction() {
   if (state.pending.length) return 0;
   const tr = state.tr;
@@ -276,7 +276,7 @@ function ticksToAction() {
   return soon;
 }
 
-// Time hurries along while every frog on the loop is just riding past
+// Time hurries along while every cannon on the loop is just riding past
 // things it can't shoot, and eases back to normal before the next shot.
 let warp = 1, beltPx = 0;
 const HURRY = 3.6;
@@ -327,7 +327,7 @@ function happen(now) {
       kicks.delete(e.id);
       rings.push({ x: sp.x, y: sp.y, c: '#fff', r0: geo.q * 0.3, r1: geo.q * 0.68, dur: 260, width: 3, t0: now + 280 });
       setTimeout(() => sfx('clack'), 270);
-      // The last spot gone, with frogs still out: a warning.
+      // The last spot gone, with cannons still out: a warning.
       if (waiting(state) === state.slots.length && onLoop(state) > 0) setTimeout(() => sfx('ls-warn'), 330);
       quiet = true;
     } else if (e.t === 'lost') {
@@ -347,7 +347,7 @@ function happen(now) {
 }
 
 // With the loop empty: is there anything at all that can still be done? If
-// every spot is taken, no frog waiting has anything to shoot, and any other
+// every spot is taken, no cannon waiting has anything to shoot, and any other
 // would come back to no spot, it's over.
 function checkJam() {
   if (!state || state.over || onLoop(state) || ui.isOpen() || jammed) return;
@@ -414,7 +414,7 @@ function showLost() {
   if (!state || (state.over !== 'lost' && !jammed) || ui.isOpen()) return;
   const all = level.cells.reduce((t, c) => t + (c ? 1 : 0), 0), pct = Math.floor((100 * (all - state.left)) / all);
   const canUndo = undoStack.length && undosLeft() > 0;
-  ui.show(`<h2>${jammed ? 'Jammed!' : 'Out of room!'}</h2>${LOST_ART()}<p>${jammed ? 'Every waiting spot is taken, and none of the frogs can get at its colour.' : 'A frog came back with shots left, and every waiting spot was taken.'} You had cleared <b>${pct}%</b>.</p>
+  ui.show(`<h2>${jammed ? 'Jammed!' : 'Out of room!'}</h2>${LOST_ART()}<p>${jammed ? 'Every waiting spot is taken, and none of the cannons can get at its colour.' : 'A cannon came back with shots left, and every waiting spot was taken.'} You had cleared <b>${pct}%</b>.</p>
     <div class="actions"><button class="btn btn-primary" data-action="restart">Try again</button>
     ${canUndo ? `<button class="btn btn-soft" data-action="undo">Undo the last move (${undosLeft()} left)</button>` : ''}
     ${aids.spot ? '' : '<button class="btn btn-soft" data-action="spare">Use the spare spot</button>'}</div>`);
@@ -478,7 +478,7 @@ function layout() {
   const deepest = Math.max(...level.cols.map((col) => col.length));
   const pad = 47; // from the picture to the outside of the track
   const cellFor = (hh) => Math.min((cw - 8 - 2 * pad) / w, (hh - 2 * pad) / (h + LIFT), 27);
-  // The frogs waiting below: as big as fits, but the picture comes first.
+  // The cannons waiting below: as big as fits, but the picture comes first.
   let q = clamp((cw - 20) / Math.max(S + 0.4, C + 0.8, 6), 34, 62), rows = Math.min(3, deepest), rowH, slotH, queueH, panelH;
   for (let i = 0; i < 9; i++) {
     rowH = q * 0.86;
@@ -492,7 +492,7 @@ function layout() {
   }
   // (A whole number of the screen's own pixels, so every block is alike.)
   const cell = Math.max(3 * dpr, Math.floor(cellFor(panelH) * dpr)) / dpr;
-  const bc = clamp(cell * 3.4, 38, 46); // a frog on the loop
+  const bc = clamp(cell * 3.6, 43, 49); // a cannon on the loop
   const o = pad - CH / 2 - 3; // the middle of the track, from the picture
   const bw = cell * w, bh = cell * h, pw = bw + 2 * pad, ph = bh + 2 * pad + cell * LIFT;
   // Room to spare is shared out: above the track, below it, and below the spots.
@@ -521,7 +521,7 @@ function cellXY(p) {
   return { x: geo.bx + (x + 0.5) * geo.cell, y: geo.by + (y + 0.5) * geo.cell };
 }
 
-// Where a frog is on the loop, and which way it faces (into the picture).
+// Where a cannon is on the loop, and which way it faces (into the picture).
 function trackXY(pos) {
   const tr = state.tr, { bx, by, bw, cell, o } = geo, { w, h } = state, b = tr.base, bh = geo.bh + cell * LIFT * 0.5;
   const arc = (cx, cy, a0, a1, u) => {
@@ -563,7 +563,7 @@ canvas.addEventListener('pointerdown', (e) => {
       if (r === 0) return tapColumn(j);
       shakes.set(level.cols[j][state.heads[j] + r].id, performance.now());
       sfx('nope');
-      toast('Only the frogs at the front can go.');
+      toast('Only the cannons at the front can go.');
       return requestDraw();
     }
   }
@@ -741,23 +741,38 @@ function paintStage() {
     c.restore();
   }
 
-  // Where frogs get on: a landing pad across the corner.
-  const st = trackXY(0);
-  c.fillStyle = 'rgba(18, 8, 56, .35)';
-  c.beginPath();
-  c.arc(st.x, st.y + 3, CH / 2 + 5, 0, TAU);
+  // Where cannons get off: stripes across the end of the track.
+  c.fillStyle = 'rgba(255, 255, 255, .85)';
+  for (let i = 0; i < 4; i++) { c.beginPath(); c.roundRect(bx - o - CH / 2 + 6, by + bh - 9 - i * 6.5, CH - 12, 3.6, 1.4); c.fill(); }
+
+  // Where they get on: the launcher, a box across the corner with rollers in its mouth.
+  const st = trackXY(0), z = CH + 9, box = (d, y, r) => { c.beginPath(); c.roundRect(st.x - z / 2 - d, st.y - z / 2 - d + y, z + 2 * d, z + 2 * d, r); };
+  c.save();
+  c.shadowColor = 'rgba(18, 8, 56, .6)';
+  c.shadowBlur = 9 * dpr;
+  c.shadowOffsetY = 4 * dpr;
+  c.fillStyle = room.rim[2];
+  box(1, 4, 11);
   c.fill();
-  c.fillStyle = down(room.rim[1], room.rim[2], st.y - 20, st.y + 24);
-  c.beginPath();
-  c.arc(st.x, st.y, CH / 2 + 4, 0, TAU);
+  c.restore();
+  c.fillStyle = down(room.rim[1], room.rim[2], st.y - z / 2, st.y + z / 2);
+  box(0, 0, 10);
   c.fill();
   c.strokeStyle = room.rim[0];
-  c.lineWidth = 1.6;
+  c.lineWidth = 1.8;
   c.stroke();
-  c.fillStyle = down(room.bed[0], room.bed[1], st.y - 14, st.y + 14);
-  c.beginPath();
-  c.arc(st.x, st.y, CH / 2 - 2, 0, TAU);
+  c.fillStyle = 'rgba(16, 9, 46, .75)';
+  box(-5, 0, 6);
   c.fill();
+  const n = 5, rw = (z - 14) / n;
+  for (let i = 0; i < n; i++) {
+    const x = st.x - z / 2 + 7 + i * rw, f = c.createLinearGradient(x, 0, x + rw, 0);
+    f.addColorStop(0, room.rim[2]); f.addColorStop(0.35, room.rim[1]); f.addColorStop(1, room.rim[2]);
+    c.fillStyle = f;
+    c.beginPath();
+    c.roundRect(x + 0.4, st.y - z / 2 + 8, rw - 0.8, z - 16, rw / 2);
+    c.fill();
+  }
 
   // Waiting spots: sockets sunk into the floor.
   for (let k = 0; k < state.slots.length; k++) {
@@ -801,7 +816,7 @@ function paintStage() {
   stageDirty = false;
 }
 
-// A frog that has just jumped is drawn part way from where it was: it
+// A cannon that has just jumped is drawn part way from where it was: it
 // crouches, stretches as it flies, turns in the air, and squashes as it lands.
 function hopped(id, x, y, d, ang, now) {
   const hp = hops.get(id);
@@ -996,7 +1011,7 @@ function draw(now, dt = 16) {
     g.fill();
   }
 
-  // Frogs on the loop (and those about to set off), the furthest up the
+  // Cannons on the loop (and those about to set off), the furthest up the
   // screen first, so that nearer ones stand in front.
   const frac = going ? Math.min(1, acc) : 0, riders = [];
   state.pending.forEach((c, i) => riders.push({ c, ...hopped(c.id, st.x - i * 5, st.y - geo.bc * 0.08 + i * 5, bc, -PI / 4, now), kick: 0 }));
@@ -1008,11 +1023,11 @@ function draw(now, dt = 16) {
   riders.sort((a, b) => a.y - b.y);
   for (const r of riders) {
     moving = moving || r.moving;
-    if (r.kick > 0.3) put(glow('255, 250, 220'), r.x + Math.cos(r.ang) * bc * 0.34, r.y + Math.sin(r.ang) * bc * 0.34, bc * 0.42 * r.kick);
-    drawFrog(g, r.x, r.y, r.d, r.c.c, { ang: r.ang, label: r.c.ammo, kick: r.kick, sx: r.sx, sy: r.sy, noShadow: r.noShadow, px: r.d === bc ? Math.round(bc * dpr) : 0 });
+    if (r.kick > 0.3) put(glow('255, 250, 220'), r.x + Math.cos(r.ang) * bc * 0.46, r.y + Math.sin(r.ang) * bc * 0.42, bc * 0.42 * r.kick);
+    drawCannon(g, r.x, r.y, r.d, r.c.c, { ang: r.ang, label: r.c.ammo, kick: r.kick, sx: r.sx, sy: r.sy, noShadow: r.noShadow, px: r.d === bc ? Math.round(bc * dpr) : 0 });
   }
 
-  // How many are on the loop, by the landing pad.
+  // How many are on the loop, by the launcher.
   g.font = `900 13px ${FONT}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -1024,14 +1039,14 @@ function draw(now, dt = 16) {
   g.fillStyle = full ? '#ffd45c' : '#fff';
   g.fillText(`${n}/${state.cap}`, cx, cy);
 
-  // A frog that has used its last shot leaps up, spins, and is gone.
+  // A cannon that has used its last shot leaps up, spins, and is gone.
   for (let i = poofs.length - 1; i >= 0; i--) {
     const p = poofs[i], k = (now - p.t0) / 620;
     if (k >= 1) { poofs.splice(i, 1); continue; }
     moving = true;
     const up = Math.sin(Math.min(1, k * 1.25) * PI * 0.62) * 34, z = k < 0.6 ? 1 + k * 0.25 : Math.max(0.01, 1.15 * (1 - (k - 0.6) / 0.4));
     put(glow('255, 240, 170'), p.x, p.y - up, bc * (0.5 + k * 0.7) * (1 - k * 0.6));
-    drawFrog(g, p.x, p.y - up, bc * z, p.c, { ang: p.ang + (calm ? 0 : ease(k) * TAU), noShadow: true });
+    drawCannon(g, p.x, p.y - up, bc * z, p.c, { ang: p.ang + (calm ? 0 : ease(k) * TAU), noShadow: true });
     g.globalAlpha = 1 - k;
     for (let j = 0; j < 8; j++) {
       const a = j * (TAU / 8) + 0.4, d = bc * (0.3 + ease(k) * 0.95);
@@ -1062,10 +1077,10 @@ function draw(now, dt = 16) {
     if (!c) continue;
     const p = slotPos(k), dx = shakeOf(c.id, now), r = hopped(c.id, p.x + dx, p.y - q * 0.03, q * 0.94, -PI / 2, now);
     moving = moving || r.moving || dx !== 0;
-    drawFrog(g, r.x, r.y, r.d, c.c, { ang: r.ang, label: c.ammo, sx: r.sx, sy: r.sy, noShadow: r.noShadow, px: r.d === q * 0.94 ? Math.round(r.d * dpr) : 0 });
+    drawCannon(g, r.x, r.y, r.d, c.c, { ang: r.ang, label: c.ammo, sx: r.sx, sy: r.sy, noShadow: r.noShadow, px: r.d === q * 0.94 ? Math.round(r.d * dpr) : 0 });
   }
 
-  // The queue: where everyone is, then chains, then the frogs from the back.
+  // The queue: where everyone is, then the bars between linked ones, then the cannons from the back.
   const at = new Map();
   for (let j = 0; j < level.cols.length; j++) {
     if (slide[j] > 0) {
@@ -1082,14 +1097,14 @@ function draw(now, dt = 16) {
       at.set(col[head + r].id, { x: p.x, y: yy, r, c: col[head + r], j, born });
     }
   }
-  // Chains go behind the frogs, so one that reaches past a column doesn't
+  // Bars go behind the cannons, so one that reaches past a column doesn't
   // cover whoever is standing in between.
   const done = new Set();
   for (const a of at.values()) {
     if (!a.c.pair || done.has(a.c.pair) || a.born < 1) continue;
     for (const b of at.values()) if (b !== a && b.c.pair === a.c.pair) {
       done.add(a.c.pair);
-      drawChain(g, a.x, a.y + q * 0.12, b.x, b.y + q * 0.12);
+      drawLink(g, a.x, a.y + q * 0.04, b.x, b.y + q * 0.04, a.c.c, b.c.c, q * 0.17);
     }
   }
   const order = [...at.values()].sort((a, b) => a.y - b.y);
@@ -1101,12 +1116,12 @@ function draw(now, dt = 16) {
     const fl = flashes.get(c.id);
     const hid = c.hid && (!isFront || (fl !== undefined && now < fl));
     const locked = !!c.lock && ((visLocked >> c.lock) & 1) === 1;
-    // A frog grows as it moves up to the front.
+    // A cannon grows as it moves up to the front.
     const grow = isFront ? lerp(1, 0.86, clamp(slide[a.j], 0, 1)) : 0.86;
     const jump = calm ? 0 : Math.sin(a.born * PI) * 16;
     const still = a.born >= 1 && (grow === 1 || grow === 0.86);
-    drawFrog(g, a.x + dx, a.y - jump, q * grow * (0.5 + 0.5 * backOut(a.born)), hid ? HIDDEN : c.c, { label: c.ammo, locked, alpha: Math.min(1, a.born * 2), px: still ? Math.round(q * grow * dpr) : 0 });
-      if (fl !== undefined && now >= fl) {
+    drawCannon(g, a.x + dx, a.y - jump, q * grow * (0.5 + 0.5 * backOut(a.born)), hid ? HIDDEN : c.c, { label: c.ammo, faint: !isFront, locked, alpha: Math.min(1, a.born * 2), px: still ? Math.round(q * grow * dpr) : 0 });
+    if (fl !== undefined && now >= fl) {
       const k = (now - fl) / 450;
       if (k >= 1) flashes.delete(c.id);
       else {
@@ -1243,19 +1258,19 @@ const IMG = (w, h, fn, cls = 'tut-art') => `<img class="${cls}" alt="" width="${
 const BLOCKS = (c, x, y, s, rows) => rows.forEach((row, j) => [...row].forEach((ch, i) => { const col = { r: R, b: B, y: Y, g: GR, p: P }[ch]; if (col) c.drawImage(block(col, s * 3), x + i * s, y + j * s, s, s * (1 + LIFT)); }));
 const SPOT = (c, x, y, z) => { c.fillStyle = '#d9d4ee'; c.strokeStyle = '#a79fce'; c.lineWidth = 1.5; c.beginPath(); c.roundRect(x - z / 2, y - z / 2, z, z, z * 0.28); c.fill(); c.stroke(); };
 const LOST_ART = () => IMG(230, 62, (c) => {
-  [B, GR, Y, P, O].forEach((col, i) => { SPOT(c, 20 + i * 36, 34, 31); drawFrog(c, 20 + i * 36, 32, 34, col, { ang: PI / 2 }); });
-  drawFrog(c, 208, 28, 44, R, { label: '!', ang: -PI / 2 });
+  [B, GR, Y, P, O].forEach((col, i) => { SPOT(c, 20 + i * 36, 34, 31); drawCannon(c, 20 + i * 36, 32, 34, col, { ang: PI / 2 }); });
+  drawCannon(c, 208, 28, 44, R, { label: '!', ang: -PI / 2 });
 }, 'lost-art');
 
 function showRules() {
   const rule = (fn, title, text) => `<div class="rule">${IMG(72, 60, fn, '')}<div><b>${title}</b><span>${text}</span></div></div>`;
   ui.show(`<h2>How to play</h2><div class="rules">
-    ${rule((c) => { BLOCKS(c, 20, 0, 10.5, ['rrr', 'rbr']); drawFrog(c, 16, 42, 34, R, { label: 8 }); drawFrog(c, 54, 42, 34, B, { label: 1 }); }, 'Tap a frog at the front', 'It rides once round the picture and shoots blocks of its own colour.')}
-    ${rule((c) => { BLOCKS(c, 40, 8, 10.5, ['yrb', 'yrb', 'yrb', 'yrb']); drawFrog(c, 16, 30, 36, Y, { ang: 0 }); c.fillStyle = '#ffb300'; c.beginPath(); c.arc(35, 29, 3, 0, TAU); c.fill(); }, 'Only what it can see', 'It looks straight in along each row and column, and shoots the first block if the colour matches. One shot each.')}
-    ${rule((c) => drawFrog(c, 36, 30, 58, GR, { label: 20 }), 'The number is its shots', 'At zero the frog is done. Between them, they have exactly the shots it takes.')}
-    ${rule((c) => { SPOT(c, 18, 32, 31); SPOT(c, 54, 32, 31); drawFrog(c, 18, 31, 34, B, { label: 3 }); }, 'Shots left over?', 'It waits in a spot until you tap it again. If it comes back and every spot is taken, you’re out of room.')}
+    ${rule((c) => { BLOCKS(c, 20, 0, 10.5, ['rrr', 'rbr']); drawCannon(c, 16, 42, 34, R, { label: 8 }); drawCannon(c, 54, 42, 34, B, { label: 1 }); }, 'Tap a cannon at the front', 'It rides once round the picture and shoots blocks of its own colour.')}
+    ${rule((c) => { BLOCKS(c, 40, 8, 10.5, ['yrb', 'yrb', 'yrb', 'yrb']); drawCannon(c, 16, 30, 36, Y, { ang: 0 }); c.fillStyle = '#ffb300'; c.beginPath(); c.arc(35, 29, 3, 0, TAU); c.fill(); }, 'Only what it can see', 'It looks straight in along each row and column, and shoots the first block if the colour matches. One shot each.')}
+    ${rule((c) => drawCannon(c, 36, 30, 58, GR, { label: 20 }), 'The number is its shots', 'At zero the cannon is done. Between them, they have exactly the shots it takes.')}
+    ${rule((c) => { SPOT(c, 18, 32, 31); SPOT(c, 54, 32, 31); drawCannon(c, 18, 31, 34, B, { label: 3 }); }, 'Shots left over?', 'It waits in a spot until you tap it again. If it comes back and every spot is taken, you’re out of room.')}
     </div>
-    <p class="tip">Tapping whatever matches will get you stuck. Look at what’s hiding behind what, and who’s standing in front of whom, before you send anyone.</p>
+    <p class="tip">Tapping whatever matches will get you stuck. Look at what’s hiding behind what, in the picture and in the queue, before you send one off.</p>
     <div class="actions"><button class="btn btn-primary" data-action="close">Got it</button></div>`);
 }
 
@@ -1272,12 +1287,12 @@ function intro() {
   const first = (key, when, title, pic, text) => {
     if (when && !save.seen[key]) introCards.push([key, `<h2>${title}</h2>${pic ? IMG(150, 84, pic) : ''}<p>${text}</p><div class="actions"><button class="btn btn-primary" data-action="card-next">Got it</button></div>`]);
   };
-  first('plan', level.n >= 7, 'Think ahead', (c) => { drawFrog(c, 48, 30, 46, Y, { label: 20 }); drawFrog(c, 48, 62, 40, R, { label: 20 }); BLOCKS(c, 86, 12, 14, ['rrr', 'ryr', 'rrr']); },
-    'From here on, the frog you need is often <b>behind</b> one that can’t do much yet. Sending that one costs you a waiting spot until its colour is uncovered, and you only have a few. Work out who has to go first.');
-  first('tight', level.slots < 5, 'Short of room', (c) => { [0, 1, 2, 3].forEach((i) => SPOT(c, 27 + i * 32, 42, 28)); drawFrog(c, 27, 40, 31, B, { label: 6 }); }, `There are only <b>${level.slots === 4 ? 'four' : 'three'}</b> waiting spots on this one. Count them before you send anyone.`);
-  first('mystery', all.some((c) => c.hid), 'Mystery frogs', (c) => drawFrog(c, 75, 42, 76, HIDDEN), 'A grey frog keeps its colour and its shots to itself until it reaches the front.');
-  first('chain', all.some((c) => c.pair), 'Chained frogs', (c) => { drawFrog(c, 42, 42, 60, O, { label: 20 }); drawFrog(c, 108, 42, 60, P, { label: 10 }); drawChain(c, 62, 46, 88, 46); }, 'Two frogs on a chain set off together. Both have to be at the front, and the loop needs room for two.');
-  first('lock', level.locks > 0, 'Locks and keys', (c) => { BLOCKS(c, 14, 20, 15, ['ggg', 'ggg', 'ggg']); drawKey(c, 36.5, 42, 21); drawFrog(c, 110, 42, 64, B, { locked: true }); }, 'A padlocked frog can’t set off, and holds up everyone behind it. Shoot the block with the key on it to open the lock.');
+  first('plan', level.n >= 7, 'Think ahead', (c) => { drawCannon(c, 48, 30, 46, Y, { label: 20 }); drawCannon(c, 48, 62, 40, R, { label: 20 }); BLOCKS(c, 86, 12, 14, ['rrr', 'ryr', 'rrr']); },
+    'From here on, the cannon you need is often <b>behind</b> one that can’t do much yet. Sending that one costs you a waiting spot until its colour is uncovered, and you only have a few. Work out which has to go first.');
+  first('tight', level.slots < 5, 'Short of room', (c) => { [0, 1, 2, 3].forEach((i) => SPOT(c, 27 + i * 32, 42, 28)); drawCannon(c, 27, 40, 31, B, { label: 6 }); }, `There are only <b>${level.slots === 4 ? 'four' : 'three'}</b> waiting spots on this one. Count them before you send any.`);
+  first('mystery', all.some((c) => c.hid), 'Mystery cannons', (c) => drawCannon(c, 75, 42, 76, HIDDEN), 'A grey cannon keeps its colour and its shots to itself until it reaches the front.');
+  first('chain', all.some((c) => c.pair), 'Linked cannons', (c) => { drawLink(c, 42, 45, 108, 45, O, P, 10); drawCannon(c, 42, 42, 60, O, { label: 20 }); drawCannon(c, 108, 42, 60, P, { label: 10 }); }, 'Two cannons joined by a bar set off together. Both have to be at the front, and the loop needs room for two.');
+  first('lock', level.locks > 0, 'Locks and keys', (c) => { BLOCKS(c, 14, 20, 15, ['ggg', 'ggg', 'ggg']); drawKey(c, 36.5, 42, 21); drawCannon(c, 110, 42, 64, B, { locked: true }); }, 'A padlocked cannon can’t set off, and holds up the ones behind it. Shoot the block with the key on it to open the lock.');
   first('hard', level.tier === 'hard', 'Hard level!', null, 'Every 5th level is a hard one. The easy-looking move is usually the wrong one.');
   first('super', level.tier === 'super', 'Very hard level!', null, 'Every 10th level is as tough as they come. Expect to need a few goes, and to learn something from each.');
   introCards.length = Math.min(introCards.length, 3);
@@ -1299,12 +1314,12 @@ function showLineup() {
   const step = Math.min(56, 280 / C), row = Math.min(44, 380 / deep), d = Math.min(step * 1.02, row * 1.16), w = step * C, h = row * deep + d * 0.2;
   const pic = art(w, h, (c) => {
     const at = {};
-    level.cols.forEach((col, j) => col.slice(state.heads[j]).forEach((f, r) => { if (f.pair) (at[f.pair] ||= []).push([(j + 0.5) * step, r * row + d * 0.62]); }));
-    for (const [a, b] of Object.values(at).filter((x) => x.length > 1)) drawChain(c, ...a, ...b);
-    level.cols.forEach((col, j) => col.slice(state.heads[j]).forEach((f, r) => drawFrog(c, (j + 0.5) * step, r * row + d * 0.52, d, f.hid && r ? HIDDEN : f.c, { label: f.ammo, locked: !!f.lock && ((state.locked >> f.lock) & 1) === 1 })));
+    level.cols.forEach((col, j) => col.slice(state.heads[j]).forEach((f, r) => { if (f.pair) (at[f.pair] ||= []).push([(j + 0.5) * step, r * row + d * 0.56, f.c]); }));
+    for (const [a, b] of Object.values(at).filter((x) => x.length > 1)) drawLink(c, a[0], a[1], b[0], b[1], a[2], b[2], d * 0.17);
+    level.cols.forEach((col, j) => col.slice(state.heads[j]).forEach((f, r) => drawCannon(c, (j + 0.5) * step, r * row + d * 0.52, d, f.hid && r ? HIDDEN : f.c, { label: f.ammo, locked: !!f.lock && ((state.locked >> f.lock) & 1) === 1 })));
   });
-  ui.show(`<h2>Who’s in line</h2><div class="lineup"><img alt="" width="${Math.round(w)}" height="${Math.round(h)}" src="${pic}"></div>
-    <p class="tip">The top row can go now. Work out who’s in whose way.</p>
+  ui.show(`<h2>The queue</h2><div class="lineup"><img alt="" width="${Math.round(w)}" height="${Math.round(h)}" src="${pic}"></div>
+    <p class="tip">The top row can go now. Work out which is in the way of which.</p>
     <div class="actions"><button class="btn btn-primary" data-action="close">Close</button></div>`);
 }
 
@@ -1356,7 +1371,7 @@ $('restartBtn').addEventListener('click', () => {
   if (state.over === 'won') return;
   sfx('tap');
   if (!moveCount && !aids.undo && !aids.hint && !aids.spot && !state.over) return;
-  ui.show(`<h2>Start again?</h2><p>The picture and all the frogs go back to how they started, and you get your stars, Undos and Hints back.</p>
+  ui.show(`<h2>Start again?</h2><p>The picture and all the cannons go back to how they started, and you get your stars, Undos and Hints back.</p>
     <div class="actions"><button class="btn btn-primary" data-action="restart">Restart level</button>
     <button class="btn btn-soft" data-action="close">Keep going</button></div>`);
 });
@@ -1396,6 +1411,6 @@ if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
 const params = new URLSearchParams(location.search);
 if (location.search) window.history.replaceState(null, '', location.pathname);
 const asked = Number(params.get('level'));
-await loadFrogs();
+await loadCannons();
 if (asked > 0) startLevel(asked);
 else startLevel(save.play ? save.play.n : save.n, true);

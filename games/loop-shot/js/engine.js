@@ -1,33 +1,33 @@
 // Loop Shot: the rules, as plain numbers with no screen.
 //
-// A picture made of coloured blocks sits inside a loop of track. Frogs
-// wait in columns below it. A frog sent onto the loop rides once round the
+// A picture made of coloured blocks sits inside a loop of track. Cannons
+// wait in columns below it. A cannon sent onto the loop rides once round the
 // picture: along the bottom, up the right, back along the top and down the
 // left. At each row or column it passes it looks straight in, and if the
 // first block it sees is its own colour it shoots it. One shot per row or
-// column, and every shot uses one of the frog's shots.
+// column, and every shot uses one of the cannon's shots.
 //
-// A frog that runs out of shots is gone. One that gets all the way round
+// A cannon that runs out of shots is gone. One that gets all the way round
 // with shots left waits in a spot beside the track until it's sent again.
 // If there's no spot free for it, the game is lost. Clear every block to win.
 //
-// Time moves in ticks: a frog takes TPL ticks to pass one row or column.
+// Time moves in ticks: a cannon takes TPL ticks to pass one row or column.
 
 export const TPL = 4;
 export const SLOTS = 5; // waiting spots
-export const BELT = 5; // frogs on the loop at once
+export const BELT = 5; // cannons on the loop at once
 
 // ---- the loop ----------------------------------------------------------------
 
 // The loop round a w by h picture. "Lanes" are the rows and columns as the
-// frog meets them: 0..w-1 along the bottom (left to right), then h up the
+// cannon meets them: 0..w-1 along the bottom (left to right), then h up the
 // right side, w back along the top, and h down the left.
 const tracks = new Map();
 export function trackFor(w, h) {
   const id = w * 100 + h;
   let tr = tracks.get(id);
   if (tr) return tr;
-  // Corners and the space between frogs are a fixed size on screen, so on
+  // Corners and the space between cannons are a fixed size on screen, so on
   // a bigger picture (smaller blocks) they are worth more lanes.
   const nom = 280 / Math.max(w, h * 0.85);
   const corner = Math.max(2, 2 * Math.round(((36 / nom) * TPL) / 2));
@@ -46,7 +46,7 @@ export function trackFor(w, h) {
   const total = t;
   const laneAt = new Int16Array(total + 2).fill(-1);
   for (let i = 0; i < L; i++) laneAt[fireAt[i]] = i;
-  // The next lane a frog at each tick will come to (L once it's past them all).
+  // The next lane a cannon at each tick will come to (L once it's past them all).
   const nextLane = new Int16Array(total + 2).fill(L);
   for (let i = L - 1; i >= 0; i--) for (let k = fireAt[i] - 1; k >= (i ? fireAt[i - 1] : 0); k--) nextLane[k] = i;
   // How each lane looks into the picture: first cell, step, and how many.
@@ -62,7 +62,7 @@ export function trackFor(w, h) {
   return tr;
 }
 
-// The first block a frog sees down a lane (its cell number), or -1.
+// The first block a cannon sees down a lane (its cell number), or -1.
 export function firstBlock(cells, tr, lane) {
   let p = tr.start[lane];
   const d = tr.stride[lane];
@@ -74,9 +74,9 @@ export function firstBlock(cells, tr, lane) {
 
 // level: { w, h, cells, cols, keyAt?, locks?, slots? }
 //   cells: one colour number per block, row by row from the top (0 = none)
-//   cols: the waiting columns, front first. Each frog is
+//   cols: the waiting columns, front first. Each cannon is
 //         { id, c: colour, ammo, hid?: a mystery until it's at the front,
-//           pair?: chained to the other frog with the same number,
+//           pair?: linked to the other cannon with the same number,
 //           lock?: locked until the block holding key number `lock` goes }
 //   keyAt: for each cell, the key it holds (0 = none); locks: how many keys
 export function newGame(level) {
@@ -111,7 +111,7 @@ export const onLoop = (s) => s.belt.length + s.pending.length;
 export const waiting = (s) => { let n = 0; for (const c of s.slots) if (c) n++; return n; };
 export const isLocked = (s, cart) => !!cart.lock && ((s.locked >> cart.lock) & 1) === 1;
 
-// The column whose front frog is chained to the one at the front of column i.
+// The column whose front cannon is linked to the one at the front of column i.
 export function mateCol(s, i) {
   const c = front(s, i);
   if (!c || !c.pair) return -1;
@@ -119,7 +119,7 @@ export function mateCol(s, i) {
   return -1;
 }
 
-// Why the front frog of column i can't set off ('' if it can).
+// Why the front cannon of column i can't set off ('' if it can).
 export function whyNot(s, i) {
   const c = front(s, i);
   if (s.over) return 'over';
@@ -132,8 +132,8 @@ export function whyNot(s, i) {
 
 const live = (c) => ({ id: c.id, c: c.c, ammo: c.ammo });
 
-// Send the front frog of column i (and the one it's chained to) onto the
-// loop. Returns the frogs sent, or null if it can't go.
+// Send the front cannon of column i (and the one it's linked to) onto the
+// loop. Returns the cannons sent, or null if it can't go.
 export function launch(s, i) {
   if (whyNot(s, i)) return null;
   const c = front(s, i);
@@ -148,7 +148,7 @@ export function launch(s, i) {
   return out;
 }
 
-// Send the frog waiting in spot k round again.
+// Send the cannon waiting in spot k round again.
 export function relaunch(s, k) {
   const c = s.slots[k];
   if (!c || s.over || onLoop(s) >= s.cap) return null;
@@ -164,11 +164,11 @@ export function addSlot(s) {
 }
 
 // Move time on by one tick. ev, if given, collects what happened:
-//   { t: 'enter', id }                 a frog set off
+//   { t: 'enter', id }                 a cannon set off
 //   { t: 'shot', id, cell, c, pos }    a block was shot
 //   { t: 'key', lock, cell }           that block held a key
-//   { t: 'empty', id, pos }            a frog used its last shot
-//   { t: 'park', id, slot }            a frog came round to wait
+//   { t: 'empty', id, pos }            a cannon used its last shot
+//   { t: 'park', id, slot }            a cannon came round to wait
 //   { t: 'lost', id }                  ... and there was no spot for it
 //   { t: 'won' }
 export function step(s, ev) {
@@ -234,7 +234,7 @@ export function settle(s) {
 // ---- what can be done ------------------------------------------------------------
 
 // Everything that can be done now: { k: 'c', i } sends the front of column
-// i, { k: 's', i } sends the frog waiting in spot i.
+// i, { k: 's', i } sends the cannon waiting in spot i.
 export function moves(s) {
   const out = [];
   for (let k = 0; k < s.slots.length; k++) if (s.slots[k]) out.push({ k: 's', i: k });

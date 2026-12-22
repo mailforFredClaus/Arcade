@@ -1,4 +1,4 @@
-// Loop Shot: what things look like. Blocks, frogs and the colours of the room.
+// Loop Shot: what things look like. Blocks, cannons and the colours of the room.
 // Everything here is drawn once and kept, so a frame of the game is mostly
 // a matter of putting pictures down.
 
@@ -20,22 +20,23 @@ export const RIM = RGB.map((c) => c && css(deep(c, 0.72)));
 
 // ---- rooms ------------------------------------------------------------------------------
 
-// The colours of the room change every few levels, and the hard levels have
-// rooms of their own. h: hue, s: how strong.
+// A quiet slate room, so that the picture is what shines. The track and the
+// buttons change colour every few levels, and the hard levels have colours of
+// their own. h: hue, s: how strong.
 const ROOMS = [[250, 1], [212, 1.05], [178, 0.85], [318, 0.85], [228, 1.1], [272, 1.1], [196, 0.95]];
 export function roomFor(level) {
   const [h, s] = level.tier === 'super' ? [286, 0.95] : level.tier === 'hard' ? [345, 1] : ROOMS[Math.floor((level.n - 1) / 5) % ROOMS.length];
   const hue = (dh, sat, l, a = 1) => `hsla(${h + dh}, ${sat * s}%, ${l}%, ${a})`;
+  const slate = (dh, sat, l) => `hsl(${248 + dh}, ${sat}%, ${l}%)`;
   const gold = level.tier === 'super';
   return {
-    sky: [hue(-8, 40, 56), hue(0, 36, 43), hue(10, 40, 29)],
-    floor: [hue(0, 25, 42), hue(4, 27, 36)],
-    well: hue(6, 34, 24, 0.55),
-    bed: [hue(4, 34, 32), hue(4, 32, 38)],
+    sky: [slate(-4, 19, 38), slate(0, 18, 33), slate(8, 24, 24)],
+    floor: [slate(0, 17, 29), slate(0, 17, 33)],
+    bed: [hue(2, 30, 37), hue(2, 30, 41)],
     slat: hue(0, 50, 80, 0.13),
     arrow: hue(0, 70, 88, 0.42),
     rim: gold ? ['#fff0b0', '#f3b93a', '#a8650f'] : [hue(-6, 90, 90), hue(0, 62, 70), hue(6, 44, 42)],
-    socket: [hue(6, 36, 23), hue(4, 32, 34)],
+    socket: [slate(2, 28, 20), slate(0, 26, 25)],
     edge: hue(0, 60, 86, 0.3),
     pad: hue(0, 60, 88, 0.16),
     text: hue(0, 80, 92),
@@ -99,30 +100,32 @@ export function block(c, s) {
   return k;
 }
 
-// ---- frogs -------------------------------------------------------------------------------
+// ---- cannons -------------------------------------------------------------------------------
 
-// The sheet (see tools/loop-shot/frog.browser.js) has a frog from 16 sides:
-// its light and shade in the top half, its eyes and shine in the bottom.
+// The sheet (see tools/loop-shot/cannon.browser.js) has a cannon from 16 sides:
+// its light and shade, below that its shine, and below that the parts that
+// are the same whatever its colour (wheels, wood and brass).
 const SIZE = 176, SHEET = SIZE * 4;
-export const HIDDEN = 0; // the "colour" of a frog that's keeping it to itself
-let shade = null, shine = null;
-const frogs = new Map();
+export const HIDDEN = 0; // the "colour" of a cannon that's keeping it to itself
+let shade = null, shine = null, fixed = null;
+const cannons = new Map();
 
-export async function loadFrogs() {
+export async function loadCannons() {
   const img = new Image();
-  img.src = new URL('../img/frog.webp', import.meta.url).href;
+  img.src = new URL('../img/cannon.webp', import.meta.url).href;
   await img.decode();
   const k = document.createElement('canvas');
   k.width = SHEET;
-  k.height = SHEET * 2;
+  k.height = SHEET * 3;
   const g = k.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0);
   shade = g.getImageData(0, 0, SHEET, SHEET).data;
   shine = g.getImageData(0, SHEET, SHEET, SHEET).data;
+  fixed = g.getImageData(0, SHEET * 2, SHEET, SHEET).data;
 }
 
 function sheetFor(c) {
-  let k = frogs.get(c);
+  let k = cannons.get(c);
   if (k) return k;
   k = document.createElement('canvas');
   k.width = k.height = SHEET;
@@ -139,21 +142,22 @@ function sheetFor(c) {
     const a = shade[i + 3];
     if (!a) continue;
     const v = shade[i] * 3, s = Math.max(0, (shine[i] - 62) / 193);
-    for (let j = 0; j < 3; j++) o[i + j] = ramp[v + j] + (255 - ramp[v + j]) * s;
+    const p = fixed[i + 3] / 255;
+    for (let j = 0; j < 3; j++) { const own = ramp[v + j] + (255 - ramp[v + j]) * s; o[i + j] = own + (fixed[i + j] - own) * p; }
     o[i + 3] = a;
   }
   g.putImageData(out, 0, 0);
-  frogs.set(c, k);
+  cannons.set(c, k);
   return k;
 }
 // Have these colours ready (and let go of ones that aren't wanted).
-export function readyFrogs(colours) {
-  for (const c of [...frogs.keys()]) if (!colours.has(c)) frogs.delete(c);
+export function readyCannons(colours) {
+  for (const c of [...cannons.keys()]) if (!colours.has(c)) cannons.delete(c);
   for (const c of colours) sheetFor(c);
 }
 
-// Frogs cut out at the size they're wanted. (Shrinking them off the sheet
-// for every frame is slow. A frog in the middle of a jump keeps changing
+// Cannons cut out at the size they're wanted. (Shrinking them off the sheet
+// for every frame is slow. A cannon in the middle of a jump keeps changing
 // size, so it does come straight off the sheet.)
 const cuts = new Map();
 function cut(c, f, px) {
@@ -171,12 +175,13 @@ function cut(c, f, px) {
   return k;
 }
 
-// A frog of colour c about x, y, on canvas g. d: how big. o:
+// A cannon of colour c about x, y, on canvas g. d: how big. o:
 //   ang: which way it faces (radians, 0 is right; up if not given)
 //   label: the number on its back    kick: 0..1, just fired
 //   sx, sy: squash and stretch       alpha, locked, noShadow
+//   faint: its number is held back a bit, for those further down the line
 //   px: how many of the screen's own pixels d comes to, for a size that's used a lot
-export function drawFrog(g, x, y, d, c, o = {}) {
+export function drawCannon(g, x, y, d, c, o = {}) {
   const ang = o.ang ?? -Math.PI / 2, turn = ((ang + Math.PI / 2) / TAU + 2) % 1, f = Math.round(turn * 16) % 16;
   const sx = o.sx || 1, sy = o.sy || 1, fx = Math.cos(ang), fy = Math.sin(ang), kick = o.kick || 0;
   g.save();
@@ -196,18 +201,18 @@ export function drawFrog(g, x, y, d, c, o = {}) {
   }
   const label = c === HIDDEN ? '?' : o.label;
   if (label !== undefined && label !== '') {
-    // On its back, clear of the eyes whichever way it faces.
-    const text = String(label), size = d * (text.length > 2 ? 0.27 : 0.335) * (1 + 0.25 * kick);
-    const tx = -fx * d * 0.07, ty = fy > 0.35 ? -d * 0.13 * fy : d * 0.05;
+    // On the barrel, clear of the muzzle whichever way it faces.
+    const text = String(label), size = d * (text.length > 2 ? 0.25 : 0.31) * (1 + 0.25 * kick);
+    const tx = -fx * d * 0.07, ty = fy > 0.35 ? -d * 0.12 * fy : d * 0.05;
     g.font = `900 ${size.toFixed(1)}px ${FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    g.lineWidth = size * 0.3;
+    g.lineWidth = size * 0.26;
     g.strokeStyle = c ? RIM[c] : '#2c2850';
     g.strokeText(text, tx, ty + size * 0.09);
     g.strokeText(text, tx, ty);
-    g.fillStyle = c ? '#fff' : '#ffe38a';
+    g.fillStyle = !c ? '#ffe38a' : o.faint ? 'rgba(255, 255, 255, .66)' : '#fff';
     g.fillText(text, tx, ty);
   }
   if (o.locked) drawPadlock(g, 0, d * 0.03, d * 0.72);
@@ -274,26 +279,16 @@ export function drawPadlock(g, x, y, s) {
   g.restore();
 }
 
-// A chain between two frogs.
-export function drawChain(g, ax, ay, bx, by) {
-  const n = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay) / 9)), ang = Math.atan2(by - ay, bx - ax);
+// The bar between two linked cannons: half in the one's colour, half in the other's.
+export function drawLink(g, ax, ay, bx, by, ca, cb, w = 9) {
+  const mx = (ax + bx) / 2, my = (ay + by) / 2;
+  const line = (x0, y0, x1, y1, width, style, cap = 'butt') => { g.lineWidth = width; g.strokeStyle = style; g.lineCap = cap; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
   g.save();
-  g.lineCap = 'round';
-  for (let i = 0; i <= n; i++) {
-    const x = ax + ((bx - ax) * i) / n, y = ay + ((by - ay) * i) / n;
-    g.save();
-    g.translate(x, y);
-    g.rotate(ang);
-    g.lineWidth = 5.4;
-    g.strokeStyle = 'rgba(24, 16, 58, .85)';
-    g.beginPath();
-    g.ellipse(0, 0, 5.4, i % 2 ? 0.6 : 3.4, 0, 0, TAU);
-    g.stroke();
-    g.lineWidth = 2.8;
-    g.strokeStyle = i % 2 ? '#aeb4d6' : '#e9ecff';
-    g.stroke();
-    g.restore();
-  }
+  line(ax, ay + w * 0.45, bx, by + w * 0.45, w, 'rgba(16, 10, 40, .4)');
+  line(ax, ay, bx, by, w + 2.5, '#1d1932', 'round');
+  line(ax, ay, mx, my, w, PALETTE[ca]);
+  line(mx, my, bx, by, w, PALETTE[cb]);
+  line(ax, ay - w * 0.2, bx, by - w * 0.2, w * 0.24, 'rgba(255, 255, 255, .5)');
   g.restore();
 }
 

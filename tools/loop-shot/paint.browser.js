@@ -25,6 +25,8 @@
   const BACK = {
     open: () => 0,
     plain: (x, y, w, h, c) => c[0],
+    // One colour giving way to the next in a scatter of specks.
+    fade: (x, y, w, h, c, o) => { const k = (o.dir === 'h' ? (x + 0.5) / w : (y + 0.5) / h) * c.length - 0.5, i = Math.floor(k), t = (k - i - 0.5) * 1.5 + 0.5; return c[Math.max(0, Math.min(c.length - 1, i + (noise(x, y, 21) < t ? 1 : 0)))]; },
     // Bands of sky, each edge stepped so it isn't a ruler line.
     bands: (x, y, w, h, c, o) => { const wob = Math.round(1.3 * Math.sin((x + (o.phase || 0)) * (o.freq || 0.55)) + 0.7 * Math.sin(x * 1.3 + 2)); const v = (y + wob + 0.5) / h; let i = 0; const at = o.at || c.map((_, k) => (k + 1) / c.length); while (i < c.length - 1 && v > at[i]) i++; return c[i]; },
     rays: (x, y, w, h, c, o) => { const cx = (o.cx ?? 0.5) * w, cy = (o.cy ?? 0.5) * h, n = o.n || 12; let a = Math.atan2(y + 0.5 - cy, x + 0.5 - cx) / TAU + 1 + (o.turn || 0) / n; return c[Math.floor(a * n + 1e-6) % c.length]; },
@@ -58,6 +60,7 @@
     else if (s.t === 'hill') { g.moveTo(-1, H + 1); for (let x = -1; x <= W + 1; x += 0.5) g.lineTo(x, s.y + s.amp * Math.sin(x * s.f + (s.ph || 0)) + (s.amp2 || 0) * Math.sin(x * s.f * 2.3 + 1)); g.lineTo(W + 1, H + 1); }
     else if (s.t === 'peak') { g.moveTo(s.x - s.w / 2, s.y); g.lineTo(s.x, s.y - s.h); g.lineTo(s.x + s.w / 2, s.y); }
     else if (s.t === 'star') { g.rect(Math.floor(s.x), Math.floor(s.y) - 1, 1, 3); g.rect(Math.floor(s.x) - 1, Math.floor(s.y), 3, 1); }
+    else if (s.t === 'bits') s.rows.forEach((row, j) => [...row].forEach((q, i) => { if (q === 'x') g.rect(Math.floor(s.x) + i, Math.floor(s.y) + j, 1, 1); }));
     else if (s.t === 'dot') g.rect(Math.floor(s.x), Math.floor(s.y), s.s || 1, s.s || 1);
     if (s.t === 'line') { g.lineWidth = s.lw; g.lineCap = 'round'; g.moveTo(s.p[0][0], s.p[0][1]); for (const q of s.p.slice(1)) g.lineTo(q[0], q[1]); g.stroke(); } else g.fill();
     if (s.t === 'star') { g.fillStyle = P[s.mid || s.c]; g.fillRect(Math.floor(s.x), Math.floor(s.y), 1, 1); }
@@ -115,6 +118,18 @@
       if (it.line) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         if (solid[y * w + x]) continue;
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && solid[yy * w + xx]) { cells[y * w + x] = it.line; break; } }
+      }
+    }
+    // Light and shade: [colour, shade, how deep] turns that much of a colour's
+    // lower right edge, where it meets bare floor, into the shade. A depth
+    // below zero does the upper left edge, for the light.
+    for (const [c, to, deep] of scene.shade || []) {
+      const was = cells.slice(), step = deep < 0 ? -1 : 1, bare = (x, y) => x < 0 || y < 0 || x >= w || y >= h || !was[y * w + x];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (was[y * w + x] !== c) continue;
+        for (let k = 1; k <= Math.abs(deep); k++) {
+          if (bare(x + k * step, y + k * step) || (k <= Math.abs(deep) * 0.7 && (bare(x + k * step, y) || bare(x, y + k * step)))) { cells[y * w + x] = to; break; }
+        }
       }
     }
     return { w, h, cells: Array.from(cells) };
