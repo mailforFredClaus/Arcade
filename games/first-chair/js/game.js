@@ -1,0 +1,963 @@
+// First Chair: the screen. The map of the country, the trail map and its
+// panel, and skiing itself: the camera, the controls (keyboard, S Pen, thumbs)
+// and everything that's shown or heard on the way down.
+
+import { store, settings, sfx, haptic, unlockAudio, registerOffline, lockViewport } from '../../../shared/arcade.js';
+import { cards, switchRow, toast, confetti, ICON } from '../../../shared/ui.js';
+import { loadResort } from './data.js';
+import { Mountain, LEVELS, lengthOf } from './mountain.js';
+import { Run, DT, blank, makeCourse, medals, medalFor, raceable } from './engine.js';
+import { Stage, M, rgb } from './gl.js';
+import { buildShapes, drawSkier, drawYeti, crowdLook, LOOKS } from './models.js';
+import { TrailMap } from './map.js';
+import { RESORTS } from '../resorts/index.js';
+import { STATES, PINS } from './usa.js';
+import { conditions, skyOf, timeOf, sayWeather } from './weather.js';
+import { rush, hush, music } from './sound.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), lerp = (a, b, k) => a + (b - a) * k;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const svg = (d, w = 2.6) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I = {
+  map: svg('<path d="M9 4 3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500z"/><path d="M9 4v13.500M15 6.500V20"/>'), pause: svg('<path d="M8 5v14M16 5v14"/>', 4), full: svg('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  coat: svg('<path d="M8.500 3.500 4 6.500 3 13l3 .5V20.500h12v-7l3-.5-1-6.500-4.500-3-3.500 3z"/><path d="M12 6.500v14"/>', 2.2), pen: svg('<path d="M4 20l1.200-4.800L16.500 4l3.500 3.500L8.800 18.800z"/>', 2.2),
+};
+const STAMPS = [
+  ['trails', 'Local', 'Ski ten trails here', '<path d="M5 20 10 6l4 8 5-10"/>'], ['bottom', 'Top to bottom', 'Race the longest way down', '<path d="M12 3v17M6 14l6 6 6-6"/>'],
+  ['gold', 'Gold', 'Win a gold medal here', '<circle cx="12" cy="14" r="6"/><path d="M9 8 6 2M15 8l3-6"/>'], ['lifts', 'Uphill', 'Ride three different lifts', '<path d="M3 7 21 3M12 5v6M7 11h10v7H7z"/>'],
+  ['trick', 'Airborne', 'Land one trick for 1,500', '<path d="M4 17a8 8 0 1 1 5 3M9 20l-5-3M9 20l1-5"/>'], ['speed', 'Rocket', 'Reach 70 mph (113 km/h)', '<path d="M4 17a8 8 0 1 1 16 0M12 17l5-6"/>'],
+  ['yeti', 'Yeti', 'Leave the resort, meet him, get away', '<path d="M5 20V10a7 7 0 0 1 14 0v10M9 11h.1M15 11h.1M9 16h6"/>'],
+];
+
+// ---- what's kept ---------------------------------------------------------------------
+
+const S = Object.assign({ res: {}, look: 'classic', been: ['gore', 'abasin', 'copper', 'eldora'], last: 'gore', opt: {} }, store.get('firstchair', {}));
+S.opt = Object.assign({ sky: 'live', time: 'noon', metric: false, music: true, runs: 0 }, S.opt);
+const save = () => store.set('firstchair', S);
+const none = () => ({ trails: [], lifts: [], best: {}, stamps: [], lines: [] });
+const mine = (id) => (S.res[id] ||= none()), seen = (id) => S.res[id] || none();
+const byId = Object.fromEntries(RESORTS.map((r) => [r.id, r]));
+const totals = () => {
+  let trails = 0, medalsN = 0, golds = 0, stamps = 0;
+  for (const r of Object.values(S.res)) { trails += r.trails.length; stamps += r.stamps.length; for (const b of Object.values(r.best)) { if (b.m) medalsN++; if (b.m === 3) golds++; } }
+  return { trails, medals: medalsN, golds, stamps };
+};
+const us = () => !S.opt.metric;
+const feet = (m) => (us() ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`);
+const miles = (m) => (us() ? (m < 400 ? `${Math.round(m * 3.281 / 10) * 10} ft` : `${(m / 1609).toFixed(1)} mi`) : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+const pace = (v) => Math.round(v * (us() ? 2.237 : 3.6));
+const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const SHAPES = ['<circle cx="10" cy="10" r="7"/>', '<path d="M3.500 3.500h13v13h-13z"/>', '<path d="M10 1l7.500 9-7.500 9-7.500-9z"/>', '<path d="M8 1l6.800 9L8 19 1.200 10zM22 1l6.800 9L22 19 15.200 10z"/>'];
+const mark = (l) => `<svg class="mark l${l}" viewBox="0 0 ${l === 3 ? 30 : 20} 20" role="img" aria-label="${LEVELS[l].name}">${SHAPES[l]}</svg>`;
+
+// ---- the stage -------------------------------------------------------------------------
+
+const canvas = $('stage');
+let stage;
+try { stage = new Stage(canvas); buildShapes(stage); } catch (e) { $('waitText').textContent = 'This game needs a browser with WebGL 2.'; throw e; }
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); location.reload(); });
+
+let screen = 'home', here = byId[S.last] || RESORTS[0], mtn = null, map = null, run = null, lift = null, paused = false, sky = null, busy = false;
+const show = (name) => {
+  screen = document.body.dataset.screen = name;
+  $('home').hidden = name !== 'home';
+  $('map').hidden = name !== 'map';
+  $('hud').hidden = name !== 'ride' && name !== 'lift';
+  document.body.classList.toggle('lift', name === 'lift');
+};
+
+const ui = cards({
+  resume: () => resume(), again: () => { ui.close(); again(); }, map: () => { ui.close(); toMap(); }, back: () => { ui.close(); toHome(); },
+  relift: () => { ui.close(); const l = nearLift(); if (l) ride(l); else toMap(); },
+  look: (el) => { S.look = el.dataset.id; save(); looks(); }, credits: () => credits(), settings: () => options(), on: () => { ui.close(); paused = false; run.course = null; },
+  units: () => { S.opt.metric = !S.opt.metric; save(); options(); refresh(); }, music: () => { S.opt.music = !S.opt.music; save(); options(); tune(); },
+  setting: () => tune(),
+});
+const tune = () => music(S.opt.music && settings.sound && (screen === 'ride' || screen === 'lift') && !paused);
+const refresh = () => { if (screen === 'home') home(); if (screen === 'map') { panel(); } };
+
+// ---- the country --------------------------------------------------------------------------
+
+const land = STATES.map(([name, rings]) => ({ name, path: new Path2D(rings.map((r) => 'M' + r.reduce((s, v, i) => s + (i % 2 ? ',' : i ? 'L' : '') + v, '') + 'Z').join('')) }));
+let pins = [], usa = { k: 1, x: 0, y: 0 };
+
+// Colorado and New England are crowded: pins push each other apart, and each
+// keeps a line back to where the mountain really is.
+function layPins() {
+  const c = $('usa'), w = c.clientWidth, h = c.clientHeight, gap = clamp(w / 24, 18, 36);
+  usa.k = Math.min((w - 40) / 975, (h - 20) / 600);
+  usa.x = (w - 975 * usa.k) / 2; usa.y = (h - 600 * usa.k) / 2;
+  pins = RESORTS.map((r) => { const [x, y] = PINS[r.id], tx = usa.x + x * usa.k, ty = usa.y + y * usa.k; return { r, tx, ty, x: tx, y: ty, mine: S.been.includes(r.id) }; });
+  for (let n = 0; n < 260; n++) {
+    for (const a of pins) for (const b of pins) {
+      if (a === b) continue;
+      const dx = a.x - b.x || .01, dy = a.y - b.y || .01, d = Math.hypot(dx, dy), need = gap * (a.mine || b.mine ? 1.12 : 1);
+      if (d < need) { const p = (need - d) / 2 / d; a.x += dx * p; a.y += dy * p; b.x -= dx * p; b.y -= dy * p; }
+    }
+    for (const a of pins) { a.x += (a.tx - a.x) * .04; a.y += (a.ty - a.y) * .04; a.x = clamp(a.x, 24, w - 24); a.y = clamp(a.y, 24, h - 24); }
+  }
+}
+
+let overPin = null;
+function drawCountry() {
+  const c = $('usa'), dpr = Math.min(devicePixelRatio || 1, 2), w = c.clientWidth, h = c.clientHeight, g = c.getContext('2d');
+  if (!w) return;
+  c.width = w * dpr; c.height = h * dpr;
+  layPins();
+  g.setTransform(dpr * usa.k, 0, 0, dpr * usa.k, dpr * usa.x, dpr * usa.y);
+  g.lineJoin = 'round';
+  g.save(); g.translate(0, 7); g.fillStyle = 'rgba(60,96,140,.38)'; for (const s of land) g.fill(s.path); g.restore();
+  for (const s of land) { g.fillStyle = s.name === (STATE[here.state] || '') ? '#fff3c4' : '#fbfdff'; g.fill(s.path); g.strokeStyle = '#b9cfe6'; g.lineWidth = 1.1 / usa.k; g.stroke(s.path); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const p of pins) if (Math.hypot(p.x - p.tx, p.y - p.ty) > 7) {
+    g.strokeStyle = 'rgba(20,33,61,.45)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(p.tx, p.ty); g.lineTo(p.x, p.y); g.stroke();
+    g.fillStyle = '#14213d'; g.beginPath(); g.arc(p.tx, p.ty, 2.6, 0, 7); g.fill();
+  }
+  const order = [...pins].sort((a, b) => (a.r === here) - (b.r === here) || a.mine - b.mine);
+  for (const p of order) {
+    const on = p.r === here, r = (on ? 21 : p.mine ? 17 : 13) * clamp(w / 640, .62, 1);
+    g.fillStyle = on ? '#14213d' : p.mine ? '#ef4d3c' : '#5d86b8';
+    g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+    g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+    // A little mountain with snow on it.
+    const k = r * .62;
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(p.x - k, p.y + k * .6); g.lineTo(p.x - k * .1, p.y - k * .8); g.lineTo(p.x + k * .32, p.y - k * .12); g.lineTo(p.x + k * .55, p.y - k * .4); g.lineTo(p.x + k * 1.05, p.y + k * .6); g.closePath(); g.fill();
+  }
+  const say = (p, on) => {
+    g.font = `${on ? 800 : 600} ${on ? 23 : 18}px "Barlow Condensed", sans-serif`;
+    const tw = g.measureText(p.r.name).width, o = on ? 40 : 31;
+    // Wherever round the pin it covers the fewest others.
+    let x = 0, y = 0, least = 1e9;
+    for (const [a, b] of [[p.x, p.y - o], [p.x, p.y + o], [p.x - tw / 2 - o + 2, p.y], [p.x + tw / 2 + o - 2, p.y]]) {
+      let bad = Math.max(0, tw / 2 + 12 - a, a - w + tw / 2 + 12) + Math.max(0, 24 - b, b - h + 24);
+      for (const q of pins) if (q !== p && Math.abs(q.x - a) < tw / 2 + 24 && Math.abs(q.y - b) < 30) bad += 40;
+      if (bad < least) { least = bad; x = a; y = b; }
+    }
+    x = clamp(x, tw / 2 + 10, w - tw / 2 - 10);
+    g.fillStyle = on ? '#14213d' : 'rgba(255,255,255,.95)'; g.beginPath(); g.roundRect(x - tw / 2 - 9, y - 15, tw + 18, 30, 8); g.fill();
+    g.fillStyle = on ? '#fff' : '#14213d'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(p.r.name, x, y + 1);
+  };
+  const at = pins.find((p) => p.r === here);
+  if (overPin && overPin.r !== here) { const o = pins.find((p) => p.r === overPin.r); if (o) say(o, false); }
+  if (at) say(at, true);
+}
+const STATE = { CA: 'California', OR: 'Oregon', WA: 'Washington', AK: 'Alaska', ID: 'Idaho', WY: 'Wyoming', MT: 'Montana', UT: 'Utah', CO: 'Colorado', NM: 'New Mexico', MN: 'Minnesota', MI: 'Michigan', WV: 'West Virginia', PA: 'Pennsylvania', NY: 'New York', VT: 'Vermont', NH: 'New Hampshire', ME: 'Maine' };
+
+const pinAt = (e) => { const b = $('usa').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, d = 34; for (const p of pins) { const q = Math.hypot(p.x - x, p.y - y); if (q < d) { d = q; best = p; } } return best; };
+$('usa').addEventListener('pointermove', (e) => { const p = pinAt(e); if (p?.r !== overPin?.r) { overPin = p; drawCountry(); } });
+$('usa').addEventListener('pointerdown', (e) => { const p = pinAt(e); if (!p) return; sfx('tap'); if (p.r === here) enter(here); else pick(p.r); });
+
+function stampRow(r) { const got = seen(r.id).stamps; return `<div class="stamps">${STAMPS.map(([id, n, , d]) => `<div><i class="${got.includes(id) ? 'got' : ''}">${svg(d, 2.2)}</i><span>${n}</span></div>`).join('')}</div>`; }
+
+function pick(r) { here = r; S.last = r.id; save(); home(); }
+
+function order() { const b = S.been.map((id) => byId[id]).filter(Boolean); return [...b, ...RESORTS.filter((r) => !b.includes(r))]; }
+
+function home() {
+  const r = here, my = seen(r.id), t = totals(), n = r.mix.reduce((a, b) => a + b, 0) || 1, been = S.been.includes(r.id);
+  $('tally').innerHTML = `<span><b>${t.trails}</b> trails skied</span><span><b>${t.medals}</b> medals</span><span><b>${t.stamps}</b> stamps</span>`;
+  $('resort').innerHTML = `<h2>${esc(r.name)}</h2><div class="where">${esc(r.town)}, ${STATE[r.state]}</div><div class="now" id="now"></div>
+    <div class="facts"><div><b>${feet(r.top)}</b><span>summit</span></div><div><b>${feet(r.top - r.low)}</b><span>vertical</span></div><div><b>${r.lifts}</b><span>lifts</span></div>
+    <div><b>${r.trails}</b><span>named trails</span></div><div><b>${us() ? Math.round(r.km * .621) : r.km}</b><span>${us() ? 'miles' : 'km'} of trail</span></div><div><b>${my.trails.length}</b><span>you've skied</span></div></div>
+    <div class="mix">${r.mix.map((v, i) => `<i class="b${i}" style="flex:${v}"></i>`).join('')}</div><div class="mix-key">${r.mix.map((v, i) => `<span>${mark(i)} ${Math.round(v / n * 100)}%</span>`).join('')}</div>
+    ${stampRow(r)}<button class="go" id="enter">Ski ${esc(r.name)}</button><button class="been ${been ? 'on' : ''}" id="been">${been ? '♥ I\'ve skied here for real' : '♡ I\'ve skied here for real'}</button>`;
+  $('enter').onclick = () => { sfx('tap'); enter(r); };
+  $('been').onclick = () => { sfx('tap'); S.been = been ? S.been.filter((x) => x !== r.id) : [...S.been, r.id]; save(); home(); };
+  $('strip').innerHTML = order().map((o) => `<button data-id="${o.id}" class="${S.been.includes(o.id) ? 'mine' : ''} ${o === r ? 'on' : ''}"><b>${esc(o.name)}</b><span>${o.state} · ${seen(o.id).trails.length} of ${o.trails}</span></button>`).join('');
+  drawCountry();
+  report(r).then((w) => { if (here === r && $('now')) $('now').textContent = w ? `${w.old ? 'Last seen' : 'Right now'}: ${sayWeather(w, us())}` : ''; });
+}
+$('strip').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; sfx('tap'); const x = $('strip').scrollLeft; pick(byId[b.dataset.id]); $('strip').scrollLeft = x; });
+const report = (r) => (S.opt.sky === 'live' || S.opt.time === 'live' ? conditions(r) : Promise.resolve(null));
+
+function toHome() {
+  leaveMap();
+  run = lift = null; stage.signs = null; stage.track = null; hush();
+  show('home'); tune(); home();
+}
+
+async function enter(r) {
+  if (busy) return;
+  busy = true;
+  here = r; S.last = r.id; save();
+  $('waitText').textContent = `Heading up to ${r.name}`;
+  $('wait').classList.remove('off');
+  try {
+    if (mtn?.id !== r.id) {
+      const [data] = await Promise.all([loadResort(r.id), new Promise((f) => setTimeout(f, 60))]);
+      mtn = new Mountain(data);
+      stage.setMountain(mtn);
+      mtn.courses = new Map();
+      signs = new Map();
+      mtn.woodsReady = false;
+    }
+    sky = await Promise.race([report(r), new Promise((f) => setTimeout(() => f(null), 1200))]);
+    light();
+    toMap(true);
+  } catch (e) {
+    console.error(e);
+    toast(`${r.name} wouldn't open. Check the connection and try again.`, 3500);
+  }
+  $('wait').classList.add('off');
+  busy = false;
+}
+
+const SKIES = ['live', 'clear', 'cloudy', 'snow'], TIMES = ['live', 'morning', 'noon', 'sunset', 'night'];
+const SAY = { live: 'Live', clear: 'Clear', cloudy: 'Cloudy', snow: 'Snowing', morning: 'Morning', noon: 'Midday', sunset: 'Sunset', night: 'Night' };
+let weather = 'clear';
+function light() {
+  weather = S.opt.sky === 'live' ? skyOf(sky) : S.opt.sky;
+  stage.setLight(S.opt.time === 'live' ? timeOf(sky) : S.opt.time, weather);
+  $('skyBtn').textContent = `Sky: ${SAY[S.opt.sky]}`;
+  $('timeBtn').textContent = `Time: ${SAY[S.opt.time]}`;
+  $('mapSky').textContent = sky ? sayWeather(sky, us()) : `${here.town}, ${here.state}`;
+}
+
+// ---- the trail map ---------------------------------------------------------------------------
+
+let tab = 'trails', picked = null;
+const TABS = [['trails', 'Trails'], ['lifts', 'Lifts'], ['lines', 'My lines'], ['stamps', 'Stamps']];
+
+function leaveMap() { map?.close(); map = null; }
+
+function toMap(fresh = false) {
+  const spot = run && !fresh ? [run.x, run.z] : null;
+  run = lift = null; paused = false; stage.signs = null; stage.track = null; hush();
+  leaveMap();
+  show('map'); tune();
+  $('mapName').textContent = here.name;
+  map = new TrailMap(mtn, canvas, $('over'), { pick: choose, hover: (h) => { canvas.style.cursor = h ? 'pointer' : ''; if (h) hovered(h); }, drawn: (p) => drawn(p), bad: () => toast('Draw a longer line that runs downhill') });
+  map.skied = new Set(mine(here.id).trails);
+  if (spot) { map.go = { ...map.go, x: spot[0], z: spot[1], dist: Math.min(map.go.dist, 2600) }; map.cam = { ...map.go }; }
+  picked = null;
+  if (fresh) tab = 'trails';
+  $('find').value = '';
+  drawing(false);
+  panel();
+  if (fresh && !S.opt.seenMap) { S.opt.seenMap = true; save(); toast('Tap a trail to see it. Draw on the mountain with the S Pen to make your own.', 5200); }
+}
+
+const hovered = (h) => { if (!picked && h.trail) $('find').placeholder = h.trail.name; };
+const drawing = (on) => { if (!map) return; map.drawMode = on; $('drawBtn').classList.toggle('on', on); $('drawBtn').innerHTML = `${I.pen}${on ? 'Drawing: finger draws' : 'Draw a line'}`; };
+$('drawBtn').onclick = () => { sfx('tap'); drawing(!map.drawMode); if (map.drawMode) toast('Draw from high to low. The S Pen always draws, without this button.', 3200); };
+$('viewBtn').onclick = () => { sfx('tap'); map.home(); };
+$('skyBtn').onclick = async () => { sfx('tap'); S.opt.sky = SKIES[(SKIES.indexOf(S.opt.sky) + 1) % 4]; save(); if (S.opt.sky === 'live' && !sky) sky = await report(here); light(); };
+$('timeBtn').onclick = async () => { sfx('tap'); S.opt.time = TIMES[(TIMES.indexOf(S.opt.time) + 1) % 5]; save(); if (S.opt.time === 'live' && !sky) sky = await report(here); light(); };
+$('mapBack').onclick = () => { sfx('tap'); toHome(); };
+$('find').addEventListener('input', () => { tab = 'trails'; panel(); });
+$('find').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { $('list').querySelector('.item')?.click(); $('find').blur(); } if (e.key === 'Escape') { $('find').value = ''; $('find').blur(); panel(); } });
+
+function panel() {
+  const my = mine(here.id), q = $('find').value.trim().toLowerCase();
+  $('tabs').innerHTML = TABS.map(([id, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('');
+  document.querySelector('.find').hidden = tab !== 'trails';
+  let h = '';
+  if (tab === 'trails') {
+    const all = [...mtn.named.values()].filter((t) => t.name.toLowerCase().includes(q)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+    if (!q) h += item({ top: 1 }, '<i class="mark" style="color:#ef4d3c">★</i>', 'Top to bottom', my.best.top, 'the longest way down');
+    h += all.map((t) => item({ trail: t.name }, mark(t.level), t.name, my.best[t.name], my.trails.includes(t.name) ? 'skied' : '')).join('') || `<div class="empty">No trail called “${esc(q)}” here.</div>`;
+  } else if (tab === 'lifts') {
+    h = mtn.lines.map((l) => item({ lift: l.id }, `<i class="mark" style="color:#e5372c">${l.kind === 'drag' ? '↗' : '⇈'}</i>`, l.name, null, `${my.lifts.includes(l.name) ? 'ridden · ' : ''}${feet(l.rise)}`)).join('');
+  } else if (tab === 'lines') {
+    h = my.lines.map((l, i) => item({ line: i }, '<i class="mark" style="color:#ff2d87">✎</i>', l.name, my.best[`line:${l.id}`], miles(lengthOf(l.p)))).join('') || '<div class="empty">Draw a line down the mountain with the S Pen and it becomes a race, with gates and medal times. The ones you keep are listed here.</div>';
+  } else h = STAMPS.map(([id, n, how, d]) => `<div class="goal"><div class="stamps" style="grid-template-columns:1fr"><i class="${my.stamps.includes(id) ? 'got' : ''}">${svg(d, 2.2)}</i></div><div><b>${n}</b><br><span>${how}</span></div></div>`).join('');
+  $('list').innerHTML = h;
+  detail();
+}
+const item = (d, m, name, best, note) => {
+  const [k, v] = Object.entries(d)[0], on = picked && picked[k] !== undefined && (k === 'trail' ? picked.trail.name === v : k === 'lift' ? picked.lift.id === v : k === 'line' ? picked.line === v : true);
+  return `<button class="item ${on ? 'on' : ''}" data-k="${k}" data-v="${esc(v)}">${m}<div>${esc(name)}</div><span>${best?.m ? `<i class="disc m${best.m}"></i> ` : ''}${best?.t ? clock(best.t) : note || ''}</span></button>`;
+};
+$('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { sfx('tap'); tab = b.dataset.tab; unpick(); } });
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('.item');
+  if (!b) return;
+  sfx('tap');
+  const { k, v } = b.dataset, my = mine(here.id);
+  if (k === 'trail') choose({ trail: mtn.named.get(v) }, null, true);
+  else if (k === 'lift') choose({ lift: mtn.lines[+v] }, null, true);
+  else if (k === 'line') { picked = { line: +v }; map.picked = null; map.line = my.lines[+v].p; map.focus(map.line, lengthOf(map.line) * 1.7); panel(); }
+  else { picked = { top: 1 }; map.picked = null; map.line = (mtn.way ||= mtn.topToBottom()).p; map.focus(map.line, lengthOf(map.line) * 1.4); panel(); }
+});
+function unpick() { picked = null; if (map) { map.picked = null; map.line = null; map.drop = null; } panel(); }
+
+function choose(hit, spot, fromList) {
+  if (!hit) {
+    if (picked || !spot) return unpick();
+    picked = { spot }; map.picked = null; map.line = null; map.drop = spot; sfx('tap'); return panel();
+  }
+  if (!fromList) sfx('tap');
+  picked = hit; map.picked = hit; map.line = null; map.drop = null;
+  if (hit.trail) { tab = 'trails'; if (fromList) map.focus(hit.trail.main.p, hit.trail.main.length * 2.1); } else { tab = 'lifts'; if (fromList) map.focus(hit.lift.p, hit.lift.long * 1.8); }
+  panel();
+  document.querySelector('.item.on')?.scrollIntoView({ block: 'nearest' });
+}
+
+function drawn(p) { sfx('goal'); drawing(false); tab = 'lines'; picked = { fresh: p.map(([x, z]) => [Math.round(x), Math.round(z)]) }; map.picked = null; map.drop = null; panel(); }
+
+// A course for whatever's picked, with its medal times (worked out by sending
+// the practice skier down it, which takes a moment for a long one).
+function courseFor(p) {
+  const my = mine(here.id);
+  const make = (id, name, line, level, half) => { let c = mtn.courses.get(id); if (!c) mtn.courses.set(id, c = makeCourse(mtn, line, { id, name, level, half })); return c; };
+  if (p.trail) { const t = p.trail; return raceable(t.main) ? make(t.name, t.name, t.main.p, t.level, t.main.half) : null; }
+  if (p.top) return make('top', 'Top to bottom', (mtn.way ||= mtn.topToBottom()).p, 1, 14);
+  const line = p.fresh || my.lines[p.line]?.p;
+  if (!line) return null;
+  const d = mtn.land(...line[0]) - mtn.land(...line[line.length - 1]), pitch = d / lengthOf(line);
+  return p.fresh ? makeCourse(mtn, line, { id: 'line:new', name: 'Your line', level: pitch > .4 ? 3 : pitch > .28 ? 2 : pitch > .16 ? 1 : 0, half: 11 })
+    : make(`line:${my.lines[p.line].id}`, my.lines[p.line].name, line, pitch > .4 ? 3 : pitch > .28 ? 2 : pitch > .16 ? 1 : 0, 11);
+}
+
+function hill(p) {
+  const h = p.map(([x, z]) => mtn.land(x, z)), lo = Math.min(...h), hi = Math.max(...h), n = h.length - 1, y = (v) => 66 - (v - lo) / (hi - lo || 1) * 58, pts = h.map((v, i) => `${(i / n * 300).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  return `<svg class="hill" viewBox="0 0 300 74" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,74 ${pts} 300,74" fill="#dbe8f6"/><polyline points="${pts}" fill="none" stroke="#1768d8" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function detail() {
+  const el = $('detail'), p = picked, my = mine(here.id);
+  el.hidden = !p;
+  if (!p) return;
+  const shut = '<button class="shut" data-do="shut" aria-label="Close">×</button>';
+  if (p.spot) {
+    const y = mtn.land(...p.spot) + mtn.base;
+    el.innerHTML = `${shut}<h3>Drop in here</h3><div class="sub">${feet(y)} up. A helicopter will see to it.</div><button class="go" style="width:100%" data-do="ski">Drop in</button>`;
+    return;
+  }
+  if (p.lift) {
+    const l = p.lift;
+    el.innerHTML = `${shut}<h3>${esc(l.name)}</h3><div class="sub">${{ chair: `${l.seats}-seat chairlift`, gondola: 'Gondola', tram: 'Aerial tram', drag: 'Surface lift' }[l.kind]}${my.lifts.includes(l.name) ? ' · ridden' : ''}</div>
+      <div class="facts"><div><b>${miles(l.long)}</b><span>long</span></div><div><b>${feet(l.rise)}</b><span>up</span></div><div><b>${feet(l.towers[l.towers.length - 1].y + mtn.base)}</b><span>top</span></div></div><button class="go" style="width:100%" data-do="lift">Ride it</button>`;
+    return;
+  }
+  const c = courseFor(p), line = p.trail ? p.trail.main.p : c.p, lv = p.trail ? p.trail.level : c.level, best = c && my.best[c.id];
+  const h = line.map(([x, z]) => mtn.land(x, z)), drop = Math.max(...h) - Math.min(...h), long = lengthOf(line);
+  let steep = 0;
+  for (let i = 0, step = Math.max(1, Math.round(40 / (long / line.length))); i + step < h.length; i++) steep = Math.max(steep, Math.atan((h[i] - h[i + step]) / Math.max(20, lengthOf(line.slice(i, i + step + 1)))) * 57.3);
+  const sub = p.trail ? `${LEVELS[lv].name}${p.trail.main.glade ? ' · glades' : ''}${p.trail.main.mogul ? ' · moguls' : ''}${my.trails.includes(p.trail.name) ? ' · skied' : ''}` : p.top ? esc(mtn.way.names.join(', ')) : `${LEVELS[lv].name} sort of steep`;
+  el.innerHTML = `${shut}<h3>${p.trail ? mark(lv) + ' ' : ''}${esc(p.trail ? p.trail.name : p.top ? 'Top to bottom' : p.fresh ? 'Your line' : my.lines[p.line].name)}</h3><div class="sub">${sub}</div>
+    <div class="facts"><div><b>${miles(long)}</b><span>long</span></div><div><b>${feet(drop)}</b><span>drop</span></div><div><b>${Math.round(steep)}°</b><span>steepest</span></div></div>${hill(line)}
+    ${c ? `<div class="medals" id="times">${c.par ? times(c, best) : 'Setting the medal times…'}</div>` : ''}
+    <div class="two">${p.trail ? '<button class="go second" data-do="ski">Just ski</button>' : p.fresh ? '<button class="go plain" data-do="keep">Keep it</button>' : p.line !== undefined ? '<button class="go plain" data-do="bin">Delete</button>' : '<button class="go second" data-do="ski">Just ski</button>'}
+    <button class="go" data-do="race" ${c ? '' : 'disabled'}>${c ? 'Race it' : 'Too flat to race'}</button></div>`;
+  if (c && !c.par) setTimeout(() => { c.par ||= medals(mtn, c); if (picked === p && $('times')) $('times').innerHTML = times(c, best); }, 40);
+}
+const times = (c, best) => `<span><i class="disc m3"></i> ${clock(c.par.gold)}</span><span><i class="disc m2"></i> ${clock(c.par.silver)}</span><span><i class="disc m1"></i> ${clock(c.par.bronze)}</span><span>${best?.t ? `You ${clock(best.t)}` : ''}</span>`;
+
+$('detail').addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });
+function act(what) {
+  const p = picked, my = mine(here.id);
+  if (!p) return;
+  sfx('tap');
+  if (what === 'shut') return unpick();
+  if (what === 'keep') {
+    const id = Math.max(0, ...my.lines.map((l) => l.id)) + 1;
+    my.lines.push({ id, name: `Line ${id}`, p: p.fresh });
+    if (my.lines.length > 20) my.lines.shift();
+    save(); picked = { line: my.lines.length - 1 }; map.line = p.fresh; toast('Kept under My lines'); return panel();
+  }
+  if (what === 'bin') { const [l] = my.lines.splice(p.line, 1); delete my.best[`line:${l.id}`]; mtn.courses.delete(`line:${l.id}`); store.set(ghostKey(`line:${l.id}`), null); save(); return unpick(); }
+  if (what === 'lift') return ride(p.lift);
+  if (what === 'race') { const c = courseFor(p); if (c) { c.par ||= medals(mtn, c); race(c); } return; }
+  if (p.spot) return ski(...p.spot);
+  const line = p.trail ? p.trail.main.p : courseFor(p).p, i = Math.min(1, line.length - 2);
+  ski(line[i][0], line[i][1], Math.atan2(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]));
+}
+
+// ---- off we go -----------------------------------------------------------------------------------
+
+const ghostKey = (id) => `firstchair:ghost:${here.id}:${id}`;
+let start = null, ghost = null, trace = null, shownScore = 0, acc = 0, prev = null, cam = null, home0 = null;
+
+function begin(opts) {
+  leaveMap();
+  $('over').getContext('2d').clearRect(0, 0, 9999, 9999);
+  run = new Run(mtn, { npcs: opts.course ? 0 : 12, seed: (Math.random() * 1e9) | 0, ...opts });
+  lift = null; paused = false; acc = 0; shownScore = 0; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
+  S.opt.runs++; save();
+  show('ride'); tune();
+  document.body.classList.toggle('racing', !!opts.course);
+  $('toast').classList.remove('show');
+  $('sign').style.opacity = 0; $('clock').textContent = ''; $('chain').textContent = '';
+  keysHelp();
+}
+function ski(x, z, face = null) { start = { x, z, face }; ghost = trace = null; begin(start); }
+function race(c) {
+  start = { race: c };
+  for (const g of c.gates) g.state = 0;
+  ghost = store.get(ghostKey(c.id), null); trace = [];
+  begin({ x: c.p[0][0], z: c.p[0][1], course: c });
+  if (!run.clear(run.x, run.z)) { /* a drawn line can start in the trees: fine, they're part of it */ }
+  call(c.name, `${miles(c.long)} · ${feet(c.drop)} drop`);
+}
+function again() { if (!start) return toMap(); if (start.race) race(start.race); else ski(start.x, start.z, start.face); }
+
+function nearLift() {
+  let best = null, d = 1e9;
+  for (const l of mtn.lines) if (l.kind !== 'drag' || mtn.lines.length < 4) { const e = Math.hypot(l.base[0] - run.x, l.base[1] - run.z) + Math.max(0, mtn.land(...l.base) - run.y) * 6; if (e < d) { d = e; best = l; } }
+  return best;
+}
+function ride(l) {
+  leaveMap();
+  lift = { l, at: 2, t: 0, look: 0 };
+  run = null; paused = false; cam = null; stage.signs = null; stage.track = null;
+  show('lift'); tune(); sfx('clank');
+  $('toast').classList.remove('show'); $('keys').classList.remove('show'); $('callout').classList.remove('show');
+  const my = mine(here.id);
+  if (!my.lifts.includes(l.name)) { my.lifts.push(l.name); save(); if (my.lifts.length >= 3) stamp('lifts'); }
+  document.body.classList.remove('racing');
+  $('sign').style.opacity = 1; $('signMark').innerHTML = '<span style="color:#e5372c">⇈</span>'; $('signName').textContent = l.name;
+  $('clock').textContent = $('score').textContent = $('chain').textContent = '';
+  notice(`${tapWord()} to skip to the top`, 4000);
+}
+function offLift() {
+  const l = lift.l, [x, z] = l.topp, d = l.dir;
+  let best = [x + d[0] * 9, z + d[1] * 9];
+  sfx('hop');
+  // Point down whichever trail starts closest.
+  let face = null, near = 90;
+  for (const t of mtn.trails) for (let i = 0; i < Math.min(6, t.p.length - 4); i++) { const e = Math.hypot(t.p[i][0] - best[0], t.p[i][1] - best[1]) - (t.name ? 12 : 0); if (e < near && t.drop > 25) { near = e; face = Math.atan2(t.p[i + 3][0] - best[0], t.p[i + 3][1] - best[1]); } }
+  ski(best[0], best[1], face);
+}
+
+function stamp(id) {
+  const my = mine(here.id);
+  if (my.stamps.includes(id)) return;
+  my.stamps.push(id); save();
+  const s = STAMPS.find((q) => q[0] === id);
+  setTimeout(() => { sfx('goal'); toast(`${here.name} stamp: ${s[1]}`, 3000); }, 500);
+}
+
+// ---- hands: keyboard, S Pen, thumbs -----------------------------------------------------------------
+
+const held = new Set(), ctl = blank();
+const pen = { on: false, x: 0, y: 0, down: false, sx: 0, sy: 0, side: false, at: 0 }, stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, btn = { jump: false, boost: false };
+let hand = 'keys';
+function resetHands() { pen.on = pen.down = pen.side = false; stick.id = null; stick.dx = stick.dy = 0; btn.jump = btn.boost = false; $('stick').style.display = 'none'; }
+const tapWord = () => (hand === 'keys' ? '<kbd>Space</kbd>' : 'Tap');
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.code;
+  if (ui.isOpen()) { if (paused && (k === 'KeyP' || k === 'Escape' || k === 'Space')) { e.preventDefault(); resume(); } else if (k === 'Enter' || k === 'KeyR') { const b = $('card').querySelector('[data-action="again"], .go'); if (b) { e.preventDefault(); b.click(); } } return; }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+  if (screen === 'ride') {
+    inHand('keys');
+    held.add(k);
+    if (e.repeat) return;
+    if (k === 'KeyP' || k === 'Escape') pause();
+    else if (k === 'KeyM') { sfx('tap'); toMap(); }
+    else if (k === 'KeyR') again();
+    else if (k === 'KeyE' && base) ride(base);
+  } else if (screen === 'lift') { if (!e.repeat && (k === 'Space' || k === 'Enter')) offLift(); else if (k === 'KeyM' || k === 'Escape') toMap(); }
+  else if (screen === 'map') {
+    if (k === 'Escape') { if (picked) unpick(); else toHome(); }
+    else if (k === 'Enter' && picked) act(picked.lift ? 'lift' : picked.spot ? 'ski' : courseFor(picked) ? 'race' : 'ski');
+    else if (k.startsWith('Arrow')) map.pan(k === 'ArrowLeft' ? 90 : k === 'ArrowRight' ? -90 : 0, k === 'ArrowUp' ? 90 : k === 'ArrowDown' ? -90 : 0);
+    else if (k === 'Equal' || k === 'Minus') map.zoom(k === 'Equal' ? .8 : 1.25, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey) { tab = 'trails'; picked = null; map.picked = null; map.line = null; panel(); $('find').focus(); }
+  } else if (screen === 'home') {
+    const o = order(), i = o.indexOf(here);
+    if (k === 'ArrowRight' || k === 'ArrowLeft') { pick(o[(i + (k === 'ArrowRight' ? 1 : o.length - 1)) % o.length]); $('strip').querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+    else if (k === 'Enter' && e.target === document.body) enter(here);
+  }
+});
+window.addEventListener('keyup', (e) => held.delete(e.code));
+window.addEventListener('blur', () => { held.clear(); if (screen === 'ride' && !paused && !ui.isOpen()) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { hush(); if (screen === 'ride' && !paused && !ui.isOpen()) pause(); music(false); } else tune(); });
+
+const isSide = (e) => (e.buttons & 2) || (e.buttons & 32) || e.button === 5;
+canvas.addEventListener('pointerdown', (e) => {
+  if (screen === 'lift') { offLift(); return; }
+  if (screen !== 'ride') return;
+  e.preventDefault();
+  if (e.pointerType === 'pen') {
+    inHand('pen');
+    pen.on = true; pen.at = performance.now(); pen.x = e.clientX; pen.y = e.clientY; pen.sx = e.clientX; pen.sy = e.clientY;
+    if (isSide(e)) pen.side = true; else pen.down = true;
+  } else if (e.pointerType === 'touch') {
+    if (performance.now() - pen.at < 700) return;          // a palm, with the pen near
+    inHand('touch');
+    if (stick.id === null && e.clientX < innerWidth * .6) {
+      Object.assign(stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
+      const s = $('stick'); s.style.display = 'block'; s.style.left = `${e.clientX}px`; s.style.top = `${e.clientY}px`; s.firstElementChild.style.transform = '';
+    }
+  }
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (screen !== 'ride') return;
+  if (e.pointerType === 'pen') { inHand('pen'); pen.on = true; pen.at = performance.now(); pen.x = e.clientX; pen.y = e.clientY; pen.side = !!isSide(e); }
+  else if (e.pointerId === stick.id) {
+    const dx = e.clientX - stick.x, dy = e.clientY - stick.y, l = Math.hypot(dx, dy), k = l > 62 ? 62 / l : 1;
+    stick.dx = dx * k / 62; stick.dy = dy * k / 62;
+    $('stick').firstElementChild.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+  }
+});
+const lift1 = (e) => { if (e.pointerType === 'pen') { pen.down = false; pen.side = false; } if (e.pointerId === stick.id) { stick.id = null; stick.dx = stick.dy = 0; $('stick').style.display = 'none'; } };
+canvas.addEventListener('pointerup', lift1);
+canvas.addEventListener('pointercancel', lift1);
+canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'pen' && !pen.down) pen.on = false; });
+for (const [id, k] of [['jumpBtn', 'jump'], ['boostBtn', 'boost']]) {
+  const b = $(id), off = () => { btn[k] = false; b.classList.remove('held'); };
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); btn[k] = true; b.classList.add('held'); b.setPointerCapture(e.pointerId); });
+  b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off);
+}
+
+const curve = (v) => Math.sign(v) * Math.min(1, Math.abs(v)) ** 1.35;
+function hands(dt) {
+  const c = ctl, k = (...a) => a.some((x) => held.has(x)), air = run.air;
+  let steer = (k('ArrowRight', 'KeyD') ? 1 : 0) - (k('ArrowLeft', 'KeyA') ? 1 : 0), y = (k('ArrowDown', 'KeyS') ? 1 : 0) - (k('ArrowUp', 'KeyW') ? 1 : 0);
+  let jump = k('Space') || btn.jump, boost = k('ShiftLeft', 'ShiftRight', 'KeyX') || btn.boost;
+  if (stick.id !== null) { steer = curve(stick.dx * 1.15); y = Math.abs(stick.dy) > .3 ? curve((Math.abs(stick.dy) - .3) / .7 * Math.sign(stick.dy)) : 0; }
+  if (hand === 'pen' && pen.on && !steer && !y) {
+    if (air) {
+      // In the air a tilt of the pen does nothing until it's pressed and dragged.
+      if (pen.down) { steer = clamp((pen.x - pen.sx) / 130, -1, 1); y = clamp((pen.y - pen.sy) / 130, -1, 1); if (Math.abs(steer) < .2) steer = 0; if (Math.abs(y) < .2) y = 0; }
+    } else {
+      const u = (pen.x - innerWidth / 2) / (innerWidth * .24), v = pen.y / innerHeight;
+      steer = Math.abs(u) < .06 ? 0 : curve(u);
+      y = v < .42 ? -clamp((.42 - v) / .15, 0, 1) : v > .86 ? clamp((v - .86) / .1, 0, 1) : 0;
+    }
+    if (pen.down) jump = true;
+    if (pen.side) boost = true;
+  }
+  // The world is seen from behind, so right on the screen is a turn to the right.
+  c.steer = -steer;
+  c.tuck = !air && y < 0 ? -y : 0; c.brake = !air && y > 0 ? y : 0;
+  c.flip = air ? y : 0;
+  c.jump = jump; c.boost = boost; c.grab = air && (boost || (jump && hand === 'touch'));
+  if (air && pen.down) { /* the press that did the jump mustn't count as a spin */ if (run.airT < .05) { pen.sx = pen.x; pen.sy = pen.y; } }
+}
+
+// Whatever was used last is what the tips are about.
+const told = new Set();
+function inHand(h) {
+  if (h === hand) return;
+  hand = h;
+  document.body.classList.toggle('touch', h === 'touch');
+  if (screen === 'ride' && !told.has(h)) keysHelp();
+}
+window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' ? performance.now() - pen.at > 700 : e.pointerType === 'pen') inHand(e.pointerType); }, true);
+if (matchMedia('(hover: none)').matches) inHand('touch');
+
+function keysHelp() {
+  const el = $('keys');
+  told.add(hand);
+  if (S.opt.runs > 6) return el.classList.remove('show');
+  el.innerHTML = hand === 'keys' ? '<b>← →</b> turn, spin in the air<br><b>↑ ↓</b> tuck and brake, flip in the air<br><b>Space</b> hold and let go to jump<br><b>Shift</b> boost, grab in the air<br><b>M</b> trail map<br><b>R</b> start again' : hand === 'pen' ? '<b>Hover</b> to steer<br><b>Press</b> to crouch, lift to jump<br><b>In the air</b> press and drag to spin and flip<br><b>Side button</b> boost' : '<b>Left thumb</b> steer; up to tuck, down to brake<br><b>In the air</b> sideways to spin, up or down to flip<br><b>Jump</b> hold and let go; again in the air to grab';
+  el.classList.add('show');
+  clearTimeout(keysHelp.t);
+  keysHelp.t = setTimeout(() => el.classList.remove('show'), 9000);
+}
+
+let noticeT = 0;
+function notice(html, ms = 2600) { const n = $('notice'); n.innerHTML = html; n.classList.add('show'); clearTimeout(noticeT); noticeT = setTimeout(() => n.classList.remove('show'), ms); }
+function call(big, small = '') { const c = $('callout'); c.innerHTML = `${esc(big)}${small ? `<small>${esc(small)}</small>` : ''}`; c.classList.remove('show'); void c.offsetWidth; c.classList.add('show'); }
+
+$('pauseBtn').onclick = () => { if (screen === 'lift') toMap(); else pause(); };
+$('mapBtn').onclick = () => { sfx('tap'); toMap(); };
+function pause() {
+  if (paused || !run || run.course?.done) return;
+  paused = true; hush(); tune(); sfx('tap');
+  ui.show(`<h2>${esc(here.name)}</h2>${run.course ? `<p>${esc(run.course.name)}, ${clock(run.course.clock)} so far</p>` : `<p>${run.score.toLocaleString()} points, top speed ${pace(run.top)} ${us() ? 'mph' : 'km/h'}</p>`}
+    <div class="actions"><button class="go wide" data-action="resume">Carry on</button><button class="go second" data-action="again">${run.course ? 'Start again' : 'Back to the top'}</button><button class="go second" data-action="map">Trail map</button>
+    <button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
+}
+function resume() { ui.close(); if (!paused) return; paused = false; held.clear(); resetHands(); last = performance.now(); tune(); }
+
+function options() {
+  ui.show(`<h2>Settings</h2>${switchRow('Sound', 'sound')}${switchRow('Vibration', 'haptics')}
+    <label class="row">Music <input type="checkbox" class="toggle" data-action="music" ${S.opt.music ? 'checked' : ''}></label><label class="row">Metric units <input type="checkbox" class="toggle" data-action="units" ${S.opt.metric ? 'checked' : ''}></label>
+    <div class="actions"><button class="go plain" data-action="credits">Where the maps come from</button><button class="go" data-action="${paused ? 'resume' : 'close'}">Done</button></div>`);
+}
+function credits() {
+  ui.show(`<h2>Real mountains</h2><div class="small"><p>Trails and lifts: OpenSkiMap, © OpenStreetMap contributors, under the Open Database Licence.</p><p>The shape of the ground: Terrain Tiles on AWS, from the US Geological Survey's 3D Elevation Program and others.</p>
+    <p>Where the trees are: ESA WorldCover 2021, © ESA WorldCover project, contains modified Copernicus Sentinel data (2021), CC BY 4.0.</p><p>Buildings: Overture Maps Foundation, © OpenStreetMap contributors and others.</p><p>Live weather: Open-Meteo.com, CC BY 4.0. State outlines: US Census Bureau.</p>
+    <p>The kickers, moguls, gates and yeti are made up. Trail maps change, so don't find your way around a real mountain with this. The resorts have nothing to do with the game.</p></div><div class="actions"><button class="go wide" data-action="settings">Back</button></div>`);
+}
+
+// What to wear: each outfit is drawn once by the stage itself.
+const has = (l) => !l.need || totals()[l.need[0]] >= l.need[1];
+const portraits = new Map();
+function portrait(l) {
+  if (!portraits.has(l.id)) {
+    const c = document.createElement('canvas'); c.width = 240; c.height = 300;
+    portraits.set(l.id, c);
+    const g = c.getContext('2d'), P = M.mul(M.perspective(.46, .8, .5, 40), M.lookAt([1.6, 1.75, 5.2], [0, 1.12, 0])), tris = [], L = [.35, .75, .56];
+    const st = { put(name, m, tint) {
+      const s = stage.models[name];
+      for (let i = 0; i < s.i.length; i += 3) {
+        const v = [0, 1, 2].map((k) => s.v[s.i[i + k]]), w = v.map(({ p }) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]);
+        const a = [0, 1, 2].map((k) => w[1][k] - w[0][k]), b = [0, 1, 2].map((k) => w[2][k] - w[0][k]), n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], ln = Math.hypot(...n) || 1;
+        const q = w.map((p) => M.point(P, ...p)), area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]);
+        if (area > 0) { const c0 = v[0].t ? v[0].c : tint || [1, 1, 1], k = .62 + .42 * Math.max(0, (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / ln); tris.push({ z: q[0][3] + q[1][3] + q[2][3], q, c: `rgb(${c0.map((x) => Math.min(255, x * k * 255) | 0)})` }); }
+      }
+    } };
+    drawSkier(st, { x: 0, y: 0, z: 0, h: .35, crouch: .25, lean: .1, t: 1 }, l);
+    tris.sort((a, b) => b.z - a.z);
+    g.lineJoin = 'round';
+    for (const t of tris) { g.fillStyle = g.strokeStyle = t.c; g.lineWidth = .8; g.beginPath(); t.q.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo']((x + 1) * 120, (1 - y) * 150)); g.closePath(); g.fill(); g.stroke(); }
+  }
+  return portraits.get(l.id);
+}
+function looks() {
+  const word = { trails: 'trails skied', medals: 'medals', golds: 'gold medals' };
+  ui.show(`<h2>What to wear</h2><div class="looks">${LOOKS.map((l) => `<button data-action="look" data-id="${l.id}" class="${S.look === l.id ? 'on' : ''}" ${has(l) ? '' : 'disabled'}><canvas width="240" height="300"></canvas>${l.name}${has(l) ? '' : `<small>${l.need[1]} ${word[l.need[0]]}</small>`}</button>`).join('')}</div><div class="actions"><button class="go wide" data-action="close">Done</button></div>`);
+  $('card').querySelectorAll('.looks canvas').forEach((c, i) => c.getContext('2d').drawImage(portrait(LOOKS[i]), 0, 0));
+}
+
+$('backBtn').innerHTML = $('mapBack').innerHTML = ICON.back; $('setBtn').innerHTML = ICON.gear; $('lookBtn').innerHTML = I.coat; $('fullBtn').innerHTML = I.full; $('mapBtn').innerHTML = I.map; $('pauseBtn').innerHTML = I.pause;
+$('setBtn').onclick = () => { sfx('tap'); options(); };
+$('lookBtn').onclick = () => { sfx('tap'); looks(); };
+$('fullBtn').onclick = async () => {
+  sfx('tap');
+  if (document.fullscreenElement) return document.exitFullscreen();
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await window.screen.orientation?.lock?.('landscape'); } catch { /* not every browser can */ }
+};
+if (!document.documentElement.requestFullscreen) $('fullBtn').hidden = true;
+
+// ---- things that happen on the way down -----------------------------------------------------------------
+
+const look = () => LOOKS.find((l) => l.id === S.look) || LOOKS[0];
+let base = null, baseT = 0;
+
+function happen(e) {
+  const my = mine(here.id);
+  switch (e.type) {
+    case 'air': if (e.popped) sfx('hop'); break;
+    case 'land': if (e.air > .35) { sfx('foot'); haptic(); shake = Math.min(.5, e.hard / 22); puff(run.x, run.y, run.z, 8 + e.hard * 2, 3); } break;
+    case 'trick': call(e.name + (e.clean ? '!' : ''), `+${e.pts.toLocaleString()}${e.chain > 1 ? `  chain ×${(1 + (e.chain - 1) * .25).toFixed(2).replace(/0$/, '')}` : ''}`); sfx('match', e.chain); if (e.pts >= 1500) stamp('trick'); break;
+    case 'crash': sfx('crash'); haptic(); call(e.why); puff(run.x, run.y, run.z, 40, 6); shake = .6; break;
+    case 'close': sfx('nearmiss'); call('Close one', '+40'); break;
+    case 'brush': sfx('smash'); haptic(); puff(e.x, run.y + 1.5, e.z, 24, 3); break;
+    case 'flake': sfx('coin', (run.flakes || 0) % 6); spark(e.t); break;
+    case 'cocoa': sfx('power'); call('Hot cocoa', 'Boost filled up'); spark(e.t); break;
+    case 'gate': sfx('coin', Math.min(9, e.streak)); break;
+    case 'miss': sfx('wrong'); notice('Missed gate: 2 seconds added', 1500); break;
+    case 'trail': {
+      const t = e.t, n = mtn.named.get(t.name);
+      $('signMark').innerHTML = mark(n.level); $('signName').textContent = t.name;
+      $('signSub').textContent = `${LEVELS[n.level].name}${my.trails.includes(t.name) ? ', skied before' : ''}`; $('sign').style.opacity = 1;
+      break;
+    }
+    case 'skied': if (!my.trails.includes(e.t.name)) { my.trails.push(e.t.name); save(); sfx('chime'); toast(`${e.t.name} skied: ${my.trails.length} of ${here.trails}`); if (my.trails.length >= 10) stamp('trails'); } break;
+    case 'leaving': sfx('alarm'); notice('You\'re leaving the resort. Something lives out here.', 3500); break;
+    case 'yeti': sfx('anthem'); call('YETI!', 'Get back to a trail'); haptic(); break;
+    case 'safe': call('You got away', '+2,000'); run.score += 2000; sfx('cheer'); stamp('yeti'); break;
+    case 'caught': sfx('pain'); break;
+    case 'lost': cam = null; prev = null; track.last = null; notice('Off the course: here you are, back on it'); break;
+    case 'sorry': if (run.speed <= 9) notice('Sorry!', 1200); break;
+    case 'up': if (run.home) { run.home = false; const p = nearestTrail(); if (p) run.put(...p); notice('The yeti spat you out on the nearest trail', 3000); cam = null; } break;
+    case 'finish': finish(e.time); break;
+  }
+}
+function nearestTrail() { let b = null, d = 1e9; for (const t of mtn.trails) for (let i = 0; i < t.p.length - 3; i += 2) { const e = Math.hypot(t.p[i][0] - run.x, t.p[i][1] - run.z); if (e < d) { d = e; b = [t.p[i][0], t.p[i][1], Math.atan2(t.p[i + 2][0] - t.p[i][0], t.p[i + 2][1] - t.p[i][1])]; } } return b; }
+
+function finish(t) {
+  const c = run.course, my = mine(here.id), was = my.best[c.id] || {}, m = medalFor(c.par, t), better = !was.t || t < was.t, score = run.score;
+  sfx(m === 3 ? 'anthem' : m ? 'win' : 'chime');
+  if (c.id !== 'line:new') {
+    my.best[c.id] = { t: better ? Math.round(t * 100) / 100 : was.t, m: Math.max(m, was.m || 0) };
+    if (better && trace) store.set(ghostKey(c.id), trace);
+    if (mtn.named.has(c.id) && !my.trails.includes(c.id)) { my.trails.push(c.id); if (my.trails.length >= 10) stamp('trails'); }
+    if (m === 3) stamp('gold');
+    if (c.id === 'top') stamp('bottom');
+    save();
+  }
+  const top = run.top, got = run;
+  setTimeout(() => {
+    if (run !== got || screen !== 'ride') return;
+    if (m) confetti();
+    const next = m === 3 ? null : m === 2 ? ['gold', c.par.gold] : m === 1 ? ['silver', c.par.silver] : ['bronze', c.par.bronze];
+    ui.show(`${m ? `<div class="medal m${m}">${['', '3', '2', '1'][m]}</div>` : ''}<h2>${esc(c.name)}</h2><div class="big">${clock(t)}</div><p>${better && was.t ? `${(was.t - t).toFixed(1)} seconds quicker than your best. ` : better ? 'Your first time down. ' : `Your best is ${clock(was.t)}. `}${next ? `${(t - next[1]).toFixed(1)} s off ${next[0]}.` : 'Gold!'}</p>
+      <table><tr><td>Gates</td><td>${c.hit} of ${c.gates.length}</td></tr><tr><td>Top speed</td><td>${pace(top)} ${us() ? 'mph' : 'km/h'}</td></tr><tr><td>Falls</td><td>${got.fell}</td></tr><tr><td>Style points</td><td>${score.toLocaleString()}</td></tr></table>
+      <div class="actions"><button class="go" data-action="again">Again</button><button class="go second" data-action="map">Trail map</button><button class="go plain" data-action="relift">Ride a lift</button><button class="go plain" data-action="on">Keep skiing</button></div>`);
+  }, 1500);
+}
+
+// ---- snow in the air, tracks on the ground ------------------------------------------------------------------
+
+const bits = [], WHITE = [1, 1, 1], track = { v: new Float32Array(42 * 1400), n: 0, last: null };
+let shake = 0;
+function puff(x, y, z, n, v) { for (let i = 0; i < n && bits.length < 420; i++) { const a = Math.random() * 6.3, s = Math.random() * v; bits.push({ x, y: y + .15, z, vx: Math.sin(a) * s + (run?.vx || 0) * .35, vy: Math.random() * v * .8, vz: Math.cos(a) * s + (run?.vz || 0) * .35, t: 0, life: .5 + Math.random() * .7, r: .12 + Math.random() * .3, k: 0 }); } }
+function spark(t) { for (let i = 0; i < 9; i++) { const a = i * .7; bits.push({ x: t.x, y: t.y, z: t.z, vx: Math.sin(a) * 3 + run.vx * .8, vy: 1.5 + Math.random() * 2, vz: Math.cos(a) * 3 + run.vz * .8, t: 0, life: .5, r: .13, k: 3, c: [1, .85, .3] }); } }
+
+function trail(p) {
+  if (run.air || run.down > 0) { track.last = null; return; }
+  const [fx, fz] = [Math.sin(p.h), Math.cos(p.h)], wide = .09 + Math.min(.16, run.slide * .05), now = [-1, 1].map((k) => [p.x + fz * k * .24, p.z - fx * k * .24]);
+  const L = track.last;
+  if (L && Math.hypot(now[0][0] - L[0][0], now[0][1] - L[0][1]) < .45) return;
+  if (L) for (let i = 0; i < 2; i++) {
+    const [ax, az] = L[i], [bx, bz] = now[i], d = Math.hypot(bx - ax, bz - az) || 1, nx = (bz - az) / d * wide, nz = -(bx - ax) / d * wide, o = (track.n % 1400) * 42, deep = 1 - mtn.surface(bx, bz, 0) * .55;
+    const q = [[ax - nx, az - nz], [ax + nx, az + nz], [bx + nx, bz + nz], [ax - nx, az - nz], [bx + nx, bz + nz], [bx - nx, bz - nz]];
+    q.forEach(([x, z], j) => track.v.set([x, mtn.height(x, z) + .035, z, .52, .63, .86, .3 + .4 * deep], o + j * 7));
+    track.n++;
+  }
+  track.last = now;
+}
+
+const flakes = Array.from({ length: 420 }, () => [Math.random() * 40, Math.random() * 24, Math.random() * 40]);
+function snowfall(eye, t, dt) {
+  if (weather !== 'snow') return;
+  for (const f of flakes) {
+    const x = ((f[0] + t * 1.4 - eye[0]) % 40 + 40) % 40 - 20, y = ((f[1] - t * 2.6 - eye[1]) % 24 + 24) % 24 - 10, z = ((f[2] + Math.sin(t * .5 + f[0]) - eye[2]) % 40 + 40) % 40 - 20;
+    stage.sprite(eye[0] + x, eye[1] + y, eye[2] + z, .045, WHITE, .8, 1);
+  }
+}
+
+// ---- what's standing on the mountain ---------------------------------------------------------------------------
+
+let signs = new Map();
+const HOUSE = ['#a9683f', '#8c5a3c', '#c98a55', '#7c6b5e', '#b8583f', '#d6b48a'].map(rgb), LIFTC = ['#e5372c', '#1f6fd6', '#f0a92b', '#2f9e6b'].map(rgb), REDG = rgb('#ef3b2d'), BLUG = rgb('#1f6fe0'), GREY = rgb('#9fb0c4'), GOLD = rgb('#ffc928'), ICE = rgb('#6cc8ff');
+
+function scenery(eye, dir, t) {
+  const seen = (x, z, far, near = 30) => { const dx = x - eye[0], dz = z - eye[2], d = Math.hypot(dx, dz); return d < far && (d < near || (dx * dir[0] + dz * dir[2]) / d > .3) ? d + .01 : 0; };
+  for (const l of mtn.lines) {
+    const c = LIFTC[l.id % 4], ry = Math.atan2(l.dir[0], l.dir[1]), n = l.towers.length, drag = l.kind === 'drag';
+    for (const [i, w] of l.towers.entries()) {
+      const d = seen(w.x, w.z, 1500);
+      if (!d) continue;
+      if (i === 0 || i === n - 1) { if (!drag) stage.put('station', M.place(w.x, w.y - .4, w.z, ry + (i ? Math.PI : 0)), c); else stage.put('tower', M.place(w.x, w.y, w.z, 0, 0, 0, .7, w.tall, .7), null); } else {
+        stage.put('tower', M.place(w.x, w.y, w.z, 0, 0, 0, l.kind === 'tram' ? 3 : 1, w.tall, l.kind === 'tram' ? 3 : 1), null);
+        stage.put('cross-arm', M.place(w.x, w.y + w.tall, w.z, ry, 0, 0, drag ? .5 : 1), null);
+      }
+    }
+    // Two cables, and what hangs from them: up on the right, down on the left.
+    const side = drag ? 1.2 : 2.4, rx = -Math.cos(ry), rz = Math.sin(ry), o = [0, 0, 0], q = [0, 0, 0];
+    for (const g of l.legs) {
+      const d = seen((g.a.x + g.b.x) / 2, (g.a.z + g.b.z) / 2, 900, g.d);
+      if (!d) continue;
+      for (const k of [-1, 1]) for (let i = 0; i < 5; i++) {
+        mtn.cable(l, g.at + g.d * i / 5 + .02, o); mtn.cable(l, g.at + g.d * (i + 1) / 5 - .02, q);
+        stage.line([o[0] + rx * side * k, o[1], o[2] + rz * side * k], [q[0] + rx * side * k, q[1], q[2] + rz * side * k], -.035, [.16, .19, .27], .9);
+      }
+    }
+    const shape = l.kind === 'gondola' ? 'gondola' : l.kind === 'tram' ? 'tram' : drag ? 'tbar' : l.seats >= 5 ? 'chair6' : l.seats === 4 ? 'chair4' : l.seats === 3 ? 'chair3' : 'chair2';
+    const mid = Math.hypot((l.base[0] + l.topp[0]) / 2 - eye[0], (l.base[1] + l.topp[1]) / 2 - eye[2]);
+    if (mid > l.long / 2 + 620) continue;
+    const count = l.kind === 'tram' ? 1 : Math.floor(l.long / l.gap);
+    for (let i = 0; i < count; i++) for (const k of [1, -1]) {
+      const at = l.kind === 'tram' ? (k > 0 ? 1 : 0) * l.long + (k > 0 ? -1 : 1) * Math.abs(((t * l.speed) % (l.long * 2)) - l.long) : (i * l.gap + (k > 0 ? t : -t) * l.speed + 1e6 * l.gap) % l.long;
+      mtn.cable(l, at, o);
+      const x = o[0] + rx * side * k, z = o[2] + rz * side * k, d = seen(x, z, 560);
+      if (!d || (lift && lift.l === l && k > 0 && Math.abs(at - lift.at) < l.gap * .7)) continue;
+      stage.put(shape, M.place(x, o[1], z, ry + (k < 0 ? Math.PI : 0), 0, .05 * Math.sin(t * 1.4 + i)), c);
+      if (k > 0 && d < 130 && !drag && l.kind === 'chair' && (i * 7) % 5 < 3) for (let s = 0; s < Math.min(l.seats, 1 + (i * 3) % 4); s++) {
+        const u = (s - (l.seats - 1) / 2) * .56 * (l.seats > 3 ? 1 : .95);
+        drawSkier(stage, { x: x + rx * u + l.dir[0] * .2, y: o[1] - 3.02, z: z + rz * u + l.dir[1] * .2, h: ry, sit: 1, t: t + i, look: Math.sin(t * .4 + i + s) * .5 }, crowdLook(i * 3 + s), 1.05, true);
+      }
+    }
+  }
+  for (const h of mtn.homesAll) if (seen(h.x, h.z, 1700, 60)) stage.put(h.tall > 15 ? 'block' : 'house', M.place(h.x, h.y - 1.2, h.z, -h.turn, 0, 0, h.a * 2, (h.tall + 1.2) * (h.tall > 15 ? 1 : 1.5), h.b * 2), HOUSE[Math.abs(h.x * 7 + h.z) % 6 | 0]);
+  for (const k of mtn.kickers) if (seen(k.x, k.z, 320)) stage.put('kicker', kickerPlace(k), null);
+  if (run) {
+    const near = new Set();
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) for (const w of mtn.treatsNear.get((Math.floor(run.x / 48) + i) * 65536 + Math.floor(run.z / 48) + j) || []) near.add(w);
+    for (const w of near) if (!run.taken.has(w) && seen(w.x, w.z, 130, 6)) stage.put(w.kind ? 'cocoa' : 'flake', M.place(w.x, w.y + .2 + .1 * Math.sin(t * 3 + w.x), w.z, t * 2 + w.x, 0, w.kind ? .15 : 0, w.kind ? 1.5 : .72), w.kind ? null : ICE, w.kind ? .15 : .55);
+    const co = run.course;
+    if (co) {
+      co.gates.forEach((g, i) => {
+        if (i < co.next - 2 || i > co.next + 6 || !seen(g.x, g.z, 420)) return;
+        const c = g.state === 1 ? GOLD : g.state === 2 ? GREY : g.blue ? BLUG : REDG, ry = Math.atan2(g.sx, g.sz);
+        for (const k of [-1, 1]) { const x = g.x + g.sz * g.half * k, z = g.z - g.sx * g.half * k; stage.put('gate', M.place(x, mtn.ground(x, z), z, ry + (k < 0 ? 0 : Math.PI), 0, .06 * Math.sin(t * 5 + i), 1.35), c, i === co.next ? .3 : 0); }
+      });
+      if (seen(co.end.x, co.end.z, 900)) stage.put('arch', M.place(co.end.x, mtn.ground(co.end.x, co.end.z), co.end.z, Math.atan2(co.end.sx, co.end.sz)), REDG, .1);
+    }
+  }
+}
+function kickerPlace(k) {
+  if (!k.m) {
+    const y = mtn.ground(k.x, k.z), e = mtn.ground(k.x + k.sx * k.long, k.z + k.sz * k.long), tip = Math.atan2(y - e, k.long);
+    k.m = M.place(k.x, y - .04, k.z, Math.atan2(k.sx, k.sz), tip, 0, k.wide, k.tall, k.long / Math.cos(tip));
+  }
+  return k.m;
+}
+
+// A wooden sign where each trail starts.
+function signposts(eye) {
+  const out = [];
+  for (const n of mtn.named.values()) {
+    const p = n.main.p, i = Math.min(2, p.length - 2), d = Math.hypot(p[i][0] - eye[0], p[i][1] - eye[2]);
+    if (d > 190) continue;
+    let s = signs.get(n.name);
+    if (!s) {
+      const ry = Math.atan2(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]), side = n.main.half * .62 + 1.5, x = p[i][0] + Math.cos(ry) * side, z = p[i][1] - Math.sin(ry) * side, y = mtn.ground(x, z);
+      const tex = stage.picture(512, 192, (g, w, h) => {
+        g.fillStyle = '#14213d'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
+        g.fillStyle = '#fff'; g.fillRect(28, 40, 112, 112); g.fillStyle = LEVELS[n.level].color; g.font = '800 86px "Barlow Condensed"'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        const r = 30, cx = 84, cy = 96; g.beginPath();
+        if (n.level === 0) g.arc(cx, cy, 34, 0, 7); else if (n.level === 1) g.rect(cx - 31, cy - 31, 62, 62); else for (const o of n.level === 3 ? [-24, 24] : [0]) { const q = n.level === 3 ? 22 : 32; g.moveTo(cx + o, cy - q * 1.4); g.lineTo(cx + o + q, cy); g.lineTo(cx + o, cy + q * 1.4); g.lineTo(cx + o - q, cy); g.closePath(); }
+        g.fill();
+        g.fillStyle = '#fff'; g.textAlign = 'left';
+        let size = 82; do { g.font = `800 ${size}px "Barlow Condensed"`; size -= 4; } while (g.measureText(n.name).width > 340 && size > 30);
+        g.fillText(n.name, 160, 100);
+      });
+      const c = Math.cos(ry), q = Math.sin(ry), at = (u, v, o) => [x - c * u + -q * o, y + v, z + q * u - c * o], a = at(-1.55, .95, .14), b = at(1.55, .95, .14), e = at(1.55, 2.1, .14), f = at(-1.55, 2.1, .14);
+      s = { tex, x, z, m: M.place(x, y - .2, z, ry), v: new Float32Array([...a, 0, 1, ...b, 1, 1, ...e, 1, 0, ...a, 0, 1, ...e, 1, 0, ...f, 0, 0]) };
+      signs.set(n.name, s);
+    }
+    stage.put('post', s.m, null);
+    out.push(s);
+  }
+  stage.signs = out;
+}
+
+// ---- every frame -------------------------------------------------------------------------------------------------
+
+function skierPose(r, k = 1, t = 0) {
+  const g = [0, 0], x = lerp(prev?.x ?? r.x, r.x, k), y = lerp(prev?.y ?? r.y, r.y, k), z = lerp(prev?.z ?? r.z, r.z, k);
+  mtn.slope(x, z, g);
+  const sx = Math.sin(r.h), sz = Math.cos(r.h), fwd = sx * g[0] + sz * g[1], side = sz * g[0] - sx * g[1];
+  const p = pose, air = r.air ? 1 : 0, soft = air ? .06 : .35;
+  p.tip += ((air ? clamp(-Math.atan2(r.vy, Math.hypot(r.vx, r.vz)) * .55, -.5, .8) : -Math.atan(fwd)) - p.tip) * soft;
+  p.bank += ((air ? 0 : Math.atan(side)) - p.bank) * soft;
+  return { x, y: y - .02, z, h: r.h, tip: p.tip, bank: p.bank * (1 - Math.min(.7, Math.abs(r.lean))), lean: r.lean, crouch: r.crouch, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 12 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
+}
+const pose = { tip: 0, bank: 0 };
+
+function rideFrame(dt, t) {
+  const r = run;
+  if (!paused) {
+    hands(dt);
+    // Over the line: pull up, whatever the hands are doing.
+    if (r.course?.done) Object.assign(ctl, { steer: 0, tuck: 0, brake: 1, jump: false, boost: false, flip: 0, grab: false });
+    acc = Math.min(acc + dt, .1);
+    while (acc >= DT) {
+      prev = { x: r.x, y: r.y, z: r.z };
+      r.step(ctl);
+      acc -= DT;
+      for (const e of r.events) happen(e);
+      r.events.length = 0;
+      if (run !== r) return;
+      if (trace && !r.course?.done && r.t * 10 % 1 < DT * 10 && trace.length < 4000) trace.push([+r.x.toFixed(1), +r.y.toFixed(1), +r.z.toFixed(1), +r.h.toFixed(2)]);
+    }
+    if (r.speed > 31.3) stamp('speed');
+  }
+  const k = clamp(acc / DT, 0, 1), p = skierPose(r, k, t);
+  trail(p);
+
+  // Snow thrown up by the edges.
+  if (!paused && !r.air && r.down <= 0) {
+    const n = Math.min(5, r.slide * .55 + Math.abs(r.lean) * r.speed * .06 + (1 - mtn.surface(r.x, r.z, 0)) * r.speed * .05 + ctl.brake * r.speed * .16);
+    for (let i = Math.random(); i < n && bits.length < 420; i++) { const o = r.lean >= 0 ? -1 : 1, s = 1 + r.speed * .1; bits.push({ x: p.x + (Math.random() - .5) * .6, y: p.y + .1, z: p.z + (Math.random() - .5) * .6, vx: r.vx * .45 + Math.cos(r.h) * o * s * Math.random() * 2, vy: .6 + Math.random() * (1 + r.speed * .07), vz: r.vz * .45 - Math.sin(r.h) * o * s * Math.random() * 2, t: 0, life: .35 + Math.random() * .6, r: .1 + Math.random() * .26, k: 0 }); }
+  }
+  if (r.boosting && Math.random() < .8) bits.push({ x: p.x, y: p.y + .5, z: p.z, vx: r.vx * .5, vy: .5, vz: r.vz * .5, t: 0, life: .4, r: .3, k: 1, c: [1, .7, .2] });
+
+  // The camera hangs back up the hill, on the line you're travelling.
+  const v = r.speed, go = v > 2.5 && !(r.down > 0) ? Math.atan2(r.vx, r.vz) : r.h;
+  if (!cam) cam = { a: r.h, y: null, v: 0, lx: 0 };
+  cam.a += wrap(go - cam.a) * (1 - Math.exp(-dt * (r.air ? 1.2 : 4.2)));
+  cam.v += (v - cam.v) * (1 - Math.exp(-dt * 3));
+  shake *= Math.exp(-dt * 6);
+  const portrait = innerHeight > innerWidth, dist = (portrait ? 9 : 6.6) + cam.v * .055 + (r.boosting ? .8 : 0), sx = Math.sin(cam.a), sz = Math.cos(cam.a), ex = p.x - sx * dist, ez = p.z - sz * dist, gy = mtn.height(ex, ez);
+  const want = Math.max(gy + 1.7, p.y + 2.9 + Math.max(0, gy - p.y) * .55);
+  cam.y = cam.y === null ? want : cam.y + (want - cam.y) * (1 - Math.exp(-dt * (r.air ? 5 : 9)));
+  cam.y = Math.max(cam.y, gy + 1.1);
+  // Nothing may come between: over the lip of a kicker, look down past it.
+  for (const f of [.25, .45, .65, .85]) { const h = mtn.height(p.x - sx * dist * f, p.z - sz * dist * f) + .35, head = p.y + .8; cam.y = Math.max(cam.y, Math.min(head + (h - head) / f, p.y + 9)); }
+  const ahead = 9, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y + (Math.random() - .5) * shake * .4, ez];
+  const at = [p.x + sx * ahead * .6, lerp(p.y + .9, ay + .9, .42), p.z + sz * ahead * .6];
+
+  // Without shadows, a ring on the snow shows where you're over.
+  if (r.air && !stage.shadows) { const y = mtn.height(p.x, p.z), gap = p.y - y; if (gap > .5) stage.sprite(p.x, y + .15, p.z, .7 + Math.min(1.2, gap * .12), [.1, .2, .45], .5, 2); }
+  drawSkier(stage, p, look());
+  if (ghost && r.course && !r.course.done) {
+    const i = r.t * 10, a = ghost[Math.floor(i)], b = ghost[Math.floor(i) + 1];
+    if (a && b) { const f = i % 1; drawSkier(stage, { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f), z: lerp(a[2], b[2], f), h: a[3] + wrap(b[3] - a[3]) * f, crouch: .5, t }, GHOST, 1.2, true); }
+  }
+  for (const n of r.others) if (!n.off && n.x !== undefined && Math.hypot(n.x - eye[0], n.z - eye[2]) < 260) drawSkier(stage, { x: n.x, y: n.y, z: n.z, h: n.h || 0, lean: n.lean, crouch: .35, tumble: n.down > 0 ? 1.4 : 0, tip: -Math.atan(Math.sin(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[0] + Math.cos(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[1]), t: t + n.look }, crowdLook(n.look), 1.22, true);
+  if (r.yeti) drawYeti(stage, r.yeti, mtn.ground(r.yeti.x, r.yeti.z), t);
+  stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
+
+  rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .5 + r.slide * .12 + ctl.brake * .5, 0, 1), r.air || r.down > 0, false);
+  readout(r, dt);
+  finishFrame({ eye, at, up: [clamp(r.lean, -1, 1) * -.045 * Math.cos(cam.a), 1, clamp(r.lean, -1, 1) * .045 * Math.sin(cam.a)], fov: (portrait ? 1.2 : .98) + cam.v * .0085 + (r.boosting ? .1 : 0), focus: [p.x + sx * 28, p.y, p.z + sz * 28] }, t, dt);
+}
+const GHOST = { jacket: '#9fd4ff', pants: '#9fd4ff', hat: '#d9f0ff', kind: 'helmet', ski: '#d9f0ff', lens: '#ffffff' };
+
+function finishFrame(view, t, dt) {
+  const d = [view.at[0] - view.eye[0], view.at[1] - view.eye[1], view.at[2] - view.eye[2]], l = Math.hypot(d[0], d[2]) || 1;
+  scenery(view.eye, [d[0] / l, 0, d[2] / l], t);
+  signposts(view.eye);
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i];
+    if (!paused) { b.t += dt; b.vy -= 5 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }
+    const f = b.t / b.life;
+    if (f >= 1) { bits[i] = bits[bits.length - 1]; bits.pop(); continue; }
+    stage.sprite(b.x, b.y, b.z, b.r * (b.k ? 1 : .7 + f * 1.8), b.c || WHITE, (1 - f) * (b.k ? 1 : .7), b.k);
+  }
+  snowfall(view.eye, t, dt);
+  stage.draw(view, t);
+}
+
+const put = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+function readout(r, dt) {
+  put($('speed'), String(pace(r.speed))); put($('unit'), us() ? 'mph' : 'km/h');
+  shownScore += (r.score - shownScore) * Math.min(1, dt * 9);
+  put($('score'), Math.round(r.score - shownScore < 1 ? r.score : shownScore).toLocaleString());
+  put($('chain'), r.chain > 1 && r.chainT > 0 ? `Chain ${r.chain}` : '');
+  $('stoke').style.transform = `scaleX(${r.stoke.toFixed(3)})`;
+  $('stokeBox').classList.toggle('burn', !!r.boosting);
+  if (r.course) { put($('clock'), clock(r.course.clock)); $('progress').firstElementChild.style.top = `${r.course.near / r.course.p.length * 100}%`; }
+  else {
+    // At the bottom of a lift: wait a moment and you're on it.
+    const s = r.speed < 7 && !r.air ? mtn.stationAt(r.x, r.z) : null;
+    if (s !== base) { base = s; baseT = 0; if (s) notice(`${esc(s.name)}: stop here to ride, or press <kbd>E</kbd>`, 2500); }
+    if (s && r.speed < 3 && !paused && (baseT += dt) > 1.3 && r.t > 3) { base = null; ride(s); }
+  }
+}
+
+function liftFrame(dt, t) {
+  const L = lift, l = L.l, o = [0, 0, 0], ry = Math.atan2(l.dir[0], l.dir[1]), rx = -Math.cos(ry), rz = Math.sin(ry), side = l.kind === 'drag' ? 1.2 : 2.4;
+  L.t += dt;
+  L.at += dt * Math.max(l.speed * 1.5, l.long / 26) * Math.min(1, L.t / 1.2);
+  if (L.at > l.long - 6) { offLift(); return; }
+  mtn.cable(l, L.at, o);
+  const x = o[0] + rx * side, z = o[2] + rz * side, sway = .04 * Math.sin(t * 1.1), drag = l.kind === 'drag';
+  const y = drag ? mtn.ground(x, z) : o[1];
+  stage.put(l.kind === 'gondola' ? 'gondola' : l.kind === 'tram' ? 'tram' : drag ? 'tbar' : l.seats >= 5 ? 'chair6' : l.seats === 4 ? 'chair4' : l.seats === 3 ? 'chair3' : 'chair2', M.place(x, o[1], z, ry, 0, sway), LIFTC[l.id % 4]);
+  if (l.kind === 'chair' || drag) drawSkier(stage, { x: x + l.dir[0] * .2, y: drag ? y : o[1] - 3.02, z: z + l.dir[1] * .2, h: ry, sit: drag ? 0 : 1, tip: drag ? -Math.atan(l.rise / l.long) : 0, crouch: .2, t, look: Math.sin(t * .5) * .6 }, look(), 1.05);
+  if (l.kind === 'chair' && l.seats > 1) drawSkier(stage, { x: x + rx * .56 + l.dir[0] * .2, y: o[1] - 3.02, z: z + rz * .56 + l.dir[1] * .2, h: ry, sit: 1, t: t + 2, look: Math.sin(t * .4 + 2) * .6 }, crowdLook(l.id + 2), 1.05, true);
+  // Look back down the valley for a while, then round to where you're going.
+  const f = L.at / l.long, a = ry + lerp(2.45, .55, f * f * (3 - 2 * f)), big = l.kind === 'tram' ? 2.2 : l.kind === 'gondola' ? 1.4 : 1, want = [x + Math.sin(a) * 6.4 * big, o[1] - 1 + big, z + Math.cos(a) * 6.4 * big];
+  want[1] = Math.max(want[1], mtn.ground(want[0], want[2]) + 1.5);
+  put($('signSub'), `${feet(mtn.land(x, z) + mtn.base)} up`);
+  rush(6, 0, true, true);
+  finishFrame({ eye: want, at: [x, o[1] - 2.2, z], up: [0, 1, 0], fov: 1.02, focus: [x, y - (drag ? 0 : 8), z] }, t, dt);
+}
+
+let last = performance.now(), clockT = 0, slow = 0, frames = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = now - last, dt = Math.min(raw / 1000, .05);
+  last = now;
+  clockT += dt;
+  if (screen === 'home') return;
+  if (screen === 'map' && map) {
+    const v = map.view(dt);
+    map.paint(stage, v);
+    if (v.trees) scenery(v.eye, [-Math.sin(map.cam.yaw), 0, -Math.cos(map.cam.yaw)], clockT);
+    stage.signs = null; stage.track = null;
+    stage.draw(v, clockT);
+    map.words();
+  } else if (screen === 'ride' && run) rideFrame(dt, clockT);
+  else if (screen === 'lift' && lift) liftFrame(dt, clockT);
+  // If the tablet can't keep up, draw a little less sharply, then plainer.
+  if (raw < 200) { slow += raw; frames++; }
+  if (frames >= 50) {
+    const ms = slow / frames;
+    slow = frames = 0;
+    if (ms > 21) { if (stage.scale > .62) stage.scale *= .87; else if (stage.farTrees > 900) stage.farTrees = 850; else stage.shadows = false; }
+  }
+}
+
+window.addEventListener('resize', () => { if (screen === 'home') drawCountry(); });
+unlockAudio();
+lockViewport();
+registerOffline();
+document.fonts.load('600 18px "Barlow Condensed"').then(() => document.fonts.load('800 18px "Barlow Condensed"')).catch(() => {}).then(() => { show('home'); home(); $('wait').classList.add('off'); requestAnimationFrame(frame); });
+
+// For the tests, and for the curious.
+window.firstChair = { get run() { return run; }, get lift() { return lift; }, get map() { return map; }, get mtn() { return mtn; }, get screen() { return screen; }, stage, ctl, S, enter, ski, race, ride, toMap, courseFor, choose, get here() { return here; } };
