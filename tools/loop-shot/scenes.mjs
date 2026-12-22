@@ -114,7 +114,7 @@ add('Grapes', 24, 25, ['open'], [e('n:grapes', 12, 12.5, 24, { map: { 2: 11 } })
 add('Popcorn', 21, 24, ['fade', [P, B, T]], [e('n:popcorn', 10.5, 12, 22)], { max: 8 });
 add('Taco', 26, 23, ['open'], [e('n:taco', 13, 10.5, 25), e('n:hot-pepper', 4, 19, 8), e('n:hot-pepper', 21.5, 19, 8, { flip: true }), bits('bit', G, [11, 20], [14, 21]), star(Y, W, [22, 3])], { max: 8 });
 add('Fried egg', 25, 24, ['open'], [e('n:cooking', 12.5, 12, 25), bits('drop', O, [1, 1], [21, 1]), star(W, Y, [3, 20])], { max: 7 });
-add('Carrot', 24, 24, ['open'], [e('n:carrot', 12, 12, 24), ell(6.5, 21.5, 6.4, 2.2, BR), ell(16, 22.2, 5, 1.6, PE), bits('drop', S, [2, 2], [7, 5]), bits('bit', Y, [20, 15])], { max: 7 });
+add('Carrot', 27, 25, ['open'], [ell(13.5, 23, 12.8, 1.8, BR), e('n:carrot', 10.5, 10.5, 21), e('f:rabbit-face', 19.5, 16, 14, { map: { 18: 1 } }), bits('drop', S, [1, 2], [6, 0]), star(N, W, [24, 5]), bits('leaf', G, [1, 18])], { max: 9 });
 add('Pancakes', 23, 21, ['fade', [B, S, N]], [e('n:pancakes', 11.5, 10.5, 22)], { max: 9 });
 add('Pretzel', 25, 23, ['open'], [e('n:pretzel', 12.5, 11.5, 24), star(W, S, [3, 3], [21, 3], [3, 20], [21, 20]), dot(W, [8, 5, 2], [15, 5, 2], [12, 9, 2], [6, 12, 2], [17, 12, 2])], { max: 6 });
 
@@ -124,7 +124,7 @@ add('Volcano', 26, 26, ['open'], [e('n:volcano', 13, 13.5, 26), rect(1, 24, 24, 
 add('Mount Fuji', 25, 23, ['rays', [R, O, Y], { n: 15, cy: 0.35 }], [disc(12.5, 7, 4.5, W), peak(12.5, 20, 28, 15, I), poly(W, [12.5, 5], [16.2, 9], [14.5, 10], [12.5, 8.6], [10.5, 10], [8.8, 9]), rect(0, 19, 25, 4, B), dot(S, [3, 20, 2], [9, 21, 2], [16, 20, 2], [21, 21, 2])], { max: 7 });
 add('Windmill hill', 24, 25, ['bands', [P, N, O], { at: [0.25, 0.5, 1] }], [disc(3.5, 12, 3, Y), hill(17, 1.6, 0.25, G), hill(21, 1, 0.4, DG, 2), poly(C, [9.5, 21], [10.8, 9], [14.2, 9], [15.5, 21]), poly(R, [10, 9.4], [12.5, 6], [15, 9.4]), line(BR, 1.3, [5.5, 2.5], [19.5, 15.5]), line(BR, 1.3, [19.5, 2.5], [5.5, 15.5]), rect(11.5, 17, 2, 4, BR), dot(Y, [3, 21], [6, 23], [18, 22], [21, 20], [20, 24])], { max: 9 });
 add('Sunflowers', 25, 26, ['open'], [hill(23, 0.7, 0.4, DG), e('n:sunflower', 8, 11, 19), e('n:sunflower', 18.5, 16, 15, { flip: true }), bits('leaf', G, [1, 18], [21, 6]), e('n:honeybee', 20, 3.5, 7)], { max: 8 });
-add('City at night', 26, 25, ['open'], [disc(21, 4, 3.2, C), rect(1, 10, 5, 15, P), rect(5, 14, 4, 11, B), rect(9, 7, 5, 18, I), rect(14, 12, 4, 13, B), rect(18, 9, 4, 16, P), rect(22, 15, 4, 10, I), rect(11, 3, 1, 4, K), dot(Y, [2, 12], [4, 12], [2, 15], [4, 18], [2, 21], [6, 16], [7, 19], [10, 9], [12, 9], [10, 12], [12, 15], [10, 18], [12, 21], [15, 14], [16, 17], [15, 21], [19, 11], [20, 14], [19, 18], [20, 21], [23, 17], [24, 20]), rect(0, 23, 26, 2, K), star(Y, W, [4, 4], [16, 3])], { max: 8 });
+add('City at night', 26, 25, ['fade', [I, P, M, O]], [disc(21, 4, 3.2, C), rect(0, 10, 5, 15, B), rect(5, 14, 4, 11, T), rect(9, 7, 5, 18, K), rect(14, 12, 4, 13, B), rect(18, 9, 4, 16, K), rect(22, 15, 4, 10, T), rect(11, 3, 1, 4, K), dot(Y, [2, 12], [4, 12], [2, 15], [4, 18], [2, 21], [6, 16], [7, 19], [10, 9], [12, 9], [10, 12], [12, 15], [10, 18], [12, 21], [15, 14], [16, 17], [15, 21], [19, 11], [20, 14], [19, 18], [20, 21], [23, 17], [24, 20]), rect(0, 23, 26, 2, K), star(Y, W, [4, 4], [16, 3])], { max: 9 });
 add('Lighthouse', 26, 27, ['open'], [poly(Y, [13, 6.5], [1, 2], [1, 11]), poly(C, [13, 6.5], [25, 2], [25, 11]), ell(13, 25, 12.8, 1.9, B), ell(5, 24.4, 3, 1, S), ell(21, 24.4, 3, 1, S), poly(GY, [5, 25], [8, 20.5], [18, 20.5], [21, 25]), poly(W, [9.6, 22], [10.8, 8], [15.2, 8], [16.4, 22]), rect(10.2, 11, 5.6, 3, R), rect(9.7, 17, 6.6, 3, R), rect(11, 5, 4, 3, Y), poly(R, [9.8, 5.2], [13, 2], [16.2, 5.2])], { max: 8 });
 add('Cottage', 26, 25, ['open'], [disc(22.5, 3, 2.6, Y), ell(13, 22.8, 12.8, 1.9, DG), e('n:house-with-garden', 13, 12.5, 24), bits('puff', W, [2, 2])], { max: 9 });
 add('Camping', 26, 25, ['open'], [peak(4.5, 21, 8, 10, DG), peak(4.5, 15, 6, 9, G), peak(22, 21, 7.5, 12, DG), peak(22, 14, 5.5, 8, G), ell(13, 22.4, 12.8, 2, BR), disc(12.5, 4, 2.8, C), e('n:camping', 13, 14, 20), star(Y, W, [8, 3], [17, 4])], { max: 9 });
@@ -201,7 +201,7 @@ function finer(sc, k) {
 const SHADE = {
   'Game pad': [[P, I, 4], [P, M, -3]], 'Peacock': [[G, DG, 4], [G, T, -4]], 'Teddy bear': [[BR, MR, 3], [BR, O, -3]], 'Rabbit': [[W, L, 4]],
   'Artist’s palette': [[O, BR, 3], [O, PE, -4]], 'Robot': [[S, B, 4], [S, T, -3]], 'Jack-o’-lantern': [[O, R, 4], [O, Y, -3]], 'Trumpet': [[Y, O, 2]],
-  'Snake': [[G, DG, 3], [G, Y, -2]], 'Llama': [[C, PE, 4], [C, W, -3]], 'Alien': [[G, DG, 5], [G, Y, -3]], 'Castle': [[GY, I, 3], [GY, L, -3]],
+  'Snake': [[G, DG, 3], [G, Y, -2]], 'Sushi': [[O, R, 3], [W, L, 4], [R, M, 3], [O, Y, -3]], 'Llama': [[C, PE, 4], [C, W, -3]], 'Alien': [[G, DG, 5], [G, Y, -3]], 'Castle': [[GY, I, 3], [GY, L, -3]],
   'Birthday cake': [[C, PE, 4], [C, N, -4]], 'Pretzel': [[O, R, 2], [O, Y, -2]], 'Pig': [[PE, N, 4]], 'Koala': [[GY, I, 4], [GY, L, -3]],
   'Doughnut': [[BR, MR, 4], [BR, O, -3]], 'Strawberry': [[R, MR, 4], [R, M, -3]], 'Whale': [[B, I, 4], [B, S, -3]], 'Crown': [[Y, O, 3], [Y, C, -2]],
   'Crab': [[O, R, 4], [O, Y, -3]], 'Lift-off': [[W, L, 3]], 'Umbrella': [[B, I, 3], [B, T, -3]], 'Ladybird': [[G, DG, 4], [G, Y, -3]], 'Pizza': [[Y, C, -3], [Y, BR, 2]],
@@ -212,7 +212,7 @@ const SHADE = {
   'Clown': [[W, L, 4]], 'Monkey': [[BR, MR, 3]], 'Snowman': [[W, L, 4]], 'Hedgehog': [[BR, MR, 3]], 'Balloons': [[R, MR, 3], [Y, O, 3], [R, M, -2]], 'Parrot': [[M, MR, 3], [M, N, -2]],
   'Panda': [[W, L, 4]], 'Shark': [[GY, I, 3], [GY, L, -2]], 'Cow': [[PE, N, 4]], 'Rooster': [[R, MR, 3], [DG, G, -3]], 'Fire engine': [[R, MR, 3], [R, O, -2]], 'Pineapple': [[Y, O, 3], [DG, G, -4]],
   'Avocado': [[Y, G, -2]], 'Ice creams': [[N, M, 3], [T, G, -3]], 'Scooter': [[Y, O, 3]], 'Hatching chick': [[Y, O, 3], [W, L, 3]], 'Double-decker': [[R, MR, 3]], 'Flying saucer': [[GY, I, 3], [GY, L, -3]],
-  'Phoenix': [[R, M, 3]], 'Kite': [[S, B, 3]], 'Football': [[W, L, 3]], 'City at night': [[I, B, -2]], 'Bee': [[S, B, 2]], 'Carrot': [[O, R, 3], [DG, G, -4]], 'Tractor': [[G, T, -2]],
+  'Phoenix': [[R, M, 3]], 'Kite': [[S, B, 3]], 'Football': [[W, L, 3]], 'Bee': [[S, B, 2]], 'Carrot': [[O, R, 1], [O, Y, -1], [DG, G, -4], [W, L, 2]], 'Tractor': [[G, T, -2]],
 };
 for (const s of list) if (SHADE[s.name]) { s.shade = SHADE[s.name]; s.max = Math.min(9, (s.max || 8) + 1); }
 for (const n of Object.keys(SHADE)) if (!list.some((s) => s.name === n)) throw new Error(`no picture called ${n}`);
