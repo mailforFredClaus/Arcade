@@ -8,6 +8,7 @@ import { newGame, clone, step, settle, launch, relaunch, addSlot, moves, pack, u
 import { Quick, search, findWay } from '../games/loop-shot/js/quick.js';
 import { PALETTE, NAMES } from '../games/loop-shot/js/palette.js';
 import { rngFor, tapper, matcher, counter, tryOut, tryRush } from './loop-shot/players.mjs';
+import { specFor } from './loop-shot/make-levels.mjs';
 
 // ---- one level, looked at closely ------------------------------------------------------------
 
@@ -56,7 +57,7 @@ function check(n) {
 
   // Hard, but fair: someone who keeps a number of lines of play in mind
   // (more of them the harder the level is meant to be) can find a way.
-  if (!search(new Quick(level), level.tier === 'super' ? 100 : level.tier === 'hard' ? 60 : 30)) fail('the way through is too well hidden');
+  if (!search(new Quick(level), specFor(n).fair)) fail('the way through is too well hidden');
 
   // They agree on any old game too, not just on that one.
   const r = rngFor(n * 31 + 5);
