@@ -270,7 +270,7 @@ export class Mountain {
 
   paint() {
     this.cell = this.step / 2;
-    const w = this.sw = this.nx * 2, h = this.sh = this.nz * 2, S = this.surf = new Uint8Array(w * h * 4);
+    const w = this.sw = this.nx * 2, h = this.sh = this.nz * 2, S = this.surf = new Uint8Array(w * h * 4), D = this.mid = new Float32Array(w * h).fill(24);
     // Trees as the satellite saw them, softened from its squares.
     const C = this.C, nx = this.nx, nz = this.nz, T = new Float32Array(nx * nz);
     for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
@@ -301,6 +301,7 @@ export class Mountain {
         each(ax + bx / 2, az + bz / 2, 29, (k, _, x, z) => {
         const q = clamp(((x - ax) * bx + (z - az) * bz) / l2, 0, 1), d = Math.hypot(x - ax - bx * q, z - az - bz * q);
         S[k + 1] = Math.min(S[k + 1], d / 24 * 255);
+        if (!t.glade && d < D[k >> 2]) D[k >> 2] = d;
         const on = smooth((half + 5 - d) / 7);
         if (on <= 0) return;
         if (t.glade) {
