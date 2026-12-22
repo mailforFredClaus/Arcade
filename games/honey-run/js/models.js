@@ -7,6 +7,7 @@ import { Builder, M, rgb, mix, shade } from './gl.js';
 import { T, SIGN } from './textures.js';
 import { CAR, RAMP, ROOF, CART, CART_LEN, KICK, KICK_LEN, Rand } from './engine.js';
 import { pine } from './props.js';
+import { STEEP } from './route.js';
 
 export const W = 1.4; // half the width of a wagon
 export const GAUGE = 0.7; // half the distance between the rails
@@ -621,10 +622,11 @@ const SNOW = '#f7fbff';
 // One tree's worth of a clump (PINE metres long): a pine that fills the lane.
 function skiPine(n) {
   const b = new Builder(3000), R = new Rand(40 + n * 17), look = { leaf: ['#1f8a62', '#2a9a6c', '#187a58'].map(rgb), trunk: rgb('#7a5038') };
-  pine(b, R, (n - 1) * 0.08, -1.5, 0.93 + n * 0.03, look, true);
+  // (Standing up straight, however steep the slope.)
+  b.with(M.level(-1.5, STEEP), () => pine(b, R, (n - 1) * 0.08, -1.5, 0.93 + n * 0.03, look, true));
   b.mat(T.SNOW, { rim: 0.3 });
   b.round(() => b.ball(0, 0, -1.5, 1.35, 0.34, 1.5, SNOW, 14, 5));
-  if (n === 2) pine(b, R, 0.72, -2.5, 0.45, look, true);
+  if (n === 2) b.with(M.level(-2.5, STEEP), () => pine(b, R, 0.72, -2.5, 0.45, look, true));
   return b;
 }
 

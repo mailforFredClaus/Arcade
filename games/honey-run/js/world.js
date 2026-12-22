@@ -16,7 +16,7 @@ import { Builder, M, rgb, mix, shade, SHADOW_FAR } from './gl.js';
 import { T, SIGN, WEST, RIDGE } from './textures.js';
 import { Rand, LANE } from './engine.js';
 import { GAUGE } from './models.js';
-import { PLACES, placeAt, skiRun, skiingAt } from './route.js';
+import { PLACES, placeAt, skiRun, skiingAt, mountain, steepness } from './route.js';
 import { BED, FRONT, HIGH, TAU, lerp, clamp, smooth, UP, facing, bar, front, end, footed, crag, tree, palm, flowers, pine, bush, redwood, fern, aspen, saguaro, yucca, sage, boulder, butte, dome, cairn, folk, bison, elk, townhouse, falsefront, cabin, casino, post, windpump, watertower, wagon, tent, campfire, hotspring, geyser, lighthouse, snowman, umbrella, beachHut, sailboat, beehives, lamp, roadBridge, bunting, drivethrough, rockArch, neonArch, telegraph } from './props.js';
 
 export const CHUNK = 20;
@@ -596,53 +596,79 @@ function tunnel(c) {
 
 const PISTE = BED + 1.0; // half the width of the slope
 // How high the snow is, |x| metres out: a bank at the edge, then the
-// mountainside, up on the left and down on the right.
-const snowAt = (side, ax) => (ax < PISTE ? 0 : ax < PISTE + 1.6 ? 0.75 * (ax - PISTE) / 1.6 : side < 0 ? 0.75 + (ax - PISTE - 1.6) * 0.17 : 0.75 - Math.max(0, ax - PISTE - 5) * 0.16);
+// mountain, up on the left and falling away on the right.
+const snowAt = (side, ax) => (ax < PISTE ? 0 : ax < PISTE + 1.6 ? 0.75 * (ax - PISTE) / 1.6 : side < 0 ? 0.75 + (ax - PISTE - 1.6) * 0.27 : 0.75 - Math.max(0, ax - PISTE - 4) * 0.34);
 
+// One side of the slope. From the top down: bare rock and snow, with the
+// wind over it; then forest, thicker and thicker; then the village, and a
+// crowd to see you over the finish. (It's all built as if on the flat, and
+// let down the mountain when it's drawn: see route.js. So whatever ought to
+// stand up level is levelled here.)
 function skiSide(c, side) {
-  const { p, g, R, z1, z0, zm, look, lights, index } = c, run = c.ski, into = -z1 - run.a, n = Math.round(into / CHUNK), last = Math.round((run.b - run.a) / CHUNK) - 1;
-  const X = (ax) => side * ax, H = (ax) => snowAt(side, ax);
+  const { p, g, R, z1, z0, zm, look, lights } = c, run = c.ski, into = -z1 - run.a, n = Math.round(into / CHUNK), last = Math.round((run.b - run.a) / CHUNK) - 1;
+  const X = (ax) => side * ax, H = (ax) => snowAt(side, ax), hill = mountain(c.route, run.a + 1), u = n / last;
+  const stand = (ax, z, fn) => p.with(M.chain(M.move(0, H(ax), 0), M.level(z, steepness(hill, -z))), fn);
   g.mat(T.SNOW, { rim: 0 });
-  for (let k = 0; k < 2; k++) {
-    const a = z1 - k * 10, e = a - 10;
+  for (let k = 0; k < 4; k++) {
+    const a = z1 - k * 5, e = a - 5;
     // Combed snow in the middle; the bank; and the mountainside.
     for (let q = 0; q < 6; q++) { const xa = (q * PISTE) / 6, xb = ((q + 1) * PISTE) / 6; facing(g, [X(xa), 0.05, a], [X(xa), 0.05, e], [X(xb), 0.05, e], [X(xb), 0.05, a], q % 2 ? '#a9c2e6' : '#c9d8ef', UP); }
-    const edge = [PISTE, PISTE + 0.8, PISTE + 1.6, PISTE + 5, 26, 95];
-    for (let q = 0; q < edge.length - 1; q++) facing(g, [X(edge[q]), H(edge[q]) + 0.03, a], [X(edge[q]), H(edge[q]) + 0.03, e], [X(edge[q + 1]), H(edge[q + 1]) + 0.03, e], [X(edge[q + 1]), H(edge[q + 1]) + 0.03, a], ['#9dbae2', '#c6d7ef', '#dbe6f7', '#d3e0f4', '#d3e0f4'][q], UP);
+    const edge = [PISTE, PISTE + 0.8, PISTE + 1.6, PISTE + 4, 26, 95];
+    for (let q = 0; q < edge.length - 1; q++) facing(g, [X(edge[q]), H(edge[q]) + 0.03, a], [X(edge[q]), H(edge[q]) + 0.03, e], [X(edge[q + 1]), H(edge[q + 1]) + 0.03, e], [X(edge[q + 1]), H(edge[q + 1]) + 0.03, a], ['#9dbae2', '#c6d7ef', '#dbe6f7', '#d3e0f4', '#c9d8f0'][q], UP);
   }
-  // Marker poles, and netting on the outside.
-  for (let z = z1 - 2.5; z > z0; z -= 5) { const ax = PISTE + 0.5, col = side < 0 ? '#ff5a1f' : '#1f7bf0'; p.mat(T.PLAIN, { emit: 0.15 }); p.round(() => { p.column(6, X(ax), 0, z, 0.05, 0.05, 2.0, col); p.with(M.chain(M.move(X(ax), 2.0, z), M.rotX(Math.PI / 2)), () => p.column(12, 0, -0.03, 0, 0.27, 0.27, 0.06, col)); }); }
-  if ((n + (side > 0 ? 1 : 0)) % 3 === 0) {
+  // The edge of the course, dyed blue in the snow as they do for a race.
+  g.mat(T.SNOW, { emit: 0.1, rim: 0 });
+  for (let k = 0; k < 4; k++) { const a = z1 - k * 5, e = a - 5, x = PISTE - 0.55; facing(g, [X(x), 0.065, a], [X(x), 0.065, e], [X(x + 0.3), 0.065, e], [X(x + 0.3), 0.065, a], '#3f86ee', UP); }
+  // Marker poles, and netting on the outside of the turns.
+  for (let z = z1 - 2.5; z > z0; z -= 5) { const ax = PISTE + 0.5, col = side < 0 ? '#ff5a1f' : '#1f7bf0'; p.mat(T.PLAIN, { emit: 0.15 }); p.round(() => { p.column(6, X(ax), 0, z, 0.05, 0.05, 2.0, col); p.with(M.chain(M.move(X(ax), 2.0, z), M.rotX(Math.PI / 2)), () => p.column(10, 0, -0.03, 0, 0.27, 0.27, 0.06, col)); }); }
+  if ((n + (side > 0 ? 1 : 0)) % 3 === 0 || (side > 0 && u < 0.3)) {
     const ax = PISTE + 1.3; p.mat(T.PLAIN, { emit: 0.12 });
-    for (let y = 0.7; y < 2.05; y += 0.26) p.box(X(ax) - 0.02, y, z0, X(ax) + 0.02, y + 0.05, z1, '#ff6a1f');
-    for (let z = z1; z > z0; z -= 0.55) p.box(X(ax) - 0.015, 0.6, z - 0.02, X(ax) + 0.015, 1.95, z + 0.02, '#ff7a30', { noTop: true, noBottom: true });
+    for (let y = 0.7; y < 2.05; y += 0.26) for (let z = z1; z > z0; z -= 10) p.box(X(ax) - 0.02, y, z - 10, X(ax) + 0.02, y + 0.05, z, '#ff6a1f', { noFront: true, noBack: true });
+    for (let z = z1; z > z0; z -= 0.8) p.box(X(ax) - 0.015, 0.6, z - 0.02, X(ax) + 0.015, 1.95, z + 0.02, '#ff7a30', { noTop: true, noBottom: true });
     for (let z = z1; z > z0; z -= 5) p.box(X(ax) - 0.05, 0.3, z - 0.05, X(ax) + 0.05, 2.2, z + 0.05, '#ffd23f');
   }
-  // The chairlift, up the left-hand side.
+  // The chairlift, all the way up the left-hand side.
   const lift = PISTE + 5.2, up = H(lift), Y = up + 8.6;
   if (side < 0) {
-    p.mat(T.PLAIN, { rim: 0 }); for (const d of [-1.5, 1.5]) p.box(X(lift) + d - 0.035, Y, z0, X(lift) + d + 0.035, Y + 0.07, z1, '#2b3144');
+    p.mat(T.PLAIN, { rim: 0 }); for (const d of [-1.5, 1.5]) for (let z = z1; z > z0; z -= 10) p.box(X(lift) + d - 0.035, Y, z - 10, X(lift) + d + 0.035, Y + 0.07, z, '#2b3144', { noFront: true, noBack: true });
     if (n % 2 === 0) { p.mat(T.PLAIN, { gloss: 0.35 }); p.round(() => p.lathe(9, X(lift), up - 0.4, z1 - 4, [[0.42, 0], [0.3, 0.5], [0.2, 9]], '#e5383b')); p.box(X(lift) - 1.9, Y + 0.1, z1 - 4.2, X(lift) + 1.9, Y + 0.4, z1 - 3.8, '#e5383b'); for (const d of [-1.5, 1.5]) for (let k = -2; k <= 2; k++) p.block(X(lift) + d, Y + 0.02, z1 - 4 + k * 0.35, 0.12, 0.16, 0.26, '#22304f'); }
-    for (const [d, z] of [[-1.5, z1 - 8], [1.5, z1 - 14], [-1.5, z1 - 18.5]]) {
+    for (const [d, z] of [[-1.5, z1 - 8], [1.5, z1 - 14], [-1.5, z1 - 18.5]]) p.with(M.level(z, steepness(hill, -z)), () => {
       const cx = X(lift) + d, y = Y - 2.5; p.mat(T.PLAIN, { gloss: 0.3 }); p.box(cx - 0.04, y + 0.5, z - 0.04, cx + 0.04, Y, z + 0.04, '#5a6478');
       p.rbox(cx - 0.75, y, z - 0.3, cx + 0.75, y + 0.12, z + 0.3, 0.05, '#2388f0'); p.rbox(cx - 0.75, y + 0.12, z - 0.36, cx + 0.75, y + 0.75, z - 0.26, 0.05, '#2388f0');
-      if (R.next() < 0.7) p.with(M.move(0, y + 0.02, 0), () => folk(p, R, cx - 0.32, 0, z, Math.PI, 'bobble')); if (R.next() < 0.5) p.with(M.move(0, y + 0.02, 0), () => folk(p, R, cx + 0.36, 0, z, Math.PI, 'bobble'));
-    }
+      if (R.next() < 0.6) p.with(M.move(0, y + 0.02, 0), () => folk(p, R, cx - 0.32, 0, z, Math.PI, 'bobble')); if (R.next() < 0.35) p.with(M.move(0, y + 0.02, 0), () => folk(p, R, cx + 0.36, 0, z, Math.PI, 'bobble'));
+    });
   }
+  // Rock standing out of the snow: great crags of it above you at the top,
+  // and an outcrop here and there on the way down.
+  const rocks = (ax, z, tall, wide) => stand(ax, z, () => { p.mat(look.rockTex, { rim: 0.1, per: 6 }); crag(p, R, X(ax), z, 7, [[wide, -3], [wide * 0.86, tall * 0.4], [wide * 0.62, tall * 0.52], [wide * 0.5, tall * 0.86], [wide * 0.16, tall]], shade(look.rock, 0.88)); p.mat(T.SNOW, { rim: 0.3 }); crag(p, R, X(ax), z, 7, [[wide * 0.74, tall * 0.46], [wide * 0.5, tall * 0.6], [0.05, tall * 0.62]], WHITE, { rough: 0.06 }); crag(p, R, X(ax), z, 7, [[wide * 0.44, tall * 0.88], [wide * 0.2, tall * 1.03], [0.02, tall * 1.06]], WHITE, { rough: 0.06 }); });
+  const top = u < 0.26, village = u > 0.84;
+  if (top) {
+    if (side < 0) { rocks(PISTE + 17 + R.next() * 5, zm + 4, 10 + R.next() * 9, 5.5); if (n % 2) rocks(PISTE + 31, zm - 5, 20 + R.next() * 8, 9); }
+    else if (n % 2) rocks(PISTE + 9 + R.next() * 6, zm, 5 + R.next() * 3, 3.2);
+  } else if (!village && R.next() < 0.3) rocks(PISTE + (side < 0 ? 13 : 8) + R.next() * 5, zm, 5 + R.next() * 5, 3.4);
+
   // Something to see.
-  const roll = R.next(), ax = PISTE + (side < 0 ? 12.5 : 7), at = (qx, fn) => p.with(M.move(0, H(qx), 0), fn);
+  const roll = R.next(), ax = PISTE + (side < 0 ? 13.5 : 8.5);
   let clear = null;
-  if (n === 0 || n === last || roll < 0.14) { at(ax, () => cabin(p, lights, R, X(ax), zm, look, true, n === 0 || n === last || R.next() < 0.5)); clear = 7.5; }
-  else if (roll < 0.3) { at(PISTE + 2.6, () => { for (let k = 0; k < 5; k++) folk(p, R, X(PISTE + 2.4 + (k % 2) * 0.9), 0, z1 - 4 - k * 2.2, side * 1.4, 'bobble'); }); at(PISTE + 2.4, () => post(p, side, PISTE + 4.4, zm - 5.5, 1.4, 2.4, 1.6, WEST.ski)); }
-  else if (roll < 0.42) { at(PISTE + 2.6, () => { snowman(p, R, X(PISTE + 2.6), zm + 2); snowman(p, R, X(PISTE + 3.8), zm - 1.4); }); }
-  else if (roll < 0.56) {
+  if (n === 0 || (village && (n + (side > 0 ? 1 : 0)) % 2 === 0) || (!top && !village && roll < 0.08)) {
+    // A lodge, on a stone footing to keep it level.
+    stand(ax, zm, () => { const big = village || R.next() < 0.5, k = big ? 1.75 : 1; p.mat(T.ROCK, { per: 4, rim: 0.1 }); p.box(X(ax) - 2.7 * k, -5.5, zm - 3 * k, X(ax) + 2.7 * k, 0.02, zm + 3 * k, '#9aa2b4'); cabin(p, lights, R, X(ax), zm, look, true, big); });
+    clear = 7.5;
+  } else if (!top && !village && roll < 0.2) stand(PISTE + 2.6, zm, () => { snowman(p, R, X(PISTE + 2.6), zm + 1); });
+  else if (roll > 0.8) stand(PISTE + 3.4, zm - 5.5, () => post(p, side, PISTE + 4.4, zm - 5.5, 1.4, 2.4, 1.6, WEST.ski));
+  else if (!top && roll > 0.66) {
     // A snow gun, blowing.
-    at(PISTE + 2.4, () => { const gx = X(PISTE + 2.6); p.mat(T.PLAIN, { gloss: 0.4 }); for (const d of [-0.5, 0.5]) bar(p, [gx + d, 0, zm + 0.4], [gx, 1.6, zm], 0.06, '#22304f'); bar(p, [gx, 0, zm - 0.6], [gx, 1.6, zm], 0.06, '#22304f'); p.with(M.chain(M.move(gx, 1.8, zm), M.rotY(side * 0.7), M.rotX(1.9)), () => p.round(() => p.lathe(14, 0, -0.6, 0, [[0.36, 0], [0.5, 0.15], [0.48, 1.0], [0.55, 1.1], [0.4, 1.05], [0, 0.6]], '#ffb81f'))); });
+    stand(PISTE + 2.4, zm, () => { const gx = X(PISTE + 2.6); p.mat(T.PLAIN, { gloss: 0.4 }); for (const d of [-0.5, 0.5]) bar(p, [gx + d, 0, zm + 0.4], [gx, 1.6, zm], 0.06, '#22304f'); bar(p, [gx, 0, zm - 0.6], [gx, 1.6, zm], 0.06, '#22304f'); p.with(M.chain(M.move(gx, 1.8, zm), M.rotY(side * 0.7), M.rotX(1.9)), () => p.round(() => p.lathe(14, 0, -0.6, 0, [[0.36, 0], [0.5, 0.15], [0.48, 1.0], [0.55, 1.1], [0.4, 1.05], [0, 0.6]], '#ffb81f'))); });
     lights.push(X(PISTE + 2.2), 2.4 + H(PISTE + 2.4), zm + 0.6, 1, 1, 1, 1, 6);
   }
-  // Trees, thick on both sides.
-  for (let k = 0; k < 10; k++) { const tx = PISTE + 2.6 + R.next() ** 1.2 * 24, z = z0 + ((k + R.next()) / 10) * CHUNK; if (clear && Math.abs(tx - ax) < clear) continue; if (side < 0 && Math.abs(tx - lift) < 2.6) continue; at(tx, () => pine(p, R, X(tx), z, 1.35 + R.next() * 0.8, look, true)); }
-  if (R.next() < 0.6) at(PISTE + 2.4, () => boulder(p, R, X(PISTE + 2.4), z1 - 1.5, 0.9, look, true));
+  // The crowd: a few by the start, and rows of them for the finish.
+  const crowd = n === 0 ? 3 : n >= last - 1 ? 7 : u > 0.6 && roll < 0.4 ? 3 : 0;
+  for (let k = 0; k < crowd; k++) { const z = z1 - 2 - (k * 17) / crowd, a = PISTE + 2.2 + (k % 2) * 0.9; stand(a, z, () => folk(p, R, X(a), 0, z, side * 1.3, 'bobble')); }
+  if (n >= last - 1) for (let k = 0; k < 4; k++) { const z = z1 - 2.5 - k * 5, x = X(PISTE + 1.5), col = ['#e5383b', '#ffd23f', '#2388f0', '#2f9a4a'][k]; p.mat(T.PLAIN, { emit: 0.15 }); p.box(x - 0.04, 0, z - 0.04, x + 0.04, 4.6, z + 0.04, '#f4f7ff'); p.box(x - 0.03, 2.5, z - 1.0, x + 0.03, 4.5, z - 0.05, col); }
+  // Trees: a few small ones where the rock ends, then thick on both sides.
+  const many = u < 0.16 ? 0 : top ? 3 : village ? 5 : 10;
+  for (let k = 0; k < many; k++) { const tx = PISTE + 2.8 + R.next() ** 1.2 * 24, z = z0 + ((k + R.next()) / many) * CHUNK; if (clear && Math.abs(tx - ax) < clear) continue; if (side < 0 && Math.abs(tx - lift) < 2.6) continue; stand(tx, z, () => pine(p, R, X(tx), z, top ? 0.75 + R.next() * 0.4 : 1.35 + R.next() * 0.9, look, true)); }
+  if (R.next() < 0.6) stand(PISTE + 2.4, z1 - 1.5, () => boulder(p, R, X(PISTE + 2.4), z1 - 1.5, top ? 1.3 : 0.9, look, true));
 }
 // Right across the slope: the start, the finish, and banners between.
 function skiOver(c) {
@@ -670,7 +696,7 @@ export function buildChunk(index) {
   const g = new Builder(6000), p = new Builder(20000), lights = [];
   // Now and then there's something to run under, half way along wild country.
   const over = index > 3 && first === 2 && (type === 'wild' || type === 'cutting') && (mid - placeAt(route, mid).from < STRETCH_LEN ? type === 'wild' : st.what % 5 < 2);
-  const c = { g, p, R, z1, z0, zm, look, st, lights, snowy, over, index, ski: skiRun(route, mid), rim: 0 };
+  const c = { g, p, R, z1, z0, zm, look, st, lights, snowy, over, index, route, ski: skiRun(route, mid), rim: 0 };
   if (type === 'wild' && look.id === 'canyon') c.rim = st.what % 2 ? 1 : -1;
 
   // The land.

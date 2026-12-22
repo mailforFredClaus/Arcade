@@ -63,6 +63,7 @@ export const CAR = 8.5, RAMP = 6.5, CART_LEN = 4.5; // lengths
 export const FLY_HEIGHT = 7;
 export const V0 = 12.5, VMAX = 25;
 export const speedAt = (s) => Math.min(VMAX, V0 + s / 280);
+export const DOWNHILL = 0.3; // how much faster it is on skis
 export const AHEAD = 150, BEHIND = 24;
 const STEP_UP = 0.5; // a ledge this much above your feet is run up onto, not into
 // Changing lane: off the mark at up to SIDE metres a second, easing into
@@ -175,7 +176,15 @@ export class Run {
     if (lay) this.layAhead();
   }
 
-  get speed() { return speedAt(this.s); }
+  get speed() { return this.paceAt(this.s); }
+  // How fast it goes s metres along: picking up down the mountain, and
+  // slowing again over the finish.
+  paceAt(s) {
+    const k = skiRun(this.route, s), v = speedAt(s);
+    if (!k || s < k.a) return v;
+    const ease = (t) => t * t * (3 - 2 * t);
+    return v * (1 + DOWNHILL * ease(clamp((s - k.a) / 70, 0, 1)) * ease(clamp((k.b - s) / 60, 0, 1)));
+  }
   get rolling() { return this.rollT > 0; }
   get height() { return this.rolling ? 0.8 : 1.6; }
   get flying() { return this.power.fly > 0; }
@@ -674,7 +683,7 @@ export class Run {
   // given. Worked out by running a cub along it at the speed it will be
   // going, with coins at its middle (where a coin on the ground would be).
   trail(lane, from, to, jumpAt = null, gap = 2.2) {
-    const v = speedAt(from), dt = 1 / 480;
+    const v = this.paceAt(from), dt = 1 / 480;
     const solid = this.obstacles.filter((o) => o.lane === lane && o.h && !o.v && o.s1 > from - 1 && o.s0 < to + 1);
     const floorAt = (s, y) => {
       let f = 0;
@@ -719,7 +728,7 @@ export class Run {
 
   // An arch of coins over a fence at s = at: the shape of the jump that clears it.
   overFence(lane, at) {
-    const reach = speedAt(at) * (2 * JUMP / GRAVITY);
+    const reach = this.paceAt(at) * (2 * JUMP / GRAVITY);
     const n = Math.max(4, Math.round(reach / 2.1));
     const from = at - reach / 2;
     return this.trail(lane, from, from + reach, from, reach / n);
@@ -728,7 +737,7 @@ export class Run {
   // Coins up onto a hay cart from s0, along it and off the end (or, when
   // going fast enough, an arch right over it).
   overCart(lane, s0) {
-    const v = speedAt(s0), from = s0 - v * 0.22;
+    const v = this.paceAt(s0), from = s0 - v * 0.22;
     return this.trail(lane, from, s0 + CART_LEN + v * 0.5, from, 2);
   }
 
@@ -741,7 +750,7 @@ export class Run {
 
   // Up a ramp from s0, along the roofs to s1 and down off the end.
   upRamp(lane, s0, s1) {
-    return this.trail(lane, s0 + 0.4, s1 + speedAt(s0) * 0.6, null, 2.2);
+    return this.trail(lane, s0 + 0.4, s1 + this.paceAt(s0) * 0.6, null, 2.2);
   }
 
   // A plain row runs into nothing: its coins from a little in front of
@@ -770,7 +779,7 @@ export class Run {
   // One beat of the line, starting at gen.s.
   beat() {
     const g = this.gen, R = this.rand;
-    const p = g.s, v = speedAt(p), d = clamp(p / 3200, 0, 1);
+    const p = g.s, v = this.paceAt(p), d = clamp(p / 3200, 0, 1);
     // How long this beat is. Never so short that there isn't time to land
     // from one jump before the next.
     const B = v * lerp(1.1, 0.78, d);
@@ -884,7 +893,7 @@ export class Run {
     g.sinceFind += B;
     // A kicker, every few beats.
     const flight = v * KICK_AIR, need = v * 0.5 + KICK_LEN + flight + v * 0.6;
-    if (p >= g.kick && p + need < end) {
+    if (p >= g.kick && p + need < end - 40) {
       const at = p + v * 0.5, off = at + KICK_LEN, land = off + flight;
       // In your lane; and now and then right across the slope.
       const all = R.next() < 0.4;

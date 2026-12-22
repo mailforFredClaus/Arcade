@@ -7,7 +7,7 @@
 import { Run, STEP, LANE, ROOF, CART, CART_LEN, RAMP, CAR, JUMP, GRAVITY, POWER_TIME, MAGNET_COINS, speedAt, V0, VMAX, FLY_HEIGHT, BOARD_TIME, BOARDS_A_RUN, REVIVES_A_RUN, revivePrice, WORD_LENGTH, WORD_PRIZE, KICK, KICK_LEN, PINE_TALL, TRICK_POINTS } from '../games/honey-run/js/engine.js';
 import { chunkData, setRoute, placeOf } from '../games/honey-run/js/world.js';
 import { VERTEX } from '../games/honey-run/js/gl.js';
-import { PLACES, LAP, placeAt, skiRun, skiingAt } from '../games/honey-run/js/route.js';
+import { PLACES, LAP, placeAt, skiRun, skiingAt, mountain, fall } from '../games/honey-run/js/route.js';
 
 const runs = Number(process.argv[2] || 12), metres = Number(process.argv[3] || 6000);
 let failures = 0;
@@ -20,6 +20,7 @@ const check = (ok, what) => {
 const steps = (r, secs) => { for (let i = 0; i < Math.round(secs / STEP) && !r.dead; i++) r.step(); };
 const empty = () => new Run({ lay: false });
 const says = (r, e) => r.events.some((x) => x.e === e);
+const lerpAt = (a, b, x) => a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
 
 // ---- the rules, one at a time ------------------------------------------------------------
 
@@ -410,9 +411,23 @@ function practise(seed, far) {
 {
   // The route: eight places in turn, from wherever it starts, and round again.
   const route = { start: 2, seed: 5 };
-  check(placeAt(route, 0).place.id === 'rockies' && placeAt(route, 801).index === 3 && placeAt(route, LAP + 1).index === 2, 'the places follow one another and come round again');
+  check(placeAt(route, 0).place.id === 'rockies' && placeAt(route, PLACES[2].len + 1).index === 3 && placeAt(route, LAP + 1).index === 2, 'the places follow one another and come round again');
   const first = skiRun(route, 10);
-  check(first && first.a >= 100 && first.b <= 800 && !skiRun(route, 900), 'a run that starts in the Rockies has skiing, and nowhere else does');
+  check(first && first.a >= 100 && first.b <= PLACES[2].len && !skiRun(route, PLACES[2].len + 100), 'a run that starts in the Rockies has skiing, and nowhere else does');
+  // The mountain: always downhill, level at both ends, and quicker on skis.
+  // And nothing hidden behind a brow until too late: a metre above the snow
+  // can be seen from the camera (4 m up, and a little behind) a second and a half ahead.
+  const m = mountain(route, first.a), quick = new Run({ lay: false, route });
+  check(fall(m, 0) === 0 && Math.abs(fall(m, first.b) - fall(m, first.b + 200)) < 1e-6 && fall(m, first.b) > 250, `the mountain is ${Math.round(fall(m, first.b))} m high, and level before and after`);
+  let up = 0, blind = 0;
+  for (let s = first.a; s < first.b; s += 2) {
+    if (fall(m, s + 2) < fall(m, s) - 1e-9) up++;
+    const eye = [s - 6, 4 - fall(m, s - 6)], to = s + quick.paceAt(s) * 1.5, tip = 1 - fall(m, to);
+    for (let q = s; q < to; q += 2) if (lerpAt(eye, [to, tip], q) < -fall(m, q)) { blind++; break; }
+  }
+  check(!up, 'it never goes back uphill');
+  check(!blind, `nothing is hidden behind a brow (${blind} places)`);
+  check(quick.paceAt(first.a + 200) > speedAt(first.a + 200) * 1.25 && quick.paceAt(first.b) === speedAt(first.b), 'skiing is faster than running, and slows for the finish');
   let some = 0;
   for (let k = 0; k < 400; k++) if (skiRun({ start: 0, seed: k * 7919 }, 1000)) some++;
   check(some > 240 && some < 360, `later visits to the Rockies have it about three times in four (${some} of 400)`);

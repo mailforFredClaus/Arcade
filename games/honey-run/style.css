@@ -165,6 +165,7 @@ body.loading .title > :not(.logo) { visibility: hidden; }
   pointer-events: none;
   transition: opacity .2s, transform .3s cubic-bezier(.2, 1.8, .4, 1);
 }
+.callout.long { font-size: min(11vw, 60px); }
 .callout.show { opacity: 1; transform: translate(-50%, 0) scale(1) rotate(-4deg); }
 .callout small { display: block; margin-top: 8px; font-size: 19px; letter-spacing: .05em; color: #fff; -webkit-text-stroke: 6px #172150; text-shadow: 0 3px 0 #172150; }
 

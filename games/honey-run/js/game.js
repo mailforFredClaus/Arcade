@@ -3,7 +3,7 @@
 // shop, the goals and the menus.
 
 import { Run, STEP, LANE, CAR, POWER_TIME, POWERS, MAGNET_COINS, BOARD_TIME, BOARDS_A_RUN, REVIVES_A_RUN, WORD_LENGTH, WORD_PRIZE, PINE, TRICK_TIME, TRICK_POINTS } from './engine.js';
-import { PLACES, skiRun } from './route.js';
+import { PLACES, skiRun, mountain, fall, steepness, descent, STEEP } from './route.js';
 import { Renderer, M, SHADOW_FAR, rgb } from './gl.js';
 import { paintAll, S } from './textures.js';
 import { makeModels, W as WAGON, LAMP_X, LAMP_Y, WORD } from './models.js';
@@ -268,6 +268,7 @@ const ring = (x, y, z, c, size = 0.5, life = 0.35, grow = 3, pic = S.RING) => sp
 function callout(text, small = '') {
   const el = $('callout');
   el.innerHTML = `${text}${small ? `<small>${small}</small>` : ''}`;
+  el.classList.toggle('long', text.length > 12); // (to fit across a phone)
   el.classList.add('show');
   clearTimeout(calloutTimer);
   calloutTimer = setTimeout(() => el.classList.remove('show'), 1300);
@@ -385,7 +386,7 @@ function onEvent(ev) {
       sfx('board');
       haptic();
       if (!save.skied) { save.skied = true; writeSave(); }
-      callout('Skis on!', touch ? 'fly off the jumps, then swipe for tricks' : 'fly off the jumps, then press arrows for tricks');
+      callout('Skis on!', touch ? 'down the mountain! swipe in the air for tricks' : 'down the mountain! press arrows in the air for tricks');
       puff(run.x, run.y, z, 12, POWDER);
       break;
     case 'skiEnd':
@@ -544,7 +545,7 @@ function checkGoals() {
 // ys: the height the camera follows. base: the height of whatever the cub
 // last stood on: the camera keeps to that through a jump, so a jump is seen
 // to rise, and only climbs when the cub lands on something higher.
-const cam = { big: 0, chase: 0, roll: 0, ys: 0, xs: 0, base: 0, k: 0, eye: [0, 0, 0], at: [0, 0, 0], view: null, proj: null, vp: null };
+const cam = { steep: 0, here: 0, turn: 0, swing: 0, was: 0, down: [0, 0, 0], big: 0, chase: 0, roll: 0, ys: 0, xs: 0, base: 0, k: 0, eye: [0, 0, 0], at: [0, 0, 0], view: null, proj: null, vp: null };
 let W = 1, H = 1;
 
 // How sharp the picture is drawn: as sharp as the screen (up to 2 pixels
@@ -592,8 +593,19 @@ function easeQuality() {
   layout();
 }
 
+// How the line bends ahead: gently on the railway, in great sweeping turns
+// down a mountain.
+const bends = (s) => lerp(Math.sin(s / 230) * 0.00042 + Math.sin(s / 97) * 0.00012, Math.sin(s / 46) * 0.00135 + Math.sin(s / 121) * 0.0005, skiing(s));
+
 function aim(dt, now) {
   const z = -run.s, aspect = W / H;
+  // How steep it is about here, how the line bends, and which way it's turned by now.
+  const hill = mountain(run.route, run.s);
+  cam.steep = hill ? (fall(hill, run.s + 9) - fall(hill, run.s - 5)) / 14 : 0;
+  cam.swing = bends(run.s);
+  if (hill && run.s > cam.was && run.s - cam.was < 20) cam.turn += (cam.swing * (run.s - cam.was)) / Math.PI;
+  cam.was = run.s;
+  cam.here = steepness(hill, run.s);
   // Behind and above the cub when running; round in front of it on the title.
   const want = phase === 'title' ? 0 : 1;
   cam.k = want > cam.k ? Math.min(want, cam.k + dt * 1.5) : Math.max(want, cam.k - dt * 1.5);
@@ -612,7 +624,7 @@ function aim(dt, now) {
   // beside it run off the edges, and a wagon stands twice as tall as the cub.)
   // (And a little further back while he's right behind.)
   cam.chase += (clamp(1.35 - hunter.d / 6, 0, 1) * (phase === 'title' ? 0 : 1) - cam.chase) * Math.min(1, dt * 3);
-  const back = (wide ? 5.4 : 5.6) + cam.chase * (wide ? 3.4 : 2.4) + cam.big * 1.9, up = (wide ? 3.7 : 5.0) + cam.chase * 0.9 + cam.big * 0.4;
+  const back = (wide ? 5.4 : 5.6) + cam.chase * (wide ? 3.4 : 2.4) + cam.big * 1.9, up = (wide ? 3.7 : 5.0) + cam.chase * 0.9 + cam.big * 0.4 - (wide ? 0.2 : 0.9) * (cam.steep / STEEP);
   const playEye = [xs * 0.8, up + ys * 0.86, z + back];
   const playAt = [xs * 0.9, (wide ? 0.5 : 1.1) + ys * 0.9, z - 6];
   const sway = Math.sin(now / 2600) * 0.4;
@@ -634,8 +646,17 @@ function aim(dt, now) {
   const fov = ((wide ? 52 : aspect > 0.7 ? 60 : 66) + (run.speed - 12.5) * 0.4 * k) * (Math.PI / 180);
   cam.proj = M.perspective(fov, aspect, 0.5, 420);
   // It tips into a change of lane.
-  cam.roll += (clamp((run.lane * LANE - run.x) * 0.018, -0.045, 0.045) * k - cam.roll) * Math.min(1, dt * 9);
-  cam.view = M.lookAt(cam.eye, cam.at, [cam.roll, 1, 0]);
+  cam.roll += ((clamp((run.lane * LANE - run.x) * 0.018, -0.045, 0.045) + (run.skiing ? cam.swing * 34 : 0)) * k - cam.roll) * Math.min(1, dt * 9);
+  // Down a mountain, the camera is up the slope from the cub and looks
+  // down it, but not so far down that it loses the view.
+  const eye = cam.down, at = [...cam.at];
+  eye[0] = cam.eye[0]; eye[1] = cam.eye[1]; eye[2] = cam.eye[2];
+  if (hill) {
+    const far = cam.eye[2] - cam.at[2];
+    eye[1] -= fall(hill, -cam.eye[2]) - fall(hill, run.s);
+    if (far > 1) at[1] = eye[1] + far * Math.tan(Math.atan((cam.at[1] - cam.eye[1]) / far) - Math.atan(cam.steep) * 0.42);
+  }
+  cam.view = M.lookAt(eye, at, [cam.roll, 1, 0]);
   cam.tan = Math.tan(fov / 2);
   cam.vp = M.mul(cam.proj, cam.view);
 }
@@ -648,6 +669,10 @@ const pose = { stretch: 0, squash: 0, trick: 0 };
 const bear = new Puppet('cub'), keeper = new Puppet('keeper');
 // The beekeeper: how far behind he is, and where.
 const hunter = { d: 9, x: 0, y: 0 };
+
+// Stands something at y, z square to the slope (k: 1), or bolt upright (0),
+// rather than slanted along it as the ground is.
+const footing = (y, z, k = 1) => M.chain(M.level(z, cam.here), M.move(0, y, z), M.rotX(-Math.atan(cam.here) * k), M.move(0, -y, -z));
 
 // What the cub is doing, and where: poses the puppet for this frame.
 function poseCub(now, dt) {
@@ -709,9 +734,14 @@ function poseCub(now, dt) {
   } else if (onSkis && air) {
     to = stance({ legL: 1.1, legR: 1.1, kneeL: -1.5, kneeR: -1.5, armL: 0.7, armR: 0.7, outL: 0.9, outR: 0.9, elbowL: 0.7, elbowR: 0.7, tilt: -0.4, hx: 0.2 });
   } else if (onSkis) {
-    // Knees soft, weight forward, rocking a little from ski to ski.
-    const w = Math.sin(run.s * 0.21), push = Math.sin(now / 900) > 0.55 ? Math.sin(now / 150) * 0.4 : 0;
-    to = stance({ legL: 0.75 + w * 0.04, legR: 0.75 - w * 0.04, kneeL: -1.2 - w * 0.05, kneeR: -1.2 + w * 0.05, spread: 0.16, armL: 0.75 + push, armR: 0.75 + push, elbowL: 0.75, elbowR: 0.75, outL: 0.42, outR: 0.42, tilt: -0.42, hx: 0.3, twist: w * 0.08 });
+    // Down in a racer's crouch where it's steep, poles tucked under its
+    // arms, and up out of it to turn; poling along on the flat.
+    const w = Math.sin(run.s * 0.21), steep = clamp(cam.here / STEEP * 1.4 - 0.4, 0, 1), turn = clamp(Math.abs(run.lane * LANE - run.x) * 0.9, 0, 1), low = steep * (1 - turn);
+    const push = steep < 0.4 && Math.sin(now / 900) > 0.2 ? Math.sin(now / 150) * 0.5 : 0;
+    if (low > 0.3) {
+      to = stance({ legL: 1.12 + w * 0.05, legR: 1.12 - w * 0.05, kneeL: -1.8 - w * 0.07, kneeR: -1.8 + w * 0.07, spread: 0.2, armL: 1.35, armR: 1.35, elbowL: 1.35, elbowR: 1.35, outL: 0.16, outR: 0.16, tilt: -0.82, hx: 0.62, twist: w * 0.05 });
+      gear.poles = 1.62;
+    } else to = stance({ legL: 0.75 + w * 0.04, legR: 0.75 - w * 0.04, kneeL: -1.2 - w * 0.05, kneeR: -1.2 + w * 0.05, spread: 0.16, armL: 0.75 + push, armR: 0.75 + push, elbowL: 0.75, elbowR: 0.75, outL: 0.42, outR: 0.42, tilt: -0.42, hx: 0.3, twist: w * 0.08 });
     quick = 14;
   } else {
     to = sprint(p, clamp(0.86 + (sp - 12) * 0.012, 0.8, 1.02));
@@ -727,12 +757,14 @@ function poseCub(now, dt) {
   const sy = 1 + st - sq, sxz = 1 - st * 0.5 + sq * 0.6;
   // Lean into a lane change, and turn the way it's going; wobble after a stumble.
   const off = run.lane * LANE - run.x;
-  let lean = clamp(off * (onSkis ? -0.26 : -0.2), -0.5, 0.5);
+  let lean = clamp(off * (onSkis ? -0.3 : -0.2), -0.62, 0.62) - (run.skiing && phase !== 'title' ? cam.swing * 130 : 0);
   if (phase !== 'title' && !run.dead) yaw += clamp(off * -0.16, -0.45, 0.45) + (riding ? -0.95 : 0);
   if (run.stumbleT > 6.2) lean += Math.sin(now / 40) * 0.25 * (run.stumbleT - 6.2);
   let root = M.chain(M.move(run.x, run.y + lift, z), M.rotZ(lean), M.rotY(yaw), M.scale(CUB * sxz, CUB * sy, CUB * sxz));
   if (run.dead) root = M.chain(root, M.rotX(pitch));
   else if (pitch || scale !== 1) root = M.chain(root, M.move(0, 0.66, 0), M.rotX(pitch), M.scale(scale), M.move(0, -0.72, 0));
+  // (Up in the air it straightens up a little.)
+  if (cam.here) root = M.chain(footing(run.y, z, 1 - 0.45 * cam.big), root);
   bear.move(to, dt, quick).place(root);
   gear.root = root;
 }
@@ -785,7 +817,7 @@ function poseKeeper(now, dt) {
     to = stance({ armL: -0.35, elbowL: 1.9, outL: 0.85, armR: 1.5 + Math.sin(now / 150) * 0.22, elbowR: 0.7, outR: 0.2, hx: -0.3, hz: Math.sin(now / 200) * 0.1, spread: 0.12, bob: Math.abs(Math.sin(now / 200)) * 0.03 });
     yaw = hunter.x > run.x ? 0.75 : -0.75;
   }
-  keeper.move(to, dt, moving ? 26 : 9).place(M.chain(M.move(hunter.x, hunter.y, z + hunter.d), M.rotY(yaw), M.scale(KEEPER)));
+  keeper.move(to, dt, moving ? 26 : 9).place(M.chain(footing(hunter.y, z + hunter.d), M.move(hunter.x, hunter.y, z + hunter.d), M.rotY(yaw), M.scale(KEEPER)));
   return true;
 }
 
@@ -909,8 +941,10 @@ const FROST = [0.62, 0.9, 1];
 const bees = Array.from({ length: 7 }, (_, k) => ({ k, m: null }));
 // The light, and all the rest the renderer needs to know, for a view.
 function lookFor(look, view, vp, eye, tan, z, swing) {
+  const hill = z ? mountain(run.route, -z) : null, on = clamp(cam.steep / (STEEP * 0.5), 0, 1);
   return {
-    vp, view, tan, eye, bend: [0.0004 + 0.0007 * skiing(-z), swing, z], time: (performance.now() / 1000) % 3600, sun: look.sun, sunCol: look.sunCol, sky: look.skyLight, ground: look.groundLight, shade: look.shade,
+    slope: hill ? [hill.from, hill.len, fall(hill, -z), 0] : null, valley: hill ? [on, 1 - descent(hill, -z), cam.turn] : null,
+    vp, view, tan, eye, bend: [0.0004 * (1 - skiing(-z)), swing, z], time: (performance.now() / 1000) % 3600, sun: look.sun, sunCol: look.sunCol, sky: look.skyLight, ground: look.groundLight, shade: look.shade,
     rimCol: look.glow.map((v, i) => (v * 0.6 + look.skyLight[i] * 0.4) * 0.8), fogCol: look.fog, fog: [62, 156], top: look.top, sunGlow: look.glow,
     cloud: look.cloud, cloudLow: look.cloudLow, hill: look.hill, cap: look.cap, range: look.range, stars: look.stars, far: run.s,
   };
@@ -920,8 +954,7 @@ function draw(now, dt) {
   const look = { ...lookAt(run.s) }, z = -run.s;
   // (On the title the sun is behind you, to light the cub's face.)
   if (cam.k < 1) { const v = [look.sun[0], look.sun[1], lerp(-0.75, look.sun[2], cam.k)], n = Math.hypot(...v); look.sun = v.map((q) => q / n); }
-  // The line swings gently left and right as it goes.
-  const swing = Math.sin(run.s / 230) * 0.00042 + Math.sin(run.s / 97) * 0.00012;
+  const swing = cam.swing;
   obstacleDraws();
   poseCub(now, dt);
   const hunting = poseKeeper(now, dt);
@@ -929,6 +962,8 @@ function draw(now, dt) {
   const blink = run.ghost > 0 && !run.dead && Math.floor(now / 70) % 2 === 0;
   const boardMat = M.chain(M.move(run.x, run.y + 0.2 + Math.sin(now / 240) * 0.02, z - 0.1), M.rotZ(clamp((run.lane * LANE - run.x) * -0.2, -0.42, 0.42)), M.rotY(run.big ? gear.turn : run.grounded || pose.trick !== 2 ? 0 : ease(clamp((1 - run.vy / 13) / 2, 0, 1)) * TAU), M.scale(1.05));
   if (run.big && gear.flip) boardMat.set(M.chain(M.move(run.x, run.y + 0.86, z - 0.1), M.rotX(gear.flip), M.move(0, -0.66, 0), M.scale(1.05)));
+
+  if (cam.here) boardMat.set(M.chain(footing(run.y, z, 1 - 0.45 * cam.big), boardMat));
 
   R.shadows(z, look.sun, () => {
     for (let k = 0; k < drawn.n; k++) if (drawn.shadow[k]) R.cast(drawn.shadow[k], drawn.mat[k]);
@@ -965,7 +1000,7 @@ function draw(now, dt) {
   if (riding) R.draw(models.board, boardMat, gloom);
   if (gear.on && !blink) eachSki((mesh, m) => R.draw(mesh, m, null, 0.05));
   if (run.skiing && phase !== 'title' && !blink) R.draw(models.goggles, bear.mats.head);
-  if (hunting && run.skiing) R.draw(models.sled, M.chain(M.move(hunter.x, hunter.y + 0.05, z + hunter.d), M.scale(KEEPER)));
+  if (hunting && run.skiing) R.draw(models.sled, M.chain(footing(hunter.y, z + hunter.d), M.move(hunter.x, hunter.y + 0.05, z + hunter.d), M.scale(KEEPER)));
   if (run.flying || run.landing) R.draw(models.power.fly, M.chain(M.move(run.x, run.y + TALL + 0.72, z), M.rotY(Math.sin(now / 700) * 0.3), M.scale(1.0)));
   else if (run.power.magnet > 0 && phase !== 'title' && !run.dead) R.draw(models.power.magnet, M.chain(bear.mats.fR, M.move(0, -0.42, -0.02), M.rotX(Math.PI), M.scale(0.62)), gloom);
   if (run.power.boots > 0) for (const m of [bear.mats.sL, bear.mats.sR]) R.draw(models.bootOn, M.chain(m, M.move(0, 0.13, 0)), gloom);
@@ -1034,7 +1069,7 @@ function draw(now, dt) {
       if (run.boardT < 3 && Math.floor(now / 130) % 2) R.puff(S.RING, run.x, run.y + 0.8, z, 1.1, 0.7, 0.2, 0.1);
     }
     // Streaks of wind, more of them the faster it goes.
-    const rush = clamp((run.speed - 14) / 9, 0, 1) + (run.flying ? 0.6 : 0);
+    const rush = clamp((run.speed - 14) / 9, 0, 1) + (run.flying ? 0.6 : 0) + (cam.steep / STEEP) * 0.7;
     for (let k = 0; k < 10 * rush; k++) { const q = (now / (330 + k * 31) + k * 0.37) % 1, x = (k % 2 ? 1 : -1) * (2.6 + ((k * 1.7) % 3)); R.lay(S.STREAK, run.x * 0.8 + x, run.y + 0.8 + ((k * 2.3) % 4.4), z - 26 + q * 34, 0.1, 2.6, 0.32 * q, 0.34 * q, 0.38 * q, 0); }
     if (run.skiing) {
       // Tracks behind it, and powder flying off the edges as it turns.
@@ -1238,7 +1273,7 @@ function showRules() {
       <p><b>${touch ? 'Swipe left or right' : 'Left and right arrows'}</b> to change lane. <b>${touch ? 'Swipe up' : 'Up or Space'}</b> to jump, <b>${touch ? 'swipe down' : 'Down'}</b> to roll. In the air, ${touch ? 'swiping ' : ''}down drops you fast.</p>
       <p><b>Jump</b> the fences and hay carts, <b>roll</b> under the striped barriers, and go <b>round</b> the wagons, or up a ramp and along their roofs.</p>
       <p><b>Careful:</b> run into something and it's over. Swipe sideways into a wagon and you stumble: the beekeeper catches up, and a second stumble while he's near ends the run.</p>
-      <p><b>Skiing:</b> in the Rockies the line sometimes disappears under the snow. Go round the trees, jump the logs, tuck under the banners, and ski through the gates: every one in a row is worth more. Hit a jump and ${touch ? 'swipe any way' : 'press any arrow'} in the air for tricks: up for a flip, down for a grab, sideways for a spin. Finish them before you land.</p>
+      <p><b>Skiing:</b> in the Rockies the line sometimes disappears over the edge of a mountain, and it's skis all the way down. Go round the trees, jump the logs, tuck under the banners, and ski through the gates: every one in a row is worth more. Hit a jump and ${touch ? 'swipe any way' : 'press any arrow'} in the air for tricks: up for a flip, down for a grab, sideways for a spin. Finish them before you land.</p>
       <p><b>Honeyboard:</b> ${touch ? 'tap twice' : 'press B'} to ride one. For ${BOARD_TIME} seconds a crash breaks the board instead of you. You can ride ${BOARDS_A_RUN} in a run.</p>
       <p><b>H-O-N-E-Y:</b> find the five letters, over as many runs as it takes, for ${WORD_PRIZE} coins and a <b>mystery hive</b>. Hives you find are opened after the run.</p>
       <p><b>Coins</b> show the way: follow an arch of them over a fence, a low line of them under a barrier.</p>
