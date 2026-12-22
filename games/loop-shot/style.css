@@ -1,6 +1,10 @@
 /* Loop Shot: the few bits of screen that aren't drawn on the canvas. The
    colours of the room are set by the game (see roomFor in js/look.js). */
 
+/* The picture and its shadow, between those two: they only change when a
+   block goes, so they aren't drawn again with every frame. */
+.layer { position: fixed; display: block; pointer-events: none; }
+
 body { background: #4b4488; }
 
 /* The track, floor and spots are painted once on a canvas of their own,
@@ -97,3 +101,6 @@ body { background: #4b4488; }
 @media (prefers-reduced-motion: reduce) {
   .pic, .star.on { animation: none; }
 }
+
+/* (They poke out over the "+4" under a column, which can be tapped.) */
+.tool .badge { pointer-events: none; }

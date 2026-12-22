@@ -1,7 +1,7 @@
 // Loop Shot: send frogs round the picture until every block is gone.
 
 import { TPL, firstBlock, newGame, clone, step, settle, launch, relaunch, addSlot, whyNot, mateCol, front, onLoop, waiting, pack, unpack } from './engine.js';
-import { Quick, search, rankOf } from './quick.js';
+import { Quick } from './quick.js';
 import { makeLevel, VERSION } from './levels.js';
 import { PALETTE } from './palette.js';
 import { TAU, FONT, INK, LIFT, LIGHT, HIDDEN, roomFor, block, loadFrogs, readyFrogs, drawFrog, drawKey, drawChain, glow, rgbOf, art, portrait } from './look.js';
@@ -42,7 +42,6 @@ let vis = null; // the blocks as drawn (a shot block stays until the shot lands)
 let visLocked = 0; // the locks as drawn (open once the key has flown over)
 let undoStack = [];
 let plan = null; // moves known to finish the level from here, if any (numbered as in quick.js)
-let rank = null; // when the level's own answer sends each frog (it guides Hint)
 let hintMove = null; // { m, at }
 let moveCount = 0;
 let wonCard = null; // the "cleared!" card, until it has been shown
@@ -89,7 +88,6 @@ function startLevel(n, resume = false) {
   const fresh = !state;
   if (fresh) state = newGame(level);
   plan = fresh ? level.solution.slice() : null;
-  rank = rankOf(level, level.solution);
   moveCount = fresh ? 0 : (p.moves || 0);
   aids = Object.assign({ undo: 0, hint: 0, spot: 0 }, fresh ? null : p.aids);
   undoStack = [];
@@ -425,15 +423,30 @@ function showLost() {
 function hint() {
   if (!state || state.over || ui.isOpen() || hintsLeft() < 1) return;
   if (onLoop(state)) { toast('Let the loop clear first.'); return; }
-  if (!plan) {
-    const q = Quick.from(state, level), sure = {};
-    plan = search(q, 40, rank, sure) || (sure.sure ? null : search(q, 220, rank, sure) || search(q, 160, null, sure));
-    if (!plan) {
-      toast(sure.sure ? 'There’s no way to finish from here. Undo, or start again.' : 'I can’t see a way to finish from here. Undo, or start again.', 3600);
-      sfx('nope');
-      return;
+  if (plan) return showHint();
+  if (thinking) return;
+  // Off the known way: work out another, in the background. (If the player
+  // moves on in the meantime, never mind.)
+  const st = pack(state), was = JSON.stringify(st), n = level.n, slow = setTimeout(() => toast('Thinking…', 6000), 350);
+  thinking = new Worker(new URL('./hint-worker.js', import.meta.url), { type: 'module' });
+  const over = () => { clearTimeout(slow); thinking.terminate(); thinking = null; };
+  thinking.onerror = over;
+  thinking.onmessage = ({ data: { way, sure } }) => {
+    over();
+    if (!state || level.n !== n || state.over || onLoop(state) || JSON.stringify(pack(state)) !== was) return;
+    if (way) {
+      plan = way;
+      $('toast').classList.remove('show');
+      return showHint();
     }
-  }
+    toast(sure ? 'There’s no way to finish from here. Undo, or start again.' : 'I can’t see a way to finish from here. Undo, or start again.', 3600);
+    sfx('nope');
+  };
+  thinking.postMessage({ n, st });
+}
+let thinking = null; // the worker, while it's busy
+
+function showHint() {
   aids.hint++;
   hintMove = { m: plan[0], at: performance.now() };
   sfx('hint');
@@ -446,7 +459,7 @@ function hint() {
 
 let W = 0, H = 0, dpr = 1, raf = 0;
 let geo = null;
-const boardCanvas = document.createElement('canvas');
+const boardCanvas = $('board');
 const bg = boardCanvas.getContext('2d');
 let boardDirty = true;
 const CH = 36; // how wide the track is
@@ -601,18 +614,25 @@ function paintCell(p) {
   bg.restore();
 }
 
+function place(k, x, y, w, h) {
+  Object.assign(k.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+}
+
 function paintBoard() {
   const s = cellPx();
   boardCanvas.width = state.w * s;
   boardCanvas.height = state.h * s + Math.round(s * LIFT);
   for (let p = 0; p < vis.length; p++) if (vis[p]) bg.drawImage(block(vis[p], s), (p % state.w) * s, Math.floor(p / state.w) * s);
+  place(boardCanvas, geo.bx, geo.by, boardCanvas.width / dpr, boardCanvas.height / dpr);
+  const { cell } = geo;
+  place(shadowCanvas, geo.bx - SM * cell, geo.by - SM * cell + cell * LIFT * 0.6, (state.w + 2 * SM) * cell, (state.h + 2 * SM) * cell);
   boardDirty = false;
   shadowAt = -1e9;
 }
 
 // The picture's shadow on the floor: drawn very small, so that it comes out
 // soft when it's stretched. Brought up to date a few times a second.
-const shadowCanvas = document.createElement('canvas');
+const shadowCanvas = $('shadow');
 const sh = shadowCanvas.getContext('2d');
 let shadowAt = -1e9, shadowStale = true;
 const SH = 3, SM = 2; // dots to a block, and blocks of margin
@@ -644,7 +664,8 @@ function paintShadow(now) {
 // has to draw what moves.
 const stageCanvas = $('stageBack');
 const sg = stageCanvas.getContext('2d');
-let stageDirty = true;
+const LAYERS = [stageCanvas, shadowCanvas, boardCanvas, canvas];
+let stageDirty = true, boardShown = true;
 
 function paintStage() {
   stageCanvas.width = canvas.width;
@@ -841,15 +862,16 @@ function draw(now, dt = 16) {
   }
   const opening = introWait ? 0 : now - introAt; // ms into the opening (a big number once it's over)
 
-  // A jolt moves both canvases together.
+  // A jolt moves all the canvases together.
   const jk = (now - jolt.t0) / jolt.dur;
   if (jk < 1) {
     moving = true;
     const a = jolt.amp * (1 - jk) * (1 - jk);
-    canvas.style.transform = stageCanvas.style.transform = `translate(${(Math.sin(now * 0.09) * a).toFixed(2)}px, ${(Math.cos(now * 0.113) * a).toFixed(2)}px)`;
+    const t = `translate(${(Math.sin(now * 0.09) * a).toFixed(2)}px, ${(Math.cos(now * 0.113) * a).toFixed(2)}px)`;
+    for (const k of LAYERS) k.style.transform = t;
     jolted = true;
   } else if (jolted) {
-    canvas.style.transform = stageCanvas.style.transform = '';
+    for (const k of LAYERS) k.style.transform = '';
     jolted = false;
   }
 
@@ -899,7 +921,11 @@ function draw(now, dt = 16) {
   }
 
   // The picture. At the start of a level its blocks drop in, from the middle out.
-  const { w, h } = state, OPEN = 900;
+  const { w, h } = state, OPEN = 900, up = opening >= OPEN;
+  if (up !== boardShown) {
+    boardShown = up;
+    boardCanvas.style.visibility = shadowCanvas.style.visibility = up ? '' : 'hidden';
+  }
   if (introWait) { /* nothing yet: a card is in the way */ } else if (opening < OPEN) {
     moving = true;
     const far = Math.hypot(w, h) / 2;
@@ -914,9 +940,6 @@ function draw(now, dt = 16) {
     g.globalAlpha = 1;
   } else {
     if (shadowStale || shadowAt < 0) { if (!paintShadow(now)) moving = true; }
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(shadowCanvas, bx - SM * cell, by - SM * cell + cell * LIFT * 0.6, (w + 2 * SM) * cell, (h + 2 * SM) * cell);
-    g.drawImage(boardCanvas, bx, by, boardCanvas.width / dpr, boardCanvas.height / dpr);
   }
 
   // Keys sitting on blocks.
@@ -986,7 +1009,7 @@ function draw(now, dt = 16) {
   for (const r of riders) {
     moving = moving || r.moving;
     if (r.kick > 0.3) put(glow('255, 250, 220'), r.x + Math.cos(r.ang) * bc * 0.34, r.y + Math.sin(r.ang) * bc * 0.34, bc * 0.42 * r.kick);
-    drawFrog(g, r.x, r.y, r.d, r.c.c, { ang: r.ang, label: r.c.ammo, kick: r.kick, sx: r.sx, sy: r.sy, noShadow: r.noShadow });
+    drawFrog(g, r.x, r.y, r.d, r.c.c, { ang: r.ang, label: r.c.ammo, kick: r.kick, sx: r.sx, sy: r.sy, noShadow: r.noShadow, px: r.d === bc ? Math.round(bc * dpr) : 0 });
   }
 
   // How many are on the loop, by the landing pad.
@@ -1039,7 +1062,7 @@ function draw(now, dt = 16) {
     if (!c) continue;
     const p = slotPos(k), dx = shakeOf(c.id, now), r = hopped(c.id, p.x + dx, p.y - q * 0.03, q * 0.94, -PI / 2, now);
     moving = moving || r.moving || dx !== 0;
-    drawFrog(g, r.x, r.y, r.d, c.c, { ang: r.ang, label: c.ammo, sx: r.sx, sy: r.sy, noShadow: r.noShadow });
+    drawFrog(g, r.x, r.y, r.d, c.c, { ang: r.ang, label: c.ammo, sx: r.sx, sy: r.sy, noShadow: r.noShadow, px: r.d === q * 0.94 ? Math.round(r.d * dpr) : 0 });
   }
 
   // The queue: where everyone is, then chains, then the frogs from the back.
@@ -1081,9 +1104,9 @@ function draw(now, dt = 16) {
     // A frog grows as it moves up to the front.
     const grow = isFront ? lerp(1, 0.86, clamp(slide[a.j], 0, 1)) : 0.86;
     const jump = calm ? 0 : Math.sin(a.born * PI) * 16;
-    drawFrog(g, a.x + dx, a.y - jump, q * grow * (0.5 + 0.5 * backOut(a.born)), hid ? HIDDEN : c.c, { label: c.ammo, locked, alpha: Math.min(1, a.born * 2) });
-    // Those behind are in the shade.
-    if (fl !== undefined && now >= fl) {
+    const still = a.born >= 1 && (grow === 1 || grow === 0.86);
+    drawFrog(g, a.x + dx, a.y - jump, q * grow * (0.5 + 0.5 * backOut(a.born)), hid ? HIDDEN : c.c, { label: c.ammo, locked, alpha: Math.min(1, a.born * 2), px: still ? Math.round(q * grow * dpr) : 0 });
+      if (fl !== undefined && now >= fl) {
       const k = (now - fl) / 450;
       if (k >= 1) flashes.delete(c.id);
       else {

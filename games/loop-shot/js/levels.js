@@ -5,7 +5,7 @@ import { PICTURES, LEVELS } from './level-data.js';
 
 // Raise this whenever the levels change, so a half-played level saved by the
 // old version isn't resumed.
-export const VERSION = 5;
+export const VERSION = 6;
 export const COUNT = LEVELS.length;
 
 // Which of the levels is number n: after the last they go round again,

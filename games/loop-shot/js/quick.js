@@ -267,3 +267,14 @@ export function rankOf(level, way) {
   for (const col of level.cols) for (const c of col) if (rank[c.id] === undefined) rank[c.id] = k++;
   return rank;
 }
+
+// A way to finish from q, for Hint: a quick look first, then harder and harder.
+// done.sure is set if it's certain there's none.
+export function findWay(q, level, done = {}) {
+  const rank = rankOf(level, level.solution);
+  for (const [width, r] of [[40, rank], [60, null], [220, rank], [200, null], [600, rank]]) {
+    const way = search(q, width, r, done);
+    if (way || done.sure) return way;
+  }
+  return null;
+}

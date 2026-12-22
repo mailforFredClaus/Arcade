@@ -5,7 +5,7 @@ import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { makeLevel, COUNT, tierOf, indexOf } from '../games/loop-shot/js/levels.js';
 import { newGame, clone, step, settle, launch, relaunch, addSlot, moves, pack, unpack, trackFor, firstBlock } from '../games/loop-shot/js/engine.js';
-import { Quick, search, rankOf } from '../games/loop-shot/js/quick.js';
+import { Quick, search, findWay } from '../games/loop-shot/js/quick.js';
 import { PALETTE, NAMES } from '../games/loop-shot/js/palette.js';
 import { rngFor, tapper, matcher, counter, tryOut, tryRush } from './loop-shot/players.mjs';
 
@@ -126,9 +126,9 @@ else {
     let found = 0, tried = 0;
     const slow = [];
     for (const n of [8, 12, 17, 26, 45, 60, 88, 100].filter((k) => k <= COUNT)) {
-      const level = makeLevel(n), q = new Quick(level), rank = rankOf(level, level.solution);
+      const level = makeLevel(n), q = new Quick(level);
       for (const m of level.solution.slice(0, 3)) q.play(m);
-      const t0 = performance.now(), way = search(q.twin(), 40, rank, {}) || search(q.twin(), 220, rank, {});
+      const t0 = performance.now(), way = findWay(q.twin(), level);
       slow.push(performance.now() - t0);
       tried++;
       if (!way) continue;

@@ -152,10 +152,30 @@ export function readyFrogs(colours) {
   for (const c of colours) sheetFor(c);
 }
 
+// Frogs cut out at the size they're wanted. (Shrinking them off the sheet
+// for every frame is slow. A frog in the middle of a jump keeps changing
+// size, so it does come straight off the sheet.)
+const cuts = new Map();
+function cut(c, f, px) {
+  const key = (c * 16 + f) * 1000 + px;
+  let k = cuts.get(key);
+  if (!k) {
+    if (cuts.size > 500) cuts.clear();
+    k = document.createElement('canvas');
+    k.width = k.height = px;
+    const g = k.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(sheetFor(c), (f % 4) * SIZE, Math.floor(f / 4) * SIZE, SIZE, SIZE, 0, 0, px, px);
+    cuts.set(key, k);
+  }
+  return k;
+}
+
 // A frog of colour c about x, y, on canvas g. d: how big. o:
 //   ang: which way it faces (radians, 0 is right; up if not given)
 //   label: the number on its back    kick: 0..1, just fired
 //   sx, sy: squash and stretch       alpha, locked, noShadow
+//   px: how many of the screen's own pixels d comes to, for a size that's used a lot
 export function drawFrog(g, x, y, d, c, o = {}) {
   const ang = o.ang ?? -Math.PI / 2, turn = ((ang + Math.PI / 2) / TAU + 2) % 1, f = Math.round(turn * 16) % 16;
   const sx = o.sx || 1, sy = o.sy || 1, fx = Math.cos(ang), fy = Math.sin(ang), kick = o.kick || 0;
@@ -169,8 +189,11 @@ export function drawFrog(g, x, y, d, c, o = {}) {
   }
   g.translate(x - fx * kick * d * 0.07, y - fy * kick * d * 0.07 + d * 0.3 * (1 - sy));
   g.scale(sx * (1 + kick * 0.05), sy * (1 - kick * 0.03));
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(sheetFor(c), (f % 4) * SIZE, Math.floor(f / 4) * SIZE, SIZE, SIZE, -d / 2, -d / 2, d, d);
+  if (o.px) g.drawImage(cut(c, f, o.px), -d / 2, -d / 2, d, d);
+  else {
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(sheetFor(c), (f % 4) * SIZE, Math.floor(f / 4) * SIZE, SIZE, SIZE, -d / 2, -d / 2, d, d);
+  }
   const label = c === HIDDEN ? '?' : o.label;
   if (label !== undefined && label !== '') {
     // On its back, clear of the eyes whichever way it faces.

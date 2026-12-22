@@ -117,7 +117,7 @@ function trial(level, seed, times = 1) {
   return { m, c, t, u, win: Math.max(m.win, c.win, t.win, u.win), far: (m.far + c.far + u.far * 1.3) / 3 };
 }
 
-export function build(n, { p, flip }, secs) {
+export function build(n, { p, flip }, secs, salt = 0) {
   const spec = specFor(n), pic = pictures[p], { w, h } = pic, t0 = Date.now();
   let cells = [...pic.cells].map((c) => parseInt(c, 36));
   if (flip) cells = cells.map((_, i) => { const x = i % w; return cells[i - x + w - 1 - x]; });
@@ -158,7 +158,7 @@ export function build(n, { p, flip }, secs) {
   for (let go = 0; go < GOES || (!best && go < 20); go++) {
     // Some pictures are too easy whatever the order. With a spot or two fewer they aren't.
     if (n > 6 && go > 1 && best && best.val.win > spec.ease + 0.12) slots = Math.max(n < 12 ? 4 : 3, slots - 1);
-    const r = rngFor(n * 7919 + go * 104729 + 13), frogs = frogsFor(cells, r, go), k = frogs.length;
+    const r = rngFor(n * 7919 + go * 104729 + 13 + salt * 15485863), frogs = frogsFor(cells, r, go), k = frogs.length;
     const C = n <= 2 ? 2 : k < 9 ? 2 : k < 15 ? 3 : n < 10 ? 3 + (k >= 20) : k >= 30 && r() < 0.25 ? 5 : r() < 0.4 ? 3 : 4;
     // An order that works, with every frog to hand; dealt out at random, it still does.
     const free = make(frogs.map((c) => [c])), order = search(new Quick(free), 8) || search(new Quick(free), 60);
@@ -221,7 +221,7 @@ export function build(n, { p, flip }, secs) {
 // ---- the lot -------------------------------------------------------------------------------
 
 if (!isMainThread && workerData === 'levels') {
-  parentPort.on('message', ([n, pick, secs]) => { try { parentPort.postMessage(build(n, pick, secs)); } catch (e) { parentPort.postMessage({ n, error: e.message }); } });
+  parentPort.on('message', ([n, pick, secs, salt]) => { try { parentPort.postMessage(build(n, pick, secs, salt)); } catch (e) { parentPort.postMessage({ n, error: e.message }); } });
 } else if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
   const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
   const secs = +arg('secs', 20), from = +arg('from', 1), redo = process.argv.includes('--redo'), soft = +arg('soft', 9);
@@ -230,7 +230,9 @@ if (!isMainThread && workerData === 'levels') {
   done.length = Math.min(done.length, TOTAL);
   const todo = [];
   // (--soft 0.2: those that turned out that much too easy, as well.)
-  for (let n = from; n <= to; n++) if (redo || !fits(done[n - 1], picks[n - 1]) || Math.max(...Object.values(done[n - 1].wins)) > done[n - 1].ease + soft) todo.push(n);
+  // (--only 30,93: just those, from a different start each time --salt changes.)
+  const only = arg('only', '').split(',').filter(Boolean).map(Number), salt = +arg('salt', 0);
+  if (only.length) todo.push(...only); else for (let n = from; n <= to; n++) if (redo || !fits(done[n - 1], picks[n - 1]) || Math.max(...Object.values(done[n - 1].wins)) > done[n - 1].ease + soft) todo.push(n);
   const save = async () => {
     await writeFile(file, `[\n${Array.from(done, (l) => JSON.stringify(l || null)).join(',\n')}\n]\n`);
     if (done.length < TOTAL || Array.from(done).some((l) => !l)) return;
@@ -250,7 +252,7 @@ ${done.map((l) => `  [${l.flip ? -l.p - 1 : l.p}, '${l.cols}', [${l.keys}], '${l
   let at = 0, writing = Promise.resolve();
   await Promise.all(Array.from({ length: Math.min(+arg('jobs', availableParallelism()), todo.length) }, () => new Promise((ok) => {
     const wk = new Worker(new URL(import.meta.url), { workerData: 'levels' });
-    const next = () => { if (at >= todo.length) { wk.terminate(); return ok(); } const n = todo[at++]; wk.postMessage([n, picks[n - 1], secs]); };
+    const next = () => { if (at >= todo.length) { wk.terminate(); return ok(); } const n = todo[at++]; wk.postMessage([n, picks[n - 1], secs, salt]); };
     wk.on('message', (l) => {
       if (l.error) console.log(`level ${l.n}: ${l.error}`);
       else { done[l.n - 1] = l; console.log(`${l.n} ${l.tier} ${pictures[l.p].name}: goal ${l.ease}, wins ${Object.values(l.wins).map((v) => v.toFixed(2)).join(' ')}, far ${l.far}, ${l.cols.split(/[ /]/).length} frogs, ${l.slots} spots`); }

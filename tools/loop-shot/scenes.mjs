@@ -50,7 +50,7 @@ add('T. rex', 25, 24, ['open'], [e('n:t-rex', 12.5, 12, 26)], { max: 6 });
 add('Lollipop', 20, 24, ['open'], [e('n:lollipop', 10, 12, 25)], { max: 6 });
 add('Crown', 24, 20, ['rays', [P, I, M], { n: 12 }], [e('n:crown', 12, 10.5, 21)], { max: 8 });
 add('Steam train', 25, 24, ['open'], [e('n:locomotive', 12.5, 13, 25), cloud(3, 3, 1.6)], { max: 7 });
-add('Peacock', 25, 25, ['open'], [e('n:peacock', 12.5, 12.5, 27)], { max: 8 });
+add('Peacock', 25, 25, ['bands', [P, N, O], { at: [0.3, 0.6, 1] }], [disc(4, 9, 3, Y), hill(19, 1.2, 0.35, PE), hill(22, 0.8, 0.5, C, 2), e('n:peacock', 12.5, 12.5, 24)], { max: 9 });
 add('Scooter', 25, 22, ['bands', [S, S], {}], [rect(0, 5, 6, 14, T), rect(6, 2, 5, 17, PE), rect(11, 7, 5, 12, B), rect(16, 1, 4, 18, N), rect(20, 5, 5, 14, C), rect(0, 18, 25, 4, GY), ...[1, 7, 13, 19].map((x) => rect(x, 20, 4, 1, W)), e('n:motor-scooter', 12.5, 10.5, 22)], { max: 9 });
 add('Christmas tree', 22, 26, ['open'], [e('n:christmas-tree', 11, 12, 26), ell(11, 24.5, 9, 1.5, W)], { max: 8 });
 add('Ship', 26, 24, ['bands', [P, N, O], { at: [0.25, 0.5, 1] }], [disc(4, 9, 3, Y), e('n:passenger-ship', 13, 11, 24), rect(0, 19, 26, 5, B), ...[0, 6, 12, 18, 24].map((x) => ell(x + 1, 19, 2, 1, S))], { max: 9 });
