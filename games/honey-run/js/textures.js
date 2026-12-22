@@ -14,13 +14,19 @@
 export const T = Object.fromEntries([
   'PLAIN', 'GRAVEL', 'GRASS', 'SNOW', 'BRICK', 'STONE', 'WOOD', 'PLASTER', 'ROOF', 'LEAF', 'CORR', 'PAVE', 'PANEL', 'FUR', 'GLASS', 'WATER', 'FIELD',
   'HOUSE', 'FLAT', 'SHOP', 'GRAF', 'GRAF2', 'SIGNS', 'TILES', 'CLOTH',
+  'BARK', 'ROCK', 'GRANITE', 'LOGS', 'SIGNS2',
 ].map((name, k) => [name, k]));
 // How many metres one repeat of each covers.
-export const TILE = { [T.GRAVEL]: 2.4, [T.GRASS]: 5, [T.SNOW]: 6, [T.BRICK]: 2, [T.STONE]: 3, [T.WOOD]: 1.6, [T.PLASTER]: 4, [T.ROOF]: 2.4, [T.LEAF]: 1.7, [T.CORR]: 2.2, [T.PAVE]: 2.4, [T.PANEL]: 2.8, [T.FUR]: 0.6, [T.WATER]: 9, [T.FIELD]: 6, [T.HOUSE]: 3, [T.FLAT]: 3, [T.SHOP]: 4, [T.TILES]: 1.6, [T.CLOTH]: 0.5 };
+export const TILE = { [T.GRAVEL]: 2.4, [T.GRASS]: 5, [T.SNOW]: 6, [T.BRICK]: 2, [T.STONE]: 3, [T.WOOD]: 1.6, [T.PLASTER]: 4, [T.ROOF]: 2.4, [T.LEAF]: 1.7, [T.CORR]: 2.2, [T.PAVE]: 2.4, [T.PANEL]: 2.8, [T.FUR]: 0.6, [T.WATER]: 9, [T.FIELD]: 6, [T.HOUSE]: 3, [T.FLAT]: 3, [T.SHOP]: 4, [T.TILES]: 1.6, [T.CLOTH]: 0.5, [T.BARK]: 3, [T.ROCK]: 7, [T.GRANITE]: 9, [T.LOGS]: 2.4 };
 // Where each sign is on the SIGNS surface: [u0, v0, u1, v1].
 const cellAt = (k) => [(k % 4) / 4 + 0.004, 1 - (Math.floor(k / 4) + 1) / 4 + 0.004, (k % 4) / 4 + 0.246, 1 - Math.floor(k / 4) / 4 - 0.004];
 export const SIGN = { honey: cellAt(0), bakery: cellAt(1), cafe: cellAt(2), books: cellAt(3), flowers: cellAt(4), toys: cellAt(5), wanted: cellAt(6), show: cellAt(7), juice: cellAt(8), arrow: cellAt(9), hive: cellAt(10), face: cellAt(11), clock: cellAt(12), hex: cellAt(13), lit: cellAt(14), sale: cellAt(15) };
 export const SHOPS = ['honey', 'bakery', 'cafe', 'books', 'flowers', 'toys', 'juice'];
+// And on SIGNS2, for the West.
+export const WEST = { saloon: cellAt(0), general: cellAt(1), sheriff: cellAt(2), bank: cellAt(3), hotel: cellAt(4), motel: cellAt(5), casino: cellAt(6), diner: cellAt(7), route: cellAt(8), park: cellAt(9), surf: cellAt(10), ski: cellAt(11), lodge: cellAt(12), slow: cellAt(13), stars: cellAt(14), finish: cellAt(15) };
+// The horizons: which strip of the skyline picture each is.
+export const RIDGE = { forest: 0, domes: 1, peaks: 2, mesas: 3, city: 4, bay: 5 };
+export const RIDGES = 6;
 // The sprites' little pictures.
 export const S = { GLOW: 0, TWINKLE: 1, RING: 2, DUST: 3, PETAL: 4, LEAF: 5, FLAKE: 6, BLOB: 7, STREAK: 8, STAR: 9, HEX: 10, NOTE: 11, BOX: 12, SPARK: 13, BANG: 14, RAYS: 15 };
 
@@ -35,7 +41,7 @@ export function paintAll() {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const between = (a, b) => a + rnd() * (b - a);
+  const between = (a, b) => a + rnd() * (b - a), lerp = (a, b, k) => a + (b - a) * k;
   const pick = (list) => list[Math.floor(rnd() * list.length)];
   const canvas = (w, h = w) => {
     const c = document.createElement('canvas');
@@ -109,6 +115,8 @@ export function paintAll() {
     for (let i = 0; i < 6; i++) c.lineTo(x + Math.cos(turn + (i * TAU) / 6) * r, y + Math.sin(turn + (i * TAU) / 6) * r);
     c.closePath();
   };
+
+  const starPath = (c, n, r, q, turn = -Math.PI / 2) => { c.beginPath(); for (let k = 0; k < n * 2; k++) { const a = turn + (k * Math.PI) / n, d = k % 2 ? q : r; c.lineTo(Math.cos(a) * d, Math.sin(a) * d); } c.closePath(); };
 
   surface(T.PLAIN, 0, () => {});
 
@@ -521,6 +529,91 @@ export function paintAll() {
     sign(15, '#e0245e', () => { word('FRESH', 44, 40, '#fff'); word('JARS', 88, 48, '#ffe14d'); });
   });
 
+  // Redwood bark: deep ridges running up the tree.
+  surface(T.BARK, 0.3, (c) => {
+    c.fillStyle = grey(168); c.fillRect(0, 0, SIZE, SIZE);
+    for (let k = 0; k < 46; k++) {
+      const x = (k / 46) * SIZE + between(-4, 4), w = between(5, 12), ph = rnd() * TAU, a = between(3, 9), v = between(205, 250);
+      for (const dx of [-SIZE, 0, SIZE]) for (const [off, wide, col] of [[3, w * 1.5, grey(96, 0.75)], [0, w, grey(v)], [-w * 0.28, w * 0.3, grey(255, 0.6)]]) {
+        c.strokeStyle = col; c.lineWidth = wide; c.beginPath();
+        for (let y = -20; y <= SIZE + 20; y += 20) c.lineTo(x + dx + off + Math.sin((y / SIZE) * TAU + ph) * a + Math.sin((y / SIZE) * TAU * 3 + ph * 2) * 2.5, y);
+        c.stroke();
+      }
+    }
+    for (let k = 0; k < 60; k++) wrap(c, rnd() * SIZE, rnd() * SIZE, 40, (q) => { q.fillStyle = grey(84, 0.55); q.beginPath(); q.ellipse(0, 0, between(2, 4), between(12, 34), 0, 0, TAU); q.fill(); });
+  });
+
+  // Desert rock in bands, some hard and pale, some soft and worn back.
+  surface(T.ROCK, 0.3, (c) => {
+    c.fillStyle = grey(215); c.fillRect(0, 0, SIZE, SIZE);
+    const edge = (y, a, ph) => { for (let x = 0; x <= SIZE; x += 8) c.lineTo(x, y + Math.sin((x / SIZE) * TAU * 2 + ph) * a + Math.sin((x / SIZE) * TAU * 7 + ph * 3) * a * 0.4); };
+    for (let y = 0, k = 0; y < SIZE; k++) {
+      const h = Math.min(SIZE - y, between(18, 62)), v = [250, 206, 236, 186, 224][k % 5];
+      c.fillStyle = grey(v); c.beginPath(); c.moveTo(0, SIZE); edge(y, y ? 5 : 0, k); c.lineTo(SIZE, SIZE); c.fill();
+      c.strokeStyle = grey(110, 0.55); c.lineWidth = 5; c.beginPath(); edge(y + 1, y ? 5 : 0, k); c.stroke();
+      c.strokeStyle = grey(255, 0.6); c.lineWidth = 4; c.beginPath(); edge(y + 7, y ? 5 : 0, k); c.stroke();
+      y += h;
+    }
+    for (let k = 0; k < 34; k++) wrap(c, rnd() * SIZE, rnd() * SIZE, 60, (q) => { q.strokeStyle = grey(105, 0.5); q.lineWidth = between(2, 5); q.beginPath(); q.moveTo(0, -between(14, 46)); q.lineTo(between(-7, 7), 0); q.lineTo(between(-5, 5), between(14, 46)); q.stroke(); });
+  });
+
+  // Granite: pale, streaked by the rain, with long clean cracks.
+  surface(T.GRANITE, 0.35, (c) => {
+    c.fillStyle = grey(226); c.fillRect(0, 0, SIZE, SIZE);
+    for (let k = 0; k < 60; k++) wrap(c, rnd() * SIZE, rnd() * SIZE, 150, (q) => { q.fillStyle = grey(pick([150, 176, 255, 255]), between(0.1, 0.3)); q.beginPath(); q.ellipse(0, 0, between(5, 20), between(50, 140), 0.05, 0, TAU); q.fill(); });
+    for (let k = 0; k < 1500; k++) { c.fillStyle = grey(pick([140, 170, 255]), 0.5); c.fillRect(rnd() * SIZE, rnd() * SIZE, 3, 3); }
+    for (let k = 0; k < 13; k++) wrap(c, rnd() * SIZE, rnd() * SIZE, 170, (q) => {
+      const pts = [[0, -between(60, 150)], [between(-22, 22), -30], [between(-12, 12), 30], [between(-26, 26), between(60, 150)]];
+      for (const [dx, w, col] of [[4, 4, grey(255, 0.8)], [0, 5, grey(118, 0.8)]]) { q.strokeStyle = col; q.lineWidth = w; q.beginPath(); for (const [x, y] of pts) q.lineTo(x + dx, y); q.stroke(); }
+    });
+  });
+
+  // A wall of logs, one on another.
+  surface(T.LOGS, 0.2, (c) => {
+    for (let k = 0; k < 6; k++) {
+      const y = (k * SIZE) / 6, h = SIZE / 6;
+      c.fillStyle = wash(c, 0, y, 0, y + h, grey(120), grey(236), grey(255), grey(216), grey(150), grey(66)); c.fillRect(0, y, SIZE, h + 1);
+      for (let q = 0; q < 9; q++) { c.strokeStyle = grey(pick([140, 255]), 0.35); c.lineWidth = between(1.5, 3.5); const yy = y + between(14, h - 16), x = rnd() * SIZE, l = between(50, 200); for (const dx of [0, -SIZE]) { c.beginPath(); c.moveTo(x + dx, yy); c.lineTo(x + dx + l, yy + between(-2, 2)); c.stroke(); } }
+      if (k % 2) { c.fillStyle = grey(130, 0.7); c.beginPath(); c.ellipse(between(60, 440), y + h * 0.45, 13, 8, 0, 0, TAU); c.fill(); }
+    }
+  });
+
+  // Signs for the West. (Most are stretched wide where they hang, so the words are tall.)
+  surface(T.SIGNS2, 0, (c, m) => {
+    m.fillStyle = '#000'; m.fillRect(0, 0, SIZE, SIZE);
+    const sign = (k, bg, fn) => { c.save(); c.translate((k % 4) * 128, Math.floor(k / 4) * 128); c.beginPath(); c.rect(0, 0, 128, 128); c.clip(); c.fillStyle = bg; c.fillRect(0, 0, 128, 128); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; fn(); c.restore(); };
+    const word = (t, y, size, col, line = null, w = 7, tall = 1) => { c.save(); c.translate(64, y); c.scale(1, tall); c.font = `${size}px "Lilita One", Impact, sans-serif`; if (line) { c.lineWidth = w; c.strokeStyle = line; c.strokeText(t, 0, 0); } c.fillStyle = col; c.fillText(t, 0, 0); c.restore(); };
+    const board = (k, t, bg, col, line) => sign(k, bg, () => {
+      c.fillStyle = 'rgba(60,30,10,.28)'; for (const y of [30, 62, 94]) c.fillRect(0, y, 128, 3);
+      c.strokeStyle = col; c.lineWidth = 4; c.strokeRect(5, 7, 118, 114);
+      word(t, 66, Math.min(34, 175 / t.length), col, line, 5, 3);
+    });
+    board(0, 'SALOON', '#8a4a22', '#ffd98a', '#3a1a08');
+    board(1, 'GENERAL', '#2f6f62', '#fff0cc', '#0f332c');
+    board(2, 'SHERIFF', '#3b4f86', '#ffe9b0', '#141f40');
+    board(3, 'BANK', '#b5472e', '#fff0cc', '#4a140a');
+    board(4, 'HOTEL', '#6b3f7a', '#ffe9b0', '#2a1235');
+    const neon = (k, t, col, glow, bg = '#150f38', extra) => sign(k, bg, () => {
+      for (let i = 0; i < 24; i++) { c.fillStyle = i % 2 ? '#ffe98a' : '#ff8a3a'; const a = i / 24, x = a < 0.25 ? a * 4 : a < 0.5 ? 1 : a < 0.75 ? 1 - (a - 0.5) * 4 : 0, y = a < 0.25 ? 0 : a < 0.5 ? (a - 0.25) * 4 : a < 0.75 ? 1 : 1 - (a - 0.75) * 4; c.beginPath(); c.arc(8 + x * 112, 8 + y * 112, 4, 0, TAU); c.fill(); }
+      c.shadowColor = glow; c.shadowBlur = 12; extra?.();
+      word(t, 66, Math.min(40, 175 / t.length), col, glow, 7, 2.2);
+    });
+    neon(5, 'MOTEL', '#fff', '#ff2f8f');
+    neon(6, 'CASINO', '#fffbe0', '#ff8a00', '#5a0f2f');
+    neon(7, 'DINER', '#fff', '#12b8e8', '#0f2a50');
+    sign(8, '#2f9a5a', () => {
+      const shield = () => { c.beginPath(); c.moveTo(20, 26); c.quadraticCurveTo(42, 32, 64, 14); c.quadraticCurveTo(86, 32, 108, 26); c.quadraticCurveTo(126, 66, 92, 98); c.quadraticCurveTo(72, 110, 64, 118); c.quadraticCurveTo(56, 110, 36, 98); c.quadraticCurveTo(2, 66, 20, 26); };
+      shield(); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 6; c.strokeStyle = '#1d222c'; c.stroke(); word('ROUTE', 44, 21, '#1d222c'); word('66', 76, 48, '#1d222c');
+    });
+    sign(9, '#6b4226', () => { c.strokeStyle = '#f7e6bd'; c.lineWidth = 5; c.strokeRect(6, 6, 116, 116); c.fillStyle = '#7fbf6a'; c.beginPath(); c.moveTo(18, 84); c.lineTo(46, 36); c.lineTo(66, 66); c.lineTo(82, 46); c.lineTo(110, 84); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(46, 36); c.lineTo(37, 52); c.lineTo(47, 48); c.lineTo(55, 50); c.fill(); word('NATIONAL', 22, 20, '#f7e6bd'); word('PARK', 103, 27, '#f7e6bd'); });
+    sign(10, '#12a8b8', () => { c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(64, 50, 34, 0, TAU); c.fill(); c.fillStyle = '#fff'; for (let k = 0; k < 5; k++) { c.beginPath(); c.arc(k * 32, 78, 20, Math.PI, 0); c.fill(); } c.fillStyle = '#0e6f8f'; c.fillRect(0, 78, 128, 50); word('SURF', 100, 42, '#fff', '#0a4a60'); });
+    sign(11, '#1f6fe0', () => { c.fillStyle = '#fff'; for (let k = 0; k < 14; k++) { c.beginPath(); c.arc(rnd() * 128, rnd() * 128, 3, 0, TAU); c.fill(); } word('SKI', 66, 60, '#fff', '#0d2f78', 11, 1.7); });
+    sign(12, '#7a4a26', () => { c.strokeStyle = '#ffdf9a'; c.lineWidth = 5; c.strokeRect(7, 9, 114, 110); word('LODGE', 66, 36, '#ffdf9a', '#3a1d08', 6, 2.4); });
+    sign(13, '#ffc21a', () => { c.save(); c.translate(64, 64); c.rotate(Math.PI / 4); c.lineWidth = 6; c.strokeStyle = '#1d222c'; c.strokeRect(-40, -40, 80, 80); c.restore(); word('BEAR', 54, 26, '#1d222c'); word('XING', 78, 26, '#1d222c'); });
+    sign(14, '#2a1f6b', () => { for (let k = 0; k < 5; k++) { c.fillStyle = ['#ffd23f', '#ff5f9a', '#35d0ff'][k % 3]; c.save(); c.translate(20 + k * 22, 26 + (k % 2) * 16); starPath(c, 5, 13, 6); c.fill(); c.restore(); } word('LUCKY', 74, 38, '#fff', '#ff2f8f', 8); word('BEE', 106, 32, '#ffe14d', '#8a3a00', 7); });
+    sign(15, '#ffffff', () => { for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if ((x + y) % 2) { c.fillStyle = '#1d222c'; c.fillRect(x * 16, y * 16, 16, 16); } });
+  });
+
   // Glazed tiles, for tunnels.
   surface(T.TILES, 0.12, (c) => {
     c.fillStyle = grey(150); c.fillRect(0, 0, SIZE, SIZE);
@@ -543,7 +636,6 @@ export function paintAll() {
   const sprite = (k, fn) => { sc.save(); sc.translate((k % 4) * 128 + 64, Math.floor(k / 4) * 128 + 64); sc.beginPath(); sc.rect(-64, -64, 128, 128); sc.clip(); fn(sc); sc.restore(); };
   const halo = (c, r, ...stops) => { const g = c.createRadialGradient(0, 0, 0, 0, 0, r); stops.forEach(([at, col]) => g.addColorStop(at, col)); c.fillStyle = g; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill(); };
   const white = (a) => `rgba(255,255,255,${a})`;
-  const starPath = (c, n, r, q, turn = -Math.PI / 2) => { c.beginPath(); for (let k = 0; k < n * 2; k++) { const a = turn + (k * Math.PI) / n, d = k % 2 ? q : r; c.lineTo(Math.cos(a) * d, Math.sin(a) * d); } c.closePath(); };
   sprite(S.GLOW, (c) => halo(c, 62, [0, white(1)], [0.15, white(0.62)], [0.4, white(0.24)], [0.7, white(0.06)], [1, white(0)]));
   sprite(S.TWINKLE, (c) => { c.fillStyle = '#fff'; c.beginPath(); for (let k = 0; k < 4; k++) { const a = (k * TAU) / 4; c.lineTo(Math.cos(a) * 60, Math.sin(a) * 60); c.quadraticCurveTo(0, 0, Math.cos(a + TAU / 4) * 60, Math.sin(a + TAU / 4) * 60); } c.fill(); halo(c, 30, [0, white(1)], [1, white(0)]); });
   sprite(S.RING, (c) => halo(c, 62, [0, white(0)], [0.68, white(0.02)], [0.84, white(0.9)], [0.9, white(0.9)], [1, white(0)]));
@@ -585,29 +677,80 @@ export function paintAll() {
   };
   for (const [x, y, s] of [[90, 452, 0.45], [330, 440, 0.55], [560, 455, 0.4], [780, 436, 0.6], [960, 460, 0.38], [210, 350, 0.95], [640, 330, 1.15], [900, 300, 0.8], [430, 220, 1.2], [60, 190, 1.05], [800, 150, 1.25]]) heap(x, y, s);
 
-  // Red: far hills. Green: nearer ones, with trees and roofs. Blue: windows.
-  const RW = 2048, RH = 128, ridge = canvas(RW, RH).canvas, rc = ridge.getContext('2d');
-  rc.fillStyle = '#000'; rc.fillRect(0, 0, RW, RH);
-  rc.globalCompositeOperation = 'lighter';
-  const hills = (col, base, parts) => {
-    rc.fillStyle = col; rc.beginPath(); rc.moveTo(0, RH);
-    for (let x = 0; x <= RW; x += 4) { let y = base; for (const [n, a, p] of parts) y += Math.sin((x / RW) * TAU * n + p) * a; rc.lineTo(x, RH - y); }
-    rc.lineTo(RW, RH); rc.fill();
-  };
-  hills('#f00', 62, [[3, 20, 1], [7, 13, 2.2], [13, 7, 0.4], [29, 3, 0]]);
-  hills('#0f0', 24, [[5, 9, 0.3], [11, 5, 1.2]]);
-  rc.globalCompositeOperation = 'source-over';
-  // (Only green is painted now, leaving the far hills behind as they are.)
-  rc.globalCompositeOperation = 'lighter';
-  rc.fillStyle = '#0f0';
-  for (let k = 0; k < 170; k++) { const x = between(20, RW - 20), r = between(5, 13); rc.beginPath(); rc.arc(x, RH - between(22, 36), r, 0, TAU); rc.fill(); }
-  for (let k = 0; k < 74; k++) {
-    const x = between(20, RW - 60), w = between(12, 30), h = between(36, 74);
-    rc.fillStyle = '#0f0'; rc.fillRect(x, RH - h, w, h);
-    if (rnd() < 0.6) { rc.beginPath(); rc.moveTo(x - 2, RH - h); rc.lineTo(x + w / 2, RH - h - between(8, 18)); rc.lineTo(x + w + 2, RH - h); rc.fill(); }
-    rc.fillStyle = '#00f';
-    for (let y = RH - h + 6; y < RH - 26; y += 8) for (let q = x + 3; q < x + w - 4; q += 7) if (rnd() < 0.5) rc.fillRect(q, y, 3, 4);
-  }
+  // The horizons, one strip above another (see RIDGE). Red: what's far off.
+  // Green: what's nearer. Blue: snow and sunlit rock on what's far off, or
+  // lit windows in what's nearer. (All joined up at the left and right edges.)
+  const RW = 2048, RH = 128, ridge = canvas(RW, RH * RIDGES).canvas, rc = ridge.getContext('2d');
+  rc.fillStyle = '#000'; rc.fillRect(0, 0, RW, RH * RIDGES);
+  const strip = (k, fn) => { rc.save(); rc.translate(0, RH * (RIDGES - 1 - k)); rc.beginPath(); rc.rect(0, 0, RW, RH); rc.clip(); rc.globalCompositeOperation = 'lighter'; fn(); rc.restore(); };
+  // A shape by its height at each point along; and the same again a lap to either side.
+  const shape = (col, pts) => { for (const dx of [-RW, 0, RW]) { rc.fillStyle = col; rc.beginPath(); rc.moveTo(pts[0][0] + dx, RH); for (const [x, y] of pts) rc.lineTo(x + dx, RH - y); rc.lineTo(pts[pts.length - 1][0] + dx, RH); rc.fill(); } };
+  const hills = (col, base, parts) => { const pts = []; for (let x = 0; x <= RW; x += 4) { let y = base; for (const [n, a, p] of parts) y += Math.sin((x / RW) * TAU * n + p) * a; pts.push([x, y]); } rc.fillStyle = col; rc.beginPath(); rc.moveTo(0, RH); for (const [x, y] of pts) rc.lineTo(x, RH - y); rc.lineTo(RW, RH); rc.fill(); };
+  // (Drawn in one go, so where trees overlap they aren't added up.)
+  const firs = (n, lo, hi, big) => { rc.globalCompositeOperation = 'lighten'; for (let k = 0; k < n; k++) { const x = rnd() * RW, h = between(lo, hi), w = h * between(0.16, 0.22) * big; for (let q = 0; q < 3; q++) shape('#0f0', [[x - w * (1 - q * 0.26), h * q * 0.27], [x, h * (0.46 + q * 0.27)], [x + w * (1 - q * 0.26), h * q * 0.27]]); } rc.globalCompositeOperation = 'lighter'; };
+  strip(RIDGE.forest, () => { hills('#f00', 58, [[3, 17, 1], [7, 11, 2.2], [13, 5, 0.4]]); hills('#0f0', 14, [[5, 6, 0.3], [11, 3, 1.2]]); firs(150, 34, 82, 1); });
+  strip(RIDGE.domes, () => {
+    hills('#f00', 34, [[3, 9, 1], [8, 5, 2]]);
+    rc.globalCompositeOperation = 'lighten';
+    // Half Dome, with its sheer face; El Capitan; and rounded domes between.
+    for (const x of [250, 1270]) { shape('#f00', [[x - 120, 20], [x - 96, 60], [x - 74, 92], [x - 44, 112], [x - 10, 118], [x + 16, 113], [x + 26, 104], [x + 34, 40], [x + 60, 20]]); rc.globalCompositeOperation = 'lighter'; shape('#00f', [[x + 2, 24], [x + 6, 112], [x + 16, 111], [x + 24, 102], [x + 32, 40], [x + 36, 24]]); shape('#00a', [[x - 70, 90], [x - 44, 109], [x - 10, 115], [x - 24, 100]]); rc.globalCompositeOperation = 'lighten'; }
+    for (const x of [760, 1780]) { shape('#f00', [[x - 130, 20], [x - 116, 84], [x - 92, 104], [x - 20, 110], [x + 48, 98], [x + 76, 58], [x + 120, 24]]); rc.globalCompositeOperation = 'lighter'; shape('#00f', [[x - 112, 26], [x - 112, 82], [x - 92, 101], [x - 52, 105], [x - 60, 26]]); rc.globalCompositeOperation = 'lighten'; }
+    for (const [x, w, h] of [[500, 100, 66], [1000, 120, 74], [1540, 110, 62], [2000, 90, 70]]) shape('#f00', Array.from({ length: 17 }, (_, k) => [x + (k / 8 - 1) * w, 16 + Math.sin((k / 16) * Math.PI) ** 0.7 * (h - 16)]));
+    rc.globalCompositeOperation = 'lighter'; hills('#0f0', 12, [[5, 5, 0.3], [11, 3, 1.2]]); firs(170, 24, 54, 1);
+  });
+  strip(RIDGE.peaks, () => {
+    rc.globalCompositeOperation = 'lighten'; hills('#f00', 34, [[4, 8, 1], [9, 5, 2]]);
+    // Each peak: ragged sides, snow on top in tongues that run down the
+    // gullies, and its far side in shadow.
+    const peaks = Array.from({ length: 13 }, (_, k) => [(k / 13) * RW + between(-34, 34), k % 3 ? between(62, 92) : between(100, 122), k % 3 ? between(80, 120) : between(120, 160)]).sort((a, b) => a[1] - b[1]);
+    for (const [x, h, w] of peaks) {
+      const edge = (s) => Array.from({ length: 8 }, (_, k) => { const t = (k + 1) / 8; return [x + s * w * (t * 0.8 + t * t * 0.2) + (k < 7 ? between(-3, 3) : 0), 8 + (h - 8) * (1 - t) ** 0.88 + (k < 7 ? between(-4, 4) : 0)]; });
+      const L = edge(-1), Q = edge(1), all = [...L.slice().reverse(), [x, h], ...Q];
+      // (Blacked out first, so the peaks behind don't show through the snow.)
+      rc.globalCompositeOperation = 'source-over'; shape('#f00', all); rc.globalCompositeOperation = 'lighten';
+      const line = h * 0.62, snow = (S, s, col) => {
+        const pts = [[x, h - 1]]; for (const p of S) if (p[1] > line) pts.push([p[0] - s * 0.5, p[1] - 0.6]);
+        const last = pts[pts.length - 1][0], n = 5; for (let k = 0; k <= n; k++) { const t = k / n; pts.push([lerp(last, x + s * 3, t), line + (k % 2 ? 9 : -9) * (h / 120) + t * h * 0.03]); } return [col, pts];
+      };
+      for (const [col, pts] of [snow(L, -1, '#00f'), snow(Q, 1, '#008')]) for (const dx of [-RW, 0, RW]) { rc.fillStyle = col; rc.beginPath(); for (const [px, py] of pts) rc.lineTo(px + dx, RH - py); rc.fill(); }
+      // Ribs of rock, catching the light on one side.
+      for (let k = 0; k < 5; k++) { const a = L[2 + (k % 5)], q = between(6, 16); if (a) for (const dx of [-RW, 0, RW]) { rc.fillStyle = '#004'; rc.beginPath(); rc.moveTo(a[0] + dx + q, RH - a[1]); rc.lineTo(a[0] + dx + q + 9, RH - a[1] + 4); rc.lineTo(a[0] + dx - 2, RH - 10); rc.lineTo(a[0] + dx - 12, RH - 10); rc.fill(); } }
+    }
+    rc.globalCompositeOperation = 'lighter'; hills('#0f0', 10, [[5, 5, 0.3], [11, 3, 1.2]]); firs(190, 18, 40, 1.1);
+  });
+  strip(RIDGE.mesas, () => {
+    rc.globalCompositeOperation = 'lighten'; hills('#f00', 16, [[3, 4, 1], [9, 2, 0]]);
+    // Tables and towers of rock on skirts of rubble. The banding is in blue.
+    const butte = (col, x, w, h, skirt) => { shape(col, [[x - w - skirt, 8], [x - w, h * 0.45], [x - w * 0.96, h], [x - w * 0.3, h + between(-3, 2)], [x + w * 0.4, h + between(-3, 3)], [x + w * 0.96, h - 2], [x + w, h * 0.45], [x + w + skirt, 8]]); };
+    for (const [x, w, h, k] of [[130, 84, 84, 60], [420, 17, 104, 60], [520, 40, 92, 66], [880, 130, 72, 60], [1210, 12, 98, 48], [1290, 32, 88, 60], [1580, 100, 94, 70], [1880, 24, 82, 60]]) { butte('#f00', x, w, h, k); rc.globalCompositeOperation = 'lighter'; for (const q of [0.55, 0.7, 0.86]) { rc.fillStyle = '#00a'; rc.fillRect(x - w * 0.95, RH - h * q, w * 1.9, 3); } shape('#006', [[x - w * 0.95, h * 0.47], [x - w * 0.92, h - 2], [x - w * 0.3, h - 3], [x - w * 0.4, h * 0.47]]); rc.globalCompositeOperation = 'lighten'; }
+    hills('#0f0', 9, [[5, 3, 0.3], [11, 2, 1.2]]);
+    for (const [x, w, h] of [[300, 60, 40], [700, 22, 54], [1060, 80, 34], [1430, 26, 50], [1740, 50, 42]]) butte('#0f0', x, w, h, 34);
+  });
+  strip(RIDGE.city, () => {
+    hills('#f00', 40, [[5, 10, 1], [11, 7, 2.2], [23, 3, 0.4]]);
+    rc.globalCompositeOperation = 'lighten'; hills('#0f0', 10, [[5, 2, 0.3]]);
+    const lights = (x, w, h, lo = 8) => { rc.fillStyle = '#0ff'; for (let y = RH - h + 5; y < RH - lo; y += 6) for (let q = x + 3; q < x + w - 3; q += 6) if (rnd() < 0.62) rc.fillRect(q, y, 3, 3); };
+    for (let k = 0; k < 62; k++) { const x = between(20, RW - 60), w = between(14, 40), h = between(24, 74); rc.fillStyle = '#0f0'; rc.fillRect(x, RH - h, w, h); lights(x, w, h); }
+    for (const x of [340, 1360]) {
+      // A tower with a crown on it, a pyramid with a beam, and a big wheel.
+      shape('#0f0', [[x - 9, 8], [x - 4, 92], [x + 4, 92], [x + 9, 8]]); shape('#0f0', [[x - 17, 92], [x - 21, 102], [x + 21, 102], [x + 17, 92]]); shape('#0f0', [[x - 2, 100], [x, 124], [x + 2, 100]]); rc.fillStyle = '#0ff'; rc.fillRect(x - 18, RH - 100, 36, 3);
+      shape('#0f0', [[x + 130, 4], [x + 190, 66], [x + 250, 4]]); shape('#0ff', [[x + 186, 60], [x + 190, 66], [x + 194, 60]]);
+      rc.strokeStyle = '#0ff'; rc.lineWidth = 3; rc.beginPath(); rc.arc(x + 420, RH - 50, 36, 0, TAU); rc.stroke(); rc.lineWidth = 1.5; for (let q = 0; q < 8; q++) { rc.beginPath(); rc.moveTo(x + 420, RH - 50); rc.lineTo(x + 420 + Math.cos((q * TAU) / 8) * 36, RH - 50 + Math.sin((q * TAU) / 8) * 36); rc.stroke(); }
+    }
+  });
+  strip(RIDGE.bay, () => {
+    hills('#f00', 30, [[3, 14, 1], [7, 8, 2.2]]);
+    rc.globalCompositeOperation = 'lighten'; hills('#0f0', 8, [[4, 4, 0.3], [9, 2, 1.2]]);
+    // The bridge across the bay.
+    for (const x0 of [120, 1140]) {
+      rc.fillStyle = '#0f0'; rc.fillRect(x0 - 90, RH - 24, 560, 4);
+      for (const x of [x0 + 70, x0 + 310]) { rc.fillRect(x - 9, RH - 84, 6, 84); rc.fillRect(x + 3, RH - 84, 6, 84); for (const y of [40, 56, 72, 82]) rc.fillRect(x - 9, RH - y, 18, 4); }
+      rc.strokeStyle = '#0f0'; rc.lineWidth = 2.5; rc.beginPath(); rc.moveTo(x0 - 90, RH - 26); rc.quadraticCurveTo(x0 + 10, RH - 38, x0 + 70, RH - 84); rc.quadraticCurveTo(x0 + 190, RH + 26, x0 + 310, RH - 84); rc.quadraticCurveTo(x0 + 370, RH - 38, x0 + 470, RH - 26); rc.stroke();
+      rc.lineWidth = 1; for (let q = 6; q < 236; q += 9) { const t = q / 240, y = 84 - 4 * t * (1 - t) * 55; rc.beginPath(); rc.moveTo(x0 + 70 + q, RH - y); rc.lineTo(x0 + 70 + q, RH - 24); rc.stroke(); }
+    }
+    for (const [x, w, h] of [[760, 26, 44], [790, 18, 60], [812, 22, 40], [840, 14, 76], [858, 24, 52], [1840, 24, 50], [1868, 14, 66]]) { rc.fillStyle = '#0f0'; rc.fillRect(x, RH - h, w, h); }
+    shape('#0f0', [[822, 4], [832, 92], [842, 4]]);
+  });
 
   return { layers, size: SIZE, sheet, clouds, ridge };
 }

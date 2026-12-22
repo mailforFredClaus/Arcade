@@ -4,7 +4,10 @@
 // fair. Also checks the same seed always lays the same line.
 // Usage: node tools/test-honey-run.mjs [runs] [metres]
 
-import { Run, STEP, LANE, ROOF, CART, CART_LEN, RAMP, CAR, JUMP, GRAVITY, POWER_TIME, MAGNET_COINS, speedAt, V0, VMAX, FLY_HEIGHT, BOARD_TIME, BOARDS_A_RUN, REVIVES_A_RUN, revivePrice, WORD_LENGTH, WORD_PRIZE } from '../games/honey-run/js/engine.js';
+import { Run, STEP, LANE, ROOF, CART, CART_LEN, RAMP, CAR, JUMP, GRAVITY, POWER_TIME, MAGNET_COINS, speedAt, V0, VMAX, FLY_HEIGHT, BOARD_TIME, BOARDS_A_RUN, REVIVES_A_RUN, revivePrice, WORD_LENGTH, WORD_PRIZE, KICK, KICK_LEN, PINE_TALL, TRICK_POINTS } from '../games/honey-run/js/engine.js';
+import { chunkData, setRoute, placeOf } from '../games/honey-run/js/world.js';
+import { VERTEX } from '../games/honey-run/js/gl.js';
+import { PLACES, LAP, placeAt, skiRun, skiingAt } from '../games/honey-run/js/route.js';
 
 const runs = Number(process.argv[2] || 12), metres = Number(process.argv[3] || 6000);
 let failures = 0;
@@ -318,7 +321,7 @@ function lineProblems(r, seen) {
     for (const o of obs) {
       if (o.v || o.lane !== c.lane) continue;
       if (o.h && c.s > o.s0 + 0.3 && c.s < o.s1 - 0.3 && c.y - 0.6 < Run.top(o, c.s) - 0.05) out.push(`a coin inside a ${o.kind}`);
-      if (c.plain && o.kind !== 'ramp' && c.s > o.s0 - 3 && c.s < o.s1) out.push(`a row of coins running into a ${o.kind}`);
+      if (c.plain && o.kind !== 'ramp' && o.kind !== 'kicker' && c.s > o.s0 - 3 && c.s < o.s1) out.push(`a row of coins running into a ${o.kind}`);
     }
   }
   return out;
@@ -328,7 +331,8 @@ function lineProblems(r, seen) {
 // safe lane moves, jumps the fences and carts and rolls under the
 // barriers. If it always gets through, there is always a way through.
 function practise(seed, far) {
-  const r = new Run({ seed });
+  // (Each sets out from a different place.)
+  const r = new Run({ seed, route: { start: seed % PLACES.length, seed } });
   const seen = new Set(), problems = new Set();
   let moves = 0;
   const act = (a) => { r.input(a); moves++; };
@@ -336,6 +340,10 @@ function practise(seed, far) {
     r.step();
     r.events.length = 0;
     if (r.dead) break;
+    // On a ski run there is nothing of the railway's, and off it nothing of the slope's.
+    if (Math.round(r.t / STEP) % 12 === 0) for (const o of r.obstacles) if (o.s1 > r.s && skiingAt(r.route, Math.max(o.s0, 0)) !== !!(o.ski || o.kind === 'kicker')) problems.add(`a ${o.kind} at ${Math.round(o.s0)} m is on the wrong side of the snow`);
+    // (Showing off on the way: it changes nothing about where you land.)
+    if (r.big && !r.trickT && r.vy > -9) act('up');
     if (Math.round(r.t / STEP) % 12 === 0) for (const p of lineProblems(r, seen)) problems.add(p);
     const want = r.safeLane(r.s);
     if (want !== r.lane && !r.blockedBeside(r.lane + Math.sign(want - r.lane))) act(want < r.lane ? 'left' : 'right');
@@ -397,6 +405,75 @@ function practise(seed, far) {
   check(b.word === 0 && b.coins === WORD_PRIZE && b.hives === 1 && says(b, 'word'), 'the last one wins the prize and starts the word again');
   find(b, 'hive');
   check(b.hives === 2, 'a mystery hive is picked up');
+}
+
+{
+  // The route: eight places in turn, from wherever it starts, and round again.
+  const route = { start: 2, seed: 5 };
+  check(placeAt(route, 0).place.id === 'rockies' && placeAt(route, 801).index === 3 && placeAt(route, LAP + 1).index === 2, 'the places follow one another and come round again');
+  const first = skiRun(route, 10);
+  check(first && first.a >= 100 && first.b <= 800 && !skiRun(route, 900), 'a run that starts in the Rockies has skiing, and nowhere else does');
+  let some = 0;
+  for (let k = 0; k < 400; k++) if (skiRun({ start: 0, seed: k * 7919 }, 1000)) some++;
+  check(some > 240 && some < 360, `later visits to the Rockies have it about three times in four (${some} of 400)`);
+}
+
+{
+  // Skiing. A slope with nothing on it, standing at its top.
+  const slope = () => { const r = new Run({ lay: false, route: { start: 2, seed: 1 } }); r.s = skiRun(r.route, 0).a + 5; r.step(); return r; };
+  const a = slope();
+  check(a.skiing && says(a, 'skiStart'), 'the skis go on where the snow starts');
+  a.add({ kind: 'kicker', lane: 0, s0: a.s + 4, s1: a.s + 4 + KICK_LEN, h: KICK });
+  let top = 0;
+  const events = [];
+  const go = (r, fn) => { for (let k = 0; k < 500 && !r.dead && !events.includes('stomp'); k++) { r.step(); fn?.(r); top = Math.max(top, r.y); events.push(...r.events.map((e) => e.e)); r.events.length = 0; } };
+  const before = a.score, from = a.s;
+  go(a, (r) => { if (r.big && r.big.n < 2 && !r.trickT) r.input(r.big.n ? 'left' : 'up'); });
+  check(events.includes('kick') && top > PINE_TALL + 2 && a.grounded && !a.dead, `a kicker throws you high over the trees (${top.toFixed(1)} m) and you come down safely`);
+  check(a.stats.tricks === 2 && a.lane === -1 && Math.abs(a.score - before - (a.s - from) - TRICK_POINTS[2]) < 1e-6, 'a flip and a spin in one jump score together, and a spin changes lane');
+  const b = slope();
+  events.length = 0;
+  b.add({ kind: 'kicker', lane: 0, s0: b.s + 4, s1: b.s + 4 + KICK_LEN, h: KICK });
+  const was = b.score, at = b.s;
+  go(b, (r) => { if (r.big && r.y < 1.5 && r.vy < 0 && !r.trickT) r.input('up'); });
+  check(b.stats.tricks === 0 && !b.dead && Math.abs(b.score - was - (b.s - at)) < 1e-6, 'one started too late scores nothing, but does no harm');
+  const c = slope();
+  for (let k = 0; k < 3; k++) c.gate(0, c.s + 3 + k * 4);
+  c.gate(1, c.s + 15);
+  c.gate(0, c.s + 19);
+  steps(c, 2);
+  check(c.stats.gates === 4 && c.streak === 1, 'gates count in a row, and missing one starts again');
+  const d = slope();
+  d.pines(0, d.s + 5, 2);
+  d.input('up');
+  steps(d, 1);
+  check(d.dead && d.cause === 'pines', 'trees are too tall to jump');
+  const e = slope();
+  e.pines(1, e.s - 1, 3);
+  e.input('right');
+  check(e.lane === 0 && e.stumbleT > 0, 'and solid from the side');
+}
+
+{
+  // The scenery: every sort of chunk can be built, none is too heavy for a
+  // phone, and nothing in it stands where the cub runs, jumps or flies.
+  const kinds = new Set();
+  let stray = '';
+  for (const start of [0, 2, 5]) {
+    setRoute({ start, seed: start * 31 + 7 });
+    for (let index = -2; index < 110; index++) {
+      const c = chunkData(index), where = `${c.type} in the ${placeOf(index * 20 + 10).name}, chunk ${index}`;
+      kinds.add(`${placeOf(index * 20 + 10).id} ${c.type}`);
+      check((c.ground.byteLength + c.props.byteLength) / VERTEX < 60000, `not too much to draw: ${where}`);
+      const v = new Float32Array(c.props.buffer, c.props.byteOffset, c.props.byteLength >> 2);
+      for (let k = 0; k < v.length; k += VERTEX / 4) {
+        if (!Number.isFinite(v[k] + v[k + 1] + v[k + 2])) stray = `a corner that is nowhere: ${where}`;
+        else if (Math.abs(v[k]) < LANE + 1.5 && v[k + 1] > 0.5 && v[k + 1] < FLY_HEIGHT + 4) stray = `something over the line at ${v[k].toFixed(1)}, ${v[k + 1].toFixed(1)}: ${where}`;
+      }
+    }
+  }
+  check(!stray, stray);
+  check(kinds.size > 25, `the scenery varies (${kinds.size} sorts)`);
 }
 
 let reached = 0;

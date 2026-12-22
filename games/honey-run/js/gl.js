@@ -7,7 +7,7 @@
 // seems to roll away over the hills. Glows, dust, petals and the like are
 // "sprites": little pictures drawn last, all in one go.
 
-import { T, TILE } from './textures.js';
+import { T, TILE, RIDGES } from './textures.js';
 
 // ---- matrices (4x4, column-major, as WebGL likes them) --------------------------------
 
@@ -541,8 +541,15 @@ precision highp float;
 uniform sampler2D uClouds, uRidge;
 uniform vec3 uTop, uHorizon, uSunGlow, uSun, uCloud, uCloudLow, uHill;
 uniform vec3 uSet;       // how far along the line, how starry it is, the time
+uniform vec3 uRange;     // which horizon, which one it's turning into, and how far it's got
+uniform vec3 uCap;       // snow, or sunlit rock, on the far mountains
 in vec3 vDir;
 out vec4 outCol;
+vec3 ridge(float u, float v) {
+  vec3 a = texture(uRidge, vec2(u, (uRange.x + v) / ${RIDGES}.0)).rgb;
+  if (uRange.z > 0.0) a = mix(a, texture(uRidge, vec2(u, (uRange.y + v) / ${RIDGES}.0)).rgb, uRange.z);
+  return a;
+}
 void main() {
   vec3 d = normalize(vDir);
   float el = d.y / max(0.05, length(d.xz)) + 0.03, az = atan(d.x, -d.z) / 6.2831853;
@@ -557,16 +564,16 @@ void main() {
   c = mix(c, min(uSunGlow * 1.25, vec3(1.0)), 1.0 - smoothstep(0.085, 0.092, r));
   float a = cl.g * smoothstep(0.0, 0.12, el);
   c = mix(c, mix(uCloudLow, uCloud, cl.r) + uSunGlow * 0.12 * exp(-r * 2.0), a * 0.96);
-  // Two ranges of hills, the nearer one with trees and rooftops on it.
-  float y = el / 0.21;
+  // The horizon: mountains far off, and trees, rocks or rooftops nearer.
+  float y = el / 0.3;
   if (y < 1.0 && y > -0.6) {
-    float yy = clamp(y, 0.004, 0.99);
-    vec3 far = texture(uRidge, vec2(az * 3.0 + uSet.x * 0.00004, yy)).rgb;
-    vec3 near = texture(uRidge, vec2(az * 3.0 + uSet.x * 0.00012 + 0.37, yy)).rgb;
+    float yy = clamp(y, 0.012, 0.985);
+    vec3 far = ridge(az * 3.0 + uSet.x * 0.00004, yy), near = ridge(az * 3.0 + uSet.x * 0.00012 + 0.37, yy);
     float fade = 1.0 - 0.75 * clamp(y, 0.0, 1.0);
-    c = mix(c, mix(uHill, uHorizon, 0.72), far.r);
-    c = mix(c, mix(uHill, uHorizon, 0.4 + 0.32 * fade), near.g);
-    c += vec3(1.0, 0.75, 0.35) * near.b * uSet.y;
+    c = mix(c, mix(uHill, uHorizon, 0.5 + 0.2 * fade), far.r);
+    c = mix(c, mix(uCap, uHorizon, 0.22 + 0.2 * fade), far.b * far.r * (1.0 - uSet.y));
+    c = mix(c, mix(uHill * 0.8, uHorizon, 0.28 + 0.4 * fade), near.g);
+    c += vec3(1.0, 0.72, 0.4) * near.b * near.g * uSet.y;
   }
   outCol = vec4(c, 1.0);
 }`;
@@ -873,6 +880,8 @@ export class Renderer {
     gl.uniform3fv(u.uCloudLow, l.cloudLow);
     gl.uniform3fv(u.uHill, l.hill);
     gl.uniform3f(u.uSet, l.far, l.stars, l.time);
+    gl.uniform3fv(u.uRange, l.range);
+    gl.uniform3fv(u.uCap, l.cap);
     gl.depthMask(false);
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

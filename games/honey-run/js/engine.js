@@ -26,6 +26,16 @@
 // Along the line there are also letters to collect, which spell HONEY over
 // as many runs as it takes, and mystery hives, opened when the run is over.
 //
+// Skiing: on a ski run (see route.js) there are no trains. In the way are
+//   pines   a clump of trees: go round.
+//   low     a log, a rock or a snowman: jump it.
+//   high    a banner: tuck under it.
+//   kicker  a ramp of snow that throws you high into the air. Up there a
+//           swipe up is a flip, down a grab, and left or right a spin (and
+//           a change of lane). Finish each one before you land and they
+//           score, more for every one in the same jump.
+// Gates mark the way: each one skied through in a row is worth more.
+//
 // Coins show the way past what's in the way: an arch over a fence, the
 // jump onto a hay cart and off again, a low line under a barrier, up a ramp
 // and along the roofs. A plain row of coins never runs into anything.
@@ -38,6 +48,8 @@
 // that a train never starts in a lane that is boxed in (no way out to the
 // side just before it). So there is always a way through on the ground,
 // and the roofs are there for the coins.
+
+import { skiRun, skiingAt } from './route.js';
 
 export const LANE = 3.4; // metres between lanes
 export const STEP = 1 / 120; // seconds per step
@@ -71,6 +83,12 @@ export const REVIVES_A_RUN = 2;
 // What carrying on costs: always half as much again as the whole run has
 // brought in so far, so it eats into the bank; and three times that the second time.
 export const revivePrice = (coins, used) => Math.ceil((Math.max(1000, coins * 1.5) * 3 ** used) / 50) * 50;
+// Skiing: a kicker's size, how hard it throws you and how gently you come
+// down, a tree's worth of a clump of pines, and how tall they are to clear.
+export const KICK = 1.6, KICK_LEN = 5.5, KICK_V = 15, KICK_G = 18, PINE = 3, PINE_TALL = 4.2;
+export const KICK_AIR = (KICK_V + Math.sqrt(KICK_V * KICK_V + 2 * KICK_G * KICK)) / KICK_G; // seconds in the air
+export const TRICK_TIME = 0.44;
+export const TRICK_POINTS = [0, 100, 250, 450, 700]; // for this many in one jump
 export const WORD_LENGTH = 5, WORD_PRIZE = 250; // the letters of HONEY, and the coins for all five
 
 export class Rand {
@@ -102,8 +120,10 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Run {
   // levels: upgrade level of each power-up. mult: the score multiplier
   // earned from goals. word: how many letters of HONEY are already found.
+  // route: where the line goes (see route.js).
   // lay: false makes a run with an empty line (tests).
-  constructor({ seed = 1, levels = {}, mult = 1, word = 0, lay = true } = {}) {
+  constructor({ seed = 1, levels = {}, mult = 1, word = 0, lay = true, route = { start: 0, seed: 1 } } = {}) {
+    this.route = route;
     this.levels = levels;
     this.mult = mult;
     this.lay = lay;
@@ -135,14 +155,21 @@ export class Run {
     this.hives = 0; // mystery hives picked up, to open later
     this.score = 0;
     this.coins = 0;
-    this.stats = { jumps: 0, rolls: 0, powers: 0, roof: 0, dodged: 0, bumps: 0, lanes: 0 };
+    this.skiing = skiingAt(route, 0);
+    this.big = null; // in the air off a kicker: { n: tricks finished }
+    this.trickT = 0; // a trick is being done while this runs down
+    this.trickKind = '';
+    this.trickNext = ''; // and the one asked for meanwhile
+    this.gates = []; // { lane, s, taken, missed }
+    this.streak = 0; // gates in a row
+    this.stats = { tricks: 0, gates: 0, jumps: 0, rolls: 0, powers: 0, roof: 0, dodged: 0, bumps: 0, lanes: 0 };
     this.obstacles = [];
     this.coinList = [];
     this.pickups = [];
     this.events = [];
     this.nextId = 1;
     this.rand = new Rand(seed);
-    this.gen = { s: 46, safe: 0, busy: [0, 0, 0], hold: [0, 0, 0], sincePower: 0, sinceFind: 0, beats: 0 };
+    this.gen = { s: 46, safe: 0, busy: [0, 0, 0], hold: [0, 0, 0], sincePower: 0, sinceFind: 0, kick: 0, beats: 0 };
     // Where the safe lane changes: [from s, lane], oldest first.
     this.safePath = [[0, 0]];
     if (lay) this.layAhead();
@@ -163,6 +190,11 @@ export class Run {
   // 'left', 'right', 'up' or 'down'.
   input(a) {
     if (this.dead) return;
+    if (this.big) {
+      if (a === 'left' || a === 'right') this.sidestep(a === 'left' ? -1 : 1);
+      this.trick(a === 'up' ? 'flip' : a === 'down' ? 'grab' : a);
+      return;
+    }
     if (a === 'left' || a === 'right') this.sidestep(a === 'left' ? -1 : 1);
     else if (a === 'up') {
       if (this.flying || this.landing) return;
@@ -199,6 +231,42 @@ export class Run {
     this.rollOnLand = false;
     this.stats.jumps++;
     this.emit('jump');
+  }
+
+  // Thrown into the air off the end of a kicker.
+  launch() {
+    this.vy = KICK_V;
+    this.pull = KICK_G;
+    this.grounded = false;
+    this.coyote = this.jumpWait = this.rollT = this.trickT = 0;
+    this.rollOnLand = false;
+    this.trickNext = '';
+    this.big = { n: 0 };
+    this.emit('kick');
+  }
+
+  // kind: 'flip', 'grab', or 'left' or 'right' for a spin that way. One at a
+  // time; one more can be waiting.
+  trick(kind) {
+    if (this.trickT > 0) {
+      this.trickNext = kind;
+      return;
+    }
+    this.trickT = TRICK_TIME;
+    this.trickKind = kind;
+    this.emit('trick', { kind });
+  }
+
+  // Down again after a big jump. (A trick that's all but finished counts.)
+  stomp() {
+    const late = this.trickT > 0.13, n = late ? 0 : Math.min(TRICK_POINTS.length - 1, this.big.n + (this.trickT > 0 ? 1 : 0)), lost = late && this.big.n > 0;
+    this.big = null;
+    this.trickT = 0;
+    this.trickNext = '';
+    const points = TRICK_POINTS[n] * this.multiplier();
+    this.score += points;
+    this.stats.tricks += n;
+    this.emit('stomp', { n, points, late, lost });
   }
 
   roll() {
@@ -292,7 +360,7 @@ export class Run {
 
   // The top of a thing you can stand on, at s (ramps slope).
   static top(o, s) {
-    if (o.kind === 'ramp') return o.h * clamp((s - o.s0) / (o.s1 - o.s0), 0, 1);
+    if (o.kind === 'ramp' || o.kind === 'kicker') return o.h * clamp((s - o.s0) / (o.s1 - o.s0), 0, 1);
     return o.h;
   }
 
@@ -309,6 +377,8 @@ export class Run {
   hits(o, s) {
     const y = this.y;
     if (o.kind === 'low') return y < 0.85;
+    if (o.kind === 'pines') return y < PINE_TALL;
+    if (o.kind === 'kicker') return false; // (come at it from the side and you're lifted onto it)
     if (o.kind === 'high') return y + this.height > 1.25 && y < 2.6;
     if (o.kind === 'ramp') return y < Run.top(o, s + 0.3) - 0.75;
     return y < o.h - STEP_UP; // train or cart
@@ -322,7 +392,7 @@ export class Run {
     for (const o of this.obstacles) {
       if (o.lane !== this.lane || !o.h || o.s1 < this.s - 0.25 || o.s0 > this.s + 0.25) continue;
       const top = Run.top(o, this.s + 0.25);
-      if (top <= this.y + reach && top > f) f = top;
+      if ((top <= this.y + reach || o.kind === 'kicker') && top > f) f = top;
     }
     return f;
   }
@@ -341,6 +411,12 @@ export class Run {
       o.s1 -= o.v * dt;
     }
     if (this.lay) this.layAhead();
+    const ski = skiingAt(this.route, this.s);
+    if (ski !== this.skiing) {
+      this.skiing = ski;
+      this.streak = 0;
+      this.emit(ski ? 'skiStart' : 'skiEnd');
+    }
 
     // Timers.
     if (this.coyote > 0) this.coyote -= dt;
@@ -373,6 +449,21 @@ export class Run {
       this.x = Math.abs(dx) <= v ? this.lane * LANE : this.x + Math.sign(dx) * v;
     }
 
+    if (this.trickT > 0) {
+      this.trickT -= dt;
+      if (this.trickT <= 0) {
+        this.trickT = 0;
+        if (this.big) {
+          this.big.n++;
+          this.emit('trickDone', { n: this.big.n });
+        }
+        if (this.trickNext) { const k = this.trickNext; this.trickNext = ''; this.trick(k); }
+      }
+    }
+
+    // Off the end of a kicker (even one that was jumped onto, or over).
+    if (this.skiing && !this.flying && !this.landing) for (const o of this.obstacles) if (o.kind === 'kicker' && o.lane === this.lane && o.s1 <= this.s && o.s1 > this.s - v * dt - 1e-9) this.launch();
+
     // Up and down.
     if (this.flying) {
       this.y += (FLY_HEIGHT - this.y) * Math.min(1, 5 * dt);
@@ -386,7 +477,7 @@ export class Run {
           this.coyote = 0.1;
           this.pull = GRAVITY;
         } else this.y = floor;
-        if (floor >= CART) this.stats.roof += v * dt;
+        if (floor >= CART && !this.skiing) this.stats.roof += v * dt;
       }
       if (!this.grounded) {
         // Coming down from the balloons is gentle.
@@ -400,7 +491,8 @@ export class Run {
             this.landing = false;
             this.ghost = Math.max(this.ghost, 1.2);
           }
-          this.emit('land');
+          this.emit('land', { big: !!this.big });
+          if (this.big) this.stomp();
           if (this.jumpWait > 0) this.jump();
           else if (this.rollOnLand) this.roll();
         }
@@ -454,6 +546,19 @@ export class Run {
         this.emit('coin', { x: c.x, y: c.y, s: c.s, n });
       }
     }
+    for (const g of this.gates) {
+      if (g.taken || g.missed || g.s > this.s) continue;
+      if (g.lane === this.lane && !this.flying) {
+        g.taken = true;
+        this.streak++;
+        this.stats.gates++;
+        this.score += 20 * Math.min(10, this.streak) * this.multiplier();
+        this.emit('gate', { n: this.streak, x: g.lane * LANE, s: g.s });
+      } else {
+        g.missed = true;
+        this.streak = 0;
+      }
+    }
     for (const p of this.pickups) {
       if (p.taken || Math.abs(p.s - this.s) > 0.9 || p.lane !== this.lane || Math.abs(p.y - cy) > 2.6) continue;
       p.taken = true;
@@ -489,6 +594,8 @@ export class Run {
     this.emit('power', { kind });
     if (kind === 'fly') {
       this.rollT = 0;
+      this.big = null;
+      this.trickT = 0;
       this.landing = false;
       this.skyCoins(time);
     }
@@ -539,6 +646,7 @@ export class Run {
     }
     while (this.coinList.length && (this.coinList[0].taken || this.coinList[0].s < back)) this.coinList.shift();
     while (this.pickups.length && (this.pickups[0].taken || this.pickups[0].s < back)) this.pickups.shift();
+    while (this.gates.length && this.gates[0].s < back) this.gates.shift();
     while (this.safePath.length > 1 && this.safePath[1][0] < back) this.safePath.shift();
   }
 
@@ -647,7 +755,7 @@ export class Run {
       if (!c.plain || c.s < from) return true;
       for (const o of obs) {
         if (o.lane !== c.lane) continue;
-        const lead = o.kind === 'ramp' ? 0 : 3.5;
+        const lead = o.kind === 'ramp' || o.kind === 'kicker' ? 0 : 3.5;
         if (c.s > o.s0 - lead && c.s < o.s1 + 1) return false;
       }
       return !shown.some((q) => q.lane === c.lane && Math.abs(q.s - c.s) < 1.5);
@@ -667,6 +775,19 @@ export class Run {
     // from one jump before the next.
     const B = v * lerp(1.1, 0.78, d);
     g.beats++;
+    // A ski run here, or coming up. Nothing of the railway's may stand in it.
+    const ski = skiRun(this.route, p) || skiRun(this.route, p + 200);
+    if (ski && p < ski.b) {
+      if (p >= ski.a) return this.skiBeat(ski, p, v, d);
+      if (p > ski.a - B * 1.7) {
+        this.row(g.safe, p + 1, Math.max(3, Math.floor((ski.a - p) / 2.4)), 0.7, 2.4);
+        g.s = ski.a;
+        g.kick = ski.a + v * 3;
+        return;
+      }
+    }
+    const stop = ski && p < ski.a ? ski.a - 5 : Infinity;
+    const wagons = (from, n) => Math.min(n, Math.floor((stop - from) / CAR));
     const lanes = [-1, 0, 1];
     const idx = (l) => l + 1;
     const safe = g.safe;
@@ -710,15 +831,14 @@ export class Run {
       if (p > 260 && R.next() < lerp(0.22, 0.42, d) && g.hold[idx(safe)] < p) {
         // A train rolling towards you down the old lane. It is placed so
         // that it gets here about when you do.
-        const vt = 7 + R.int(4), n = 2 + R.int(3);
-        const eta = Math.max(0, shut - this.s) / v;
-        this.train(safe, shut + vt * eta, n, vt);
+        const vt = 7 + R.int(4), eta = Math.max(0, shut - this.s) / v, n = wagons(shut + vt * eta, 2 + R.int(3));
+        if (n > 0) this.train(safe, shut + vt * eta, n, vt);
         g.busy[idx(safe)] = shut + (n * CAR * v) / (v + vt) + 3;
         // Nothing else is built where it will be seen rolling through.
         g.hold[idx(safe)] = shut + (vt * AHEAD) / (v + vt) + n * CAR + 6;
       } else {
-        const n = 2 + R.int(3);
-        this.train(safe, shut, n);
+        const n = Math.max(0, wagons(shut, 2 + R.int(3)));
+        if (n) this.train(safe, shut, n);
         g.busy[idx(safe)] = shut + n * CAR;
         if (R.next() < 0.35) this.row(to, shut + 2, Math.min(6, n * 3), 0.7);
       }
@@ -740,13 +860,99 @@ export class Run {
       this.pickups.push({ id: this.nextId++, kind: R.next() < 0.26 ? 'hive' : 'letter', lane: safe, s: p + B * 0.6, y: 1.3, taken: false });
     }
 
-    this.fill(p, B, safe, d, v);
+    this.fill(p, B, safe, d, v, wagons);
     g.s = next;
   }
 
+  // One beat of a ski run. The same promise holds: the safe lane only ever
+  // has something to jump, something to tuck under, or a kicker (with
+  // nothing at all where you come down).
+  skiBeat(ski, p, v, d) {
+    const g = this.gen, R = this.rand, B = v * lerp(1.1, 0.82, d), safe = g.safe, i = (l) => l + 1;
+    const end = ski.b - 8;
+    // The first moments are for finding your feet, and the last for taking your skis off.
+    if (p < ski.a + 1 || p + B * 1.8 > end) {
+      const to = p < ski.a + 1 ? p + v * 1.1 : ski.b + v * 0.6;
+      this.row(safe, p + 3, Math.floor((to - p - 4) / 2.4), 0.7, 2.4);
+      if (p < ski.a + 1) this.gate(safe, p + v * 0.95);
+      g.busy = [0, 0, 0];
+      g.hold = [0, 0, 0];
+      g.s = to;
+      return;
+    }
+    g.sincePower += B;
+    g.sinceFind += B;
+    // A kicker, every few beats.
+    const flight = v * KICK_AIR, need = v * 0.5 + KICK_LEN + flight + v * 0.6;
+    if (p >= g.kick && p + need < end) {
+      const at = p + v * 0.5, off = at + KICK_LEN, land = off + flight;
+      // In your lane; and now and then right across the slope.
+      const all = R.next() < 0.4;
+      for (const l of [-1, 0, 1]) {
+        if (l !== safe && (!all || g.busy[i(l)] > at - 2)) {
+          // (Beside it, just snow, and coins or a gate.)
+          if (g.busy[i(l)] < p) this.row(l, off + 4, 6, 0.7, 2.4);
+          continue;
+        }
+        this.add({ kind: 'kicker', lane: l, s0: at, s1: off, h: KICK });
+        // Trees to fly over, and coins along the way through the air.
+        if (l === safe || R.next() < 0.5) this.pines(l, off + flight * 0.32, 1 + R.int(2));
+        if (l === safe) for (let s = 1.5; s < flight - 1; s += 2.5) { const t = s / v; this.coin(l, off + s, KICK + KICK_V * t - (KICK_G * t * t) / 2 + 0.7); }
+      }
+      this.row(safe, at - v * 0.45, 3, 0.7, 2.2);
+      g.kick = land + v * (3.2 + R.next() * 3);
+      g.s = land + v * 0.6;
+      this.clearRows(p - 8);
+      this.coinList.sort((a, b) => a.s - b.s);
+      return;
+    }
+    const others = [-1, 0, 1].filter((l) => Math.abs(l - safe) === 1 && g.busy[i(l)] < p - 2);
+    const act = R.weighted({ free: 0.16, low: 0.24, high: 0.16, shift: others.length ? 0.42 : 0 });
+    const at = p + B * 0.55;
+    if (act === 'low' || act === 'high') {
+      this.add({ kind: act, lane: safe, s0: at - 0.25, s1: at + 0.25, ski: true });
+      if (R.next() < 0.8) act === 'low' ? this.overFence(safe, at) : this.underBarrier(safe, at);
+    } else if (act === 'shift') {
+      const to = R.pick(others), slant = Math.min(B * 0.5, 6), shut = p + B + v * 0.15;
+      for (let k = 0; k < 4; k++) this.coin(safe, p + (slant * k) / 3, 0.7).x = lerp(safe, to, k / 3) * LANE;
+      this.gate(to, p + slant + v * 0.22);
+      const n = 1 + R.int(4);
+      if (shut + n * PINE < end) { this.pines(safe, shut, n); g.busy[i(safe)] = shut + n * PINE; }
+      g.safe = to;
+      this.safePath.push([p, to]);
+    } else {
+      this.gate(safe, p + B * 0.75);
+      const kind = g.sincePower > v * 15 ? 'power' : g.sinceFind > v * 12 ? 'find' : '';
+      if (kind) {
+        if (kind === 'power') g.sincePower = 0; else g.sinceFind = 0;
+        this.pickups.push({ id: this.nextId++, kind: kind === 'power' ? R.weighted({ magnet: 3, double: 3, bubble: 2 }) : R.next() < 0.26 ? 'hive' : 'letter', lane: safe, s: p + B * 0.4, y: 1.25, taken: false });
+      } else this.row(safe, p + 1, 4, 0.7);
+    }
+    // The other lanes: mostly trees.
+    for (const l of safe === 0 ? [-1, 1] : [0, -safe]) {
+      const boxed = Math.abs(l - safe) === 2 && g.busy[1] > p - v;
+      if (l === g.safe || g.busy[i(l)] > p + B * 0.2) continue;
+      const what = R.weighted({ none: 0.14, pines: boxed ? 0 : 0.46, low: 0.16, high: 0.1, coins: 0.14 }), s = p + B * (0.3 + 0.4 * R.next());
+      if (what === 'pines') {
+        const n = 1 + R.int(5);
+        if (s + n * PINE > end) continue;
+        this.pines(l, s, n);
+        g.busy[i(l)] = s + n * PINE;
+      } else if (what === 'low' || what === 'high') this.add({ kind: what, lane: l, s0: s - 0.25, s1: s + 0.25, ski: true });
+      else if (what === 'coins') this.row(l, p + 1, 5, 0.7);
+    }
+    this.clearRows(p - 8);
+    this.coinList.sort((a, b) => a.s - b.s);
+    g.s = p + B;
+  }
+
+  pines(lane, s0, n) { return this.add({ kind: 'pines', lane, s0, s1: s0 + n * PINE, n, ski: true }); }
+  gate(lane, s) { this.gates.push({ id: this.nextId++, lane, s, taken: false, missed: false }); }
+
   // Puts something (or nothing) in each lane that isn't the safe one, for
   // the stretch from p to p + B.
-  fill(p, B, safe, d, v) {
+  // wagons(from, n): how many of n wagons there's room for.
+  fill(p, B, safe, d, v, wagons) {
     const g = this.gen, R = this.rand;
     // (The lane next to the safe one first: what goes in the far lane
     // depends on it.)
@@ -777,11 +983,13 @@ export class Run {
         }
       } else if (what === 'train') {
         // (Long ones: the lanes beside you are often a wall of wagons.)
-        const n = 2 + R.int(d > 0.3 ? 5 : 4);
+        const n = wagons(at, 2 + R.int(d > 0.3 ? 5 : 4));
+        if (n < 1) continue;
         this.train(l, at, n);
         g.busy[i] = at + n * CAR;
       } else if (what === 'ramp') {
-        const n = 3 + R.int(3);
+        const n = wagons(at + RAMP + v * 0.8, 3 + R.int(3));
+        if (n < 1) continue;
         this.add({ kind: 'ramp', lane: l, s0: at, s1: at + RAMP, h: ROOF });
         this.train(l, at + RAMP, n);
         // (With room to land at the far end.)
@@ -816,6 +1024,8 @@ export class Run {
     c.obstacles = this.obstacles.map((o) => (o.v ? { ...o } : o));
     c.coinList = [];
     c.pickups = [];
+    c.gates = [];
+    c.big = this.big && { ...this.big };
     c.events = [];
     return c;
   }

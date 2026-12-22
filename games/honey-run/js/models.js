@@ -5,7 +5,8 @@
 
 import { Builder, M, rgb, mix, shade } from './gl.js';
 import { T, SIGN } from './textures.js';
-import { CAR, RAMP, ROOF, CART, CART_LEN } from './engine.js';
+import { CAR, RAMP, ROOF, CART, CART_LEN, KICK, KICK_LEN, Rand } from './engine.js';
+import { pine } from './props.js';
 
 export const W = 1.4; // half the width of a wagon
 export const GAUGE = 0.7; // half the distance between the rails
@@ -614,6 +615,129 @@ function board(top, edge) {
   return b;
 }
 
+// ---- on the ski slope ---------------------------------------------------------------------
+
+const SNOW = '#f7fbff';
+// One tree's worth of a clump (PINE metres long): a pine that fills the lane.
+function skiPine(n) {
+  const b = new Builder(3000), R = new Rand(40 + n * 17), look = { leaf: ['#1f8a62', '#2a9a6c', '#187a58'].map(rgb), trunk: rgb('#7a5038') };
+  pine(b, R, (n - 1) * 0.08, -1.5, 0.93 + n * 0.03, look, true);
+  b.mat(T.SNOW, { rim: 0.3 });
+  b.round(() => b.ball(0, 0, -1.5, 1.35, 0.34, 1.5, SNOW, 14, 5));
+  if (n === 2) pine(b, R, 0.72, -2.5, 0.45, look, true);
+  return b;
+}
+
+// To jump: a log with snow on it, or a drift with a rock in it.
+function skiLog() {
+  const b = new Builder(), w = W - 0.02;
+  b.mat(T.BARK, { per: 0.9 });
+  b.with(M.chain(M.move(0, 0.42, -0.25), M.rotZ(Math.PI / 2)), () => {
+    b.round(() => b.lathe(14, 0, -w, 0, [[0.38, 0], [0.4, 0.1], [0.36, w], [0.39, 2 * w - 0.1], [0.37, 2 * w]], '#a8693f'));
+    b.mat(T.WOOD, { per: 0.8 }); for (const [y, d] of [[-w, -1], [w, 1]]) for (const [r, c] of [[0.37, '#e6b985'], [0.25, '#cf9a62'], [0.12, '#e6b985']]) b.column(14, 0, y + d * (0.4 - r) * 0.04, 0, r, r, 0.012, c);
+  });
+  b.mat(T.SNOW, { rim: 0.35 });
+  b.round(() => { for (const [x, r] of [[-0.8, 0.5], [0.05, 0.62], [0.9, 0.46]]) b.ball(x, 0.76, -0.25, r, 0.13, 0.3, SNOW, 12, 6); b.ball(-0.5, 0, 0, 0.7, 0.16, 0.5, SNOW, 12, 5); b.ball(0.8, 0, -0.5, 0.6, 0.18, 0.5, SNOW, 12, 5); });
+  // A stub of a branch, and red tape so you see it in time.
+  b.mat(T.PLAIN, { emit: 0.25 }); for (const x of [-0.72, 0.62]) b.with(M.chain(M.move(x, 0.42, -0.25), M.rotZ(Math.PI / 2)), () => b.round(() => b.lathe(14, 0, -0.09, 0, [[0.405, 0], [0.405, 0.18]], '#ff3b30')));
+  return b;
+}
+function skiDrift() {
+  const b = new Builder(), w = W - 0.1;
+  b.mat(T.SNOW, { rim: 0.35 });
+  b.round(() => { b.ball(0, 0, -0.25, w, 0.78, 0.7, SNOW, 18, 8); b.ball(-0.75, 0, -0.1, 0.66, 0.6, 0.6, '#e9f2ff', 12, 6); b.ball(0.8, 0, -0.35, 0.6, 0.52, 0.6, '#e9f2ff', 12, 6); });
+  // Two crossed poles with a red flag: watch out.
+  b.mat(T.PLAIN, { gloss: 0.3, emit: 0.2 });
+  for (const d of [-1, 1]) b.with(M.chain(M.move(0, 0.42, 0.36), M.rotZ(d * 0.95)), () => b.box(-0.045, -0.62, -0.03, 0.045, 0.62, 0.03, '#ff3b30'));
+  return b;
+}
+
+// To tuck under: a banner between two poles.
+function skiBanner() {
+  const b = new Builder(), w = W - 0.12;
+  b.mat(T.PLAIN, { gloss: 0.4 });
+  for (const sx of [-1, 1]) { b.round(() => b.column(10, sx * w, 0, -0.25, 0.08, 0.08, 2.95, '#ffffff')); for (let y = 0.3; y < 2.8; y += 0.66) b.round(() => b.column(10, sx * w, y, -0.25, 0.085, 0.085, 0.33, '#e5383b')); b.ball(sx * w, 3.0, -0.25, 0.13, 0.13, 0.13, GOLD, 10, 7); }
+  b.mat(T.CLOTH, { emit: 0.12 });
+  b.rbox(-w, 1.28, -0.3, w, 2.55, -0.2, 0.03, '#1f6fe0');
+  b.mat(T.PLAIN, { emit: 0.35 });
+  for (const x of [-0.8, 0, 0.8]) b.quad([x - 0.3, 2.3, -0.19], [x, 1.62, -0.19], [x, 1.98, -0.19], [x - 0.3, 2.42, -0.19], '#ffffff').quad([x, 1.62, -0.19], [x + 0.3, 2.3, -0.19], [x + 0.3, 2.42, -0.19], [x, 1.98, -0.19], '#ffffff');
+  for (const y of [1.28, 2.47]) b.box(-w, y, -0.31, w, y + 0.08, -0.17, '#ffd23f');
+  b.mat(T.SNOW); b.round(() => { for (const sx of [-1, 1]) b.ball(sx * w, 0, -0.25, 0.36, 0.22, 0.36, SNOW, 10, 5); });
+  return b;
+}
+
+// A ramp of packed snow, steeper towards the end, with a blue edge.
+function kicker() {
+  const b = new Builder(), w = W - 0.02, n = 8, at = (k, x, up = 0) => [x, (k / n) * KICK + up, -(k / n) * KICK_LEN];
+  b.mat(T.SNOW, { rim: 0.2 });
+  for (let k = 0; k < n; k++) b.quad(at(k, -w), at(k, w), at(k + 1, w), at(k + 1, -w), k % 2 ? '#ffffff' : '#dceaff');
+  for (const sx of [-1, 1]) {
+    const lo = [sx * (w + 0.35), 0, 0.1], hi = [sx * (w + 0.35), 0, -KICK_LEN], a = at(0, sx * w), e = at(n, sx * w);
+    if (sx > 0) b.quad(lo, hi, e, a, '#c3d8f4'); else b.quad(hi, lo, a, e, '#c3d8f4');
+    b.mat(T.PLAIN, { emit: 0.35 });
+    b.quad(at(0, sx * w - 0.1, 0.03), at(0, sx * w + 0.1, 0.03), at(n, sx * w + 0.1, 0.03), at(n, sx * w - 0.1, 0.03), '#ff5a1f');
+    b.mat(T.SNOW, { rim: 0.2 });
+  }
+  b.quad([w, 0, -KICK_LEN], [-w, 0, -KICK_LEN], at(n, -w), at(n, w), '#a9c4ea');
+  // Arrows up it, and a bright lip.
+  b.mat(T.PLAIN, { emit: 0.4 });
+  for (const k of [1.2, 3.4, 5.6]) for (const sx of [-1, 1]) { const q = [at(k, sx * 0.8, 0.035), at(k, sx * 0.42, 0.035), at(k + 1.1, 0, 0.035), at(k + 1.7, 0, 0.035)]; sx < 0 ? b.quad(q[0], q[1], q[2], q[3], '#1f7bf0') : b.quad(q[3], q[2], q[1], q[0], '#1f7bf0'); }
+  b.quad(at(n - 0.35, -w, 0.04), at(n - 0.35, w, 0.04), at(n, w, 0.04), at(n, -w, 0.04), '#ff5a1f');
+  // Flags either side of the lip.
+  for (const sx of [-1, 1]) { b.mat(T.PLAIN, { gloss: 0.3 }); b.box(sx * (w + 0.12) - 0.03, 0, -KICK_LEN - 0.03, sx * (w + 0.12) + 0.03, 3.1, -KICK_LEN + 0.03, '#ffffff'); b.mat(T.CLOTH, { sway: 0.3, emit: 0.2 }); b.tri([sx * (w + 0.12), 2.3, -KICK_LEN], [sx * (w + 0.12) + 0.75, 2.7, -KICK_LEN], [sx * (w + 0.12), 3.1, -KICK_LEN], '#ff5a1f'); }
+  return b;
+}
+
+// A gate to ski through.
+function gate(colour) {
+  const b = new Builder();
+  for (const sx of [-1, 1]) {
+    b.mat(T.PLAIN, { gloss: 0.4, emit: 0.2 }); b.round(() => b.column(7, sx * 1.45, 0, 0, 0.045, 0.045, 1.9, colour));
+    b.mat(T.CLOTH, { emit: 0.3, sway: 0.12 }); b.box(sx * 1.45, 0.85, -0.015, sx * 0.98, 1.75, 0.015, colour); b.mat(T.PLAIN, { emit: 0.4 }); b.box(sx * 1.4, 1.2, -0.022, sx * 1.02, 1.36, 0.022, '#ffffff');
+  }
+  return b;
+}
+
+// One ski, its tip curling up. (It stands under the foot, at 0.)
+function ski() {
+  const b = new Builder(), w = 0.105, pts = [[0.85, 0.012], [0.3, 0], [-0.6, 0], [-0.86, 0.035], [-1.03, 0.13], [-1.1, 0.22]];
+  b.mat(T.PLAIN, { gloss: 0.6, rim: 0.4 });
+  for (let k = 0; k < pts.length - 1; k++) {
+    const [za, ya] = pts[k], [zb, yb] = pts[k + 1], wa = w, wb = k === pts.length - 2 ? 0.03 : w, h = 0.035;
+    b.quad([-wa, ya + h, za], [wa, ya + h, za], [wb, yb + h, zb], [-wb, yb + h, zb], k % 2 ? '#ff2f6f' : '#ff4f85');
+    b.quad([wa, ya, za], [-wa, ya, za], [-wb, yb, zb], [wb, yb, zb], '#ffd23f');
+    for (const sx of [-1, 1]) b.quad(...(sx > 0 ? [[wa, ya, za], [wb, yb, zb], [wb, yb + h, zb], [wa, ya + h, za]] : [[-wb, yb, zb], [-wa, ya, za], [-wa, ya + h, za], [-wb, yb + h, zb]]), '#ffffff');
+  }
+  b.box(-w, 0.012, 0.83, w, 0.047, 0.86, '#ffffff');
+  b.box(-0.075, 0.035, -0.18, 0.075, 0.075, 0.16, DARK);
+  return b;
+}
+function pole() {
+  const b = new Builder();
+  b.mat(T.PLAIN, { gloss: 0.6 });
+  b.round(() => { b.column(7, 0, -0.98, 0, 0.012, 0.016, 1.05, '#dfe7f2'); b.column(8, 0, -0.04, 0, 0.03, 0.03, 0.15, DARK); b.lathe(10, 0, -0.88, 0, [[0, 0], [0.09, 0.01], [0.09, 0.025], [0, 0.03]], '#ff4f85'); });
+  return b;
+}
+// Goggles, to go over the eyes (they fit the head in actors.js).
+function goggles() {
+  const b = new Builder();
+  b.mat(T.PLAIN, { gloss: 0.3, rim: 0.4 });
+  b.round(() => { b.lathe(22, 0, 0.345, 0, [[0.4, 0], [0.418, 0.02], [0.418, 0.1], [0.4, 0.12]], '#2a2f45', { sz: 0.93 }); b.ball(0, 0.385, -0.285, 0.285, 0.135, 0.13, '#ffffff', 20, 10); });
+  b.mat(T.PLAIN, { gloss: 1, rim: 1, emit: 0.18 });
+  b.round(() => b.ball(0, 0.385, -0.312, 0.25, 0.108, 0.125, '#ff8a1c', 20, 10));
+  b.mat(T.PLAIN, { emit: 0.7 });
+  b.quad([-0.17, 0.4, -0.43], [-0.17, 0.4, -0.43], [-0.11, 0.455, -0.427], [-0.15, 0.455, -0.424], '#ffffff');
+  return b;
+}
+// What the keeper comes down on: a toboggan.
+function sled() {
+  const b = new Builder();
+  b.mat(T.WOOD, { per: 0.8 });
+  for (const x of [-0.24, 0, 0.24]) b.rbox(x - 0.11, 0.16, -0.75, x + 0.11, 0.22, 0.7, 0.02, WOOD_L);
+  for (const sx of [-1, 1]) { b.box(sx * 0.32 - 0.035, 0.02, -0.7, sx * 0.32 + 0.035, 0.1, 0.72, '#d9483b'); b.quad([sx * 0.32 - 0.035, 0.1, -0.7], [sx * 0.32 + 0.035, 0.1, -0.7], [sx * 0.32 + 0.035, 0.42, -1.05], [sx * 0.32 - 0.035, 0.42, -1.05], '#d9483b'); for (const z of [-0.5, 0.45]) b.box(sx * 0.32 - 0.03, 0.1, z - 0.04, sx * 0.32 + 0.03, 0.17, z + 0.04, WOOD_D); }
+  return b;
+}
+
 const WAGON_COLOURS = [['#f0432f', '#ffd23f'], ['#2388f0', '#ffd23f'], ['#23b06a', '#fff3d8'], ['#ff9a1c', '#1f8fd0'], ['#8a5be8', '#ff7ab0']];
 
 export const WORD = 'HONEY';
@@ -642,5 +766,14 @@ export function makeModels(R) {
     board: mesh(board('#ffb300', '#7a35e8')),
     bubble: mesh(ball),
     bootOn: mesh(wearBoot),
+    pines: [0, 1, 2].map((n) => mesh(skiPine(n))),
+    skiLow: [mesh(skiLog()), mesh(skiDrift())],
+    skiHigh: mesh(skiBanner()),
+    kicker: mesh(kicker()),
+    gates: [mesh(gate('#ff2f3f')), mesh(gate('#1f7bf0'))],
+    ski: mesh(ski()),
+    pole: mesh(pole()),
+    goggles: mesh(goggles()),
+    sled: mesh(sled()),
   };
 }
