@@ -14,9 +14,10 @@
   <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
   <link rel="stylesheet" href="../../shared/arcade.css">
   <link rel="stylesheet" href="../../shared/screen.css">
+  <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="loading">
   <canvas id="stage" aria-label="Honey Run"></canvas>
 
   <!-- While running: score, coins, power-ups and pause. -->
@@ -29,10 +30,12 @@
       <div class="panel purse"><span id="coins">0</span><i class="hex"></i></div>
     </div>
     <div class="powers" id="powers"></div>
+    <button class="board" id="boardBtn" aria-label="Ride a honeyboard"><i id="boardArt"></i><b id="boardN">0</b></button>
   </div>
+  <div class="word" id="word"></div>
   <div class="callout" id="callout"></div>
   <div class="tips" id="tips" hidden>
-    <div><b>← →</b> change lane</div><div><b>↑</b> jump</div><div><b>↓</b> roll</div>
+    <div><b>← →</b> change lane</div><div><b>↑</b> jump</div><div><b>↓</b> roll</div><div><b id="tipBoard">B</b> board</div>
   </div>
 
   <!-- Before a run. -->
@@ -42,7 +45,7 @@
       <div class="purse big"><i class="hex"></i><span id="bank">0</span></div>
       <button class="round" id="menuBtn" aria-label="Settings"></button>
     </div>
-    <h1 class="logo"><span>Honey</span><span>Run</span></h1>
+    <h1 class="logo"><span data-t="Honey">Honey</span><span data-t="Run">Run</span></h1>
     <div class="best-pill" id="bestLine"></div>
     <div class="go" id="goHint">Tap to run</div>
     <div class="title-bottom">
