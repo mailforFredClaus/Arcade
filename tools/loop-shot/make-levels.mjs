@@ -115,7 +115,8 @@ function trial(level, seed, times = 1) {
   return { m, c, t, u, win: Math.max(m.win, c.win, t.win, u.win), far: (m.far + c.far + u.far * 1.3) / 3 };
 }
 
-export function build(n, { p, flip }, secs, salt = 0) {
+// old: what's there already, to carry on from.
+export function build(n, { p, flip }, secs, salt = 0, old = null) {
   const spec = specFor(n), pic = pictures[p], { w, h } = pic, t0 = Date.now();
   let cells = [...pic.cells].map((c) => parseInt(c, 36));
   if (flip) cells = cells.map((_, i) => { const x = i % w; return cells[i - x + w - 1 - x]; });
@@ -151,9 +152,23 @@ export function build(n, { p, flip }, secs, salt = 0) {
     }
   };
 
+  // Carrying on: from the level as it is, and from the same with a spot fewer.
+  if (old && spec.ease < 1) {
+    const was = levelOf([pic.name, w, pic.cells], flip, old.cols, old.keys, old.slots);
+    for (const spots of n > 6 && salt % 2 && old.slots > (n < 12 ? 4 : 3) ? [old.slots, old.slots - 1] : [old.slots]) {
+      const lv = { w, h, cells, cols: was.cols.map((col) => col.map((c) => ({ ...c, hid: false }))), slots: spots, keyAt: was.keyAt ? Array.from(was.keyAt) : null, locks: was.locks || 0 };
+      const wy = search(new Quick(lv), spec.fair), seed = salt * 1000 + spots, r = rngFor(n * 7919 + salt * 15485863 + spots);
+      if (!wy) continue;
+      slots = spots;
+      const val = trial(lv, seed, 2);
+      climb({ level: lv, way: wy, val, cost: cost(val), seed, r }, Date.now() + secs * 300);
+    }
+    slots = best ? best.level.slots : 5;
+  }
+
   // A few short goes from different starts, then the rest of the time on the best of them.
-  const GOES = spec.ease < 1 ? 5 : 1;
-  for (let go = 0; go < GOES || (!best && go < 20); go++) {
+  const GOES = spec.ease >= 1 ? 1 : old ? 3 : 5;
+  for (let go = 0; !(best && best.cost <= 0.02) && (go < GOES || (!best && go < 20)); go++) {
     // Some pictures are too easy whatever the order. With a spot or two fewer they aren't.
     if (n > 6 && go > 1 && best && best.val.win > spec.ease + 0.12) slots = Math.max(n < 12 ? 4 : 3, slots - 1);
     const r = rngFor(n * 7919 + go * 104729 + 13 + salt * 15485863), cannons = cannonsFor(cells, r, go), k = cannons.length;
@@ -219,7 +234,7 @@ export function build(n, { p, flip }, secs, salt = 0) {
 // ---- the lot -------------------------------------------------------------------------------
 
 if (!isMainThread && workerData === 'levels') {
-  parentPort.on('message', ([n, pick, secs, salt]) => { try { parentPort.postMessage(build(n, pick, secs, salt)); } catch (e) { parentPort.postMessage({ n, error: e.message }); } });
+  parentPort.on('message', ([n, pick, secs, salt, old]) => { try { parentPort.postMessage(build(n, pick, secs, salt, old)); } catch (e) { parentPort.postMessage({ n, error: e.message }); } });
 } else if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
   const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
   const secs = +arg('secs', 20), from = +arg('from', 1), redo = process.argv.includes('--redo'), soft = +arg('soft', 9);
@@ -228,7 +243,8 @@ if (!isMainThread && workerData === 'levels') {
   done.length = Math.min(done.length, TOTAL);
   const todo = [];
   // (--soft 0.2: those that turned out that much too easy, as well.)
-  // (--only 30,93: just those, from a different start each time --salt changes.
+  // (--only 30,93: just those, from a different start each time --salt changes, and carrying
+  // on from what's there.
   // --only easy: whichever are more than --soft too easy.)
   const easy = () => done.filter((l) => l && Math.max(...Object.values(l.wins)) > l.ease + soft).map((l) => l.n);
   const only = arg('only', '') === 'easy' ? easy() : arg('only', '').split(',').filter(Boolean).map(Number), salt = +arg('salt', 0);
@@ -254,7 +270,7 @@ ${done.map((l) => `  [${l.flip ? -l.p - 1 : l.p}, '${l.cols}', [${l.keys}], '${l
   let at = 0, writing = Promise.resolve();
   await Promise.all(Array.from({ length: Math.min(+arg('jobs', availableParallelism()), todo.length) }, () => new Promise((ok) => {
     const wk = new Worker(new URL(import.meta.url), { workerData: 'levels' });
-    const next = () => { if (at >= todo.length) { wk.terminate(); return ok(); } const n = todo[at++]; wk.postMessage([n, picks[n - 1], secs, salt]); };
+    const next = () => { if (at >= todo.length) { wk.terminate(); return ok(); } const n = todo[at++]; wk.postMessage([n, picks[n - 1], secs, salt, only.length && salt && fits(done[n - 1], picks[n - 1]) ? done[n - 1] : null]); };
     wk.on('message', (l) => {
       if (l.error) console.log(`level ${l.n}: ${l.error}`);
       // (A second go at a level only counts if it comes out better.)
