@@ -667,6 +667,7 @@ export class Stage {
     }
 
     u = this.use('tree');
+    gl.uniform3f(u.uYou, view.you?.[0] || 0, view.you?.[1] || 0, view.you ? 1 : 0);
     gl.disable(gl.CULL_FACE);
     let kind = -1;
     for (const [, c, lod, ok = true] of near) if (ok) {

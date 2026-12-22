@@ -71,6 +71,35 @@ function moves() {
   r = fresh(); const h = r.h; c.steer = 1; for (let i = 0; i < 60; i++) r.step(c);
   if (!(r.h - h > .3)) bad.push('steering does not steer');
   c.steer = 0;
+  // Carving pays: linked turns keep up with standing still on an easy slope,
+  // fill the boost, and count up. A slide gets round a corner a carve can't.
+  const hill = (grade) => { const y = (x, z) => -z * grade, none = new Map(); return { height: y, ground: y, land: y, slope: (x, z, o) => { o[0] = 0; o[1] = -grade; return o; }, surface: (x, z, ch) => (ch ? 0 : 1), treeIn: () => false, trailAt: () => null, outside: () => 0, masts: none, homesNear: none, treatsNear: none, named: none }; };
+  const down = (steer, secs = 20) => { const q = new Run(hill(.15), { x: 0, z: 0 }), k = blank(); q.vz = 8; q.vy = -1.2; for (let i = 0; i < 120 * secs; i++) { steer(q, k); q.step(k); } return q; };
+  let side = 1;
+  const plain = down(() => {}), turns = down((q, k) => { if (q.h * side > .62) side = -side; k.steer = side; });
+  if (turns.z < plain.z) bad.push(`linked turns got ${turns.z | 0} m down, going straight ${plain.z | 0} m`);
+  if (turns.links < 15 || turns.stoke < .9) bad.push(`linked turns: ${turns.links} counted, boost at ${turns.stoke.toFixed(2)}`);
+  if (down((q, k) => { k.tuck = 1; }).z < plain.z) bad.push('a tuck is no quicker');
+  const round = (brake) => { const q = new Run(hill(.15), { x: 0, z: 0 }), k = blank(); q.vz = 18; k.steer = 1; k.brake = brake; for (let i = 0; i < 400 && q.h < 1.57; i++) q.step(k); return q; };
+  const slid = round(1), carved = round(0);
+  if (!(slid.z < carved.z * .8 && slid.speed > 5)) bad.push(`a slide takes ${slid.z.toFixed(0)} m to turn at ${slid.speed.toFixed(0)} m/s, a carve ${carved.z.toFixed(0)} m`);
+  // Off every kicker with a tuck held all the way: no accidental flips. A jump
+  // let go a moment late still pops. Two thirds of a spin is brought round.
+  const jump = (k, set) => { const q = new Run(m, { x: k.x - k.sx * 4, z: k.z - k.sz * 4, face: Math.atan2(k.sx, k.sz) }), o = blank(), g = m.slope(q.x, q.z, [0, 0]); q.vx = k.sx * 14; q.vz = k.sz * 14; q.vy = q.vx * g[0] + q.vz * g[1]; for (let i = 0; i < 600 && !q.down && q.airBest < .5; i++) { Object.assign(o, blank()); set(q, o); q.step(o); } return q; };
+  let flips = 0, late = 0, spun = 0;
+  for (const k of m.kickers) {
+    const tricks = (q) => q.events.filter((e) => e.type === 'trick').map((e) => e.name).join();
+    if (/flip/.test(tricks(jump(k, (q, o) => { if (q.air) o.flip = -1; else o.tuck = 1; })))) flips++;
+    if (jump(k, (q, o) => { o.jump = !q.air || q.airT < .1; }).events.some((e) => e.type === 'pop' && e.lip)) late++;
+    if (/360/.test(tricks(jump(k, (q, o) => { o.steer = q.air && q.airT > .1 && Math.abs(q.spin) < 4.2 ? 1 : 0; })))) spun++;
+  }
+  const n = m.kickers.length;
+  if (flips) bad.push(`${flips} accidental flips from a tuck`);
+  if (late < n * .9) bad.push(`only ${late} of ${n} late pops counted`);
+  if (spun < n * .8) bad.push(`only ${spun} of ${n} spins were brought round to a 360`);
+  // Getting up from a fall is only that, not a hop as well.
+  r = fresh(); r.crash('test'); for (let i = 0; i < 400; i++) r.step(blank());
+  if (list(r).some((e) => e.type === 'pop')) bad.push('hopped while getting up');
   // Out of bounds, he comes for you. Standing still, he gets you.
   let x = 0, z = 0;
   for (let a = 0; a < 40 && !x; a++) { const u = Math.sin(a) * (m.w - 200), w = Math.cos(a) * (m.d - 200); if (m.outside(u, w) > 260) { x = u; z = w; } }
