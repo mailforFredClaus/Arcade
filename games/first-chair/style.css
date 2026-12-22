@@ -116,7 +116,18 @@ i.mark { font-size: 21px; line-height: 1; }
 .clock { font-size: 52px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .score { font-size: 32px; font-weight: 800; font-variant-numeric: tabular-nums; background: #14213ddd; border-radius: 12px; padding: 7px 18px 9px; text-shadow: none; display: inline-block; margin-top: 4px; }
 .clock:not(:empty) + .score { font-size: 24px; }
-.chain { font-size: 24px; color: var(--sun); height: 26px; }
+.chain { width: max-content; margin: 6px auto 0; padding: 5px 14px 7px; border-radius: 10px; background: #14213ddd; font-size: 22px; font-weight: 700; color: var(--sun); white-space: pre; text-shadow: none; opacity: 0; transition: opacity .25s; }
+.chain.show { opacity: 1; }
+.chain i { display: block; height: 5px; min-width: 90px; margin-top: 5px; border-radius: 3px; background: var(--sun); transform-origin: left; transform: scaleX(0); }
+.flash { position: absolute; top: 40%; left: 50%; transform: translate(-50%, 0); font-weight: 800; font-style: italic; font-size: 30px; line-height: 1; white-space: nowrap; opacity: 0; text-shadow: 0 2px 0 rgba(13, 23, 48, .65), 0 0 12px rgba(13, 23, 48, .35); transition: opacity .25s; }
+.flash.show { opacity: 1; transition: none; }
+.lesson { position: absolute; top: calc(env(safe-area-inset-top) + 98px); left: 18px; width: 270px; padding: 11px 16px 13px; border-radius: 12px; background: #14213ddd; color: #fff; text-align: left; font-size: 19px; line-height: 1.2; visibility: hidden; opacity: 0; transition: opacity .3s; }
+.lesson.show { visibility: visible; opacity: 1; }
+.lesson > b { display: block; font-size: 23px; color: var(--sun); margin-bottom: 3px; }
+.lesson.done { background: #1d6b45ee; } .lesson.done > b { color: #fff; }
+.moves { display: grid; gap: 8px; text-align: left; margin: 10px 0 4px; }
+.moves div { background: var(--paper); border-radius: 12px; padding: 9px 14px 11px; font-size: 19px; line-height: 1.25; }
+.moves div > b { display: block; font-size: 22px; } .moves .got > b::after { content: ' ✓'; color: #1d8a55; }
 .corner { position: absolute; top: calc(env(safe-area-inset-top) + 16px); right: 18px; display: flex; gap: 10px; }
 .mini { position: absolute; top: calc(env(safe-area-inset-top) + 82px); right: 18px; width: 196px; padding: 0; background: none; color: #fff; font-size: 17px; line-height: 1; }
 .mini canvas { display: block; width: 196px; height: 196px; border-radius: 50%; box-shadow: 0 4px 16px rgba(13, 23, 48, .35); }
@@ -192,7 +203,7 @@ i.mark { font-size: 21px; line-height: 1; }
   .panel { top: auto; left: 10px; right: 10px; width: auto; height: 44%; }
   .map-tools { bottom: calc(44% + 26px); left: 10px; max-width: 96vw; } .chip { min-height: 42px; padding: 0 11px; font-size: 17px; }
   .detail { max-height: 88%; } [data-screen="map"] .toast { left: 50%; width: max-content; max-width: 90vw; bottom: auto; top: 86px; }
-  .keys { bottom: auto; top: 316px; } .gauge { bottom: calc(env(safe-area-inset-bottom) + 24px); left: 24px; transform: none; } .notice { bottom: 160px; }
+  .keys { bottom: auto; top: 316px; } .lesson { top: 176px; width: 230px; font-size: 17px; } .gauge { bottom: calc(env(safe-area-inset-bottom) + 24px); left: 24px; transform: none; } .notice { bottom: 160px; }
   .looks { grid-template-columns: repeat(3, 1fr); }
   .callout { font-size: 32px; } .callout small { font-size: 22px; }
   .stoke { width: 120px; } .sign b { font-size: 21px; } .middle { top: 88px; } .thumbs button { width: 98px; height: 98px; } .thumbs #boostBtn { width: 78px; height: 78px; }
@@ -200,8 +211,8 @@ i.mark { font-size: 21px; line-height: 1; }
 @media (max-height: 560px) {
   .mini, .mini canvas { width: 118px; } .mini canvas { height: 118px; } .mini span { font-size: 14px; max-width: 118px; padding: 4px 7px; } .map-top .keep { font-size: 20px; min-height: 46px; padding: 0 14px; }
   .bar { padding: 8px 14px 2px; } .bar h1 { font-size: 30px; } .strip { display: none; } .stamps { display: none; } .resort { padding: 14px; } .pic { margin: -14px -14px 10px; padding: 34px 14px 8px; }
-  .clock { font-size: 36px; } .speed b { font-size: 46px; } .callout { font-size: 34px; } .detail svg.hill { display: none; } .detail { max-height: 78%; } .facts b { font-size: 20px; } .keys { bottom: auto; top: 86px; font-size: 16px; } [data-screen="map"] .toast { bottom: auto; top: 80px; font-size: 18px; } .map-tools .chip { font-size: 16px; padding: 0 10px; min-height: 40px; } .gauge { padding: 8px 14px 8px 6px; } .thumbs button { width: 92px; height: 92px; }
+  .clock { font-size: 36px; } .speed b { font-size: 46px; } .callout { font-size: 34px; } .detail svg.hill { display: none; } .detail { max-height: 78%; } .facts b { font-size: 20px; } .keys { bottom: auto; top: 86px; font-size: 16px; } .lesson { top: 86px; width: 230px; font-size: 16px; padding: 8px 12px 9px; } [data-screen="map"] .toast { bottom: auto; top: 80px; font-size: 18px; } .map-tools .chip { font-size: 16px; padding: 0 10px; min-height: 40px; } .gauge { padding: 8px 14px 8px 6px; } .thumbs button { width: 92px; height: 92px; }
 }
 @media (prefers-reduced-motion: reduce) { .callout.show { animation-duration: 1.7s; animation-name: fade2; } @keyframes fade2 { 0%, 100% { opacity: 0; } 10%, 80% { opacity: 1; } } }
-@media (max-width: 480px) { .detail svg.hill { display: none; } .detail .facts { margin-bottom: 6px; } .bar h1 { font-size: 26px; white-space: nowrap; } .bar { gap: 8px; padding: 10px 12px 4px; } .gauge { left: 12px; gap: 8px; padding: 10px 12px 10px 4px; } .stoke { width: 70px; } .speed { min-width: 96px; } .speed b { font-size: 46px; } .thumbs { right: 12px; gap: 8px; } }
+@media (max-width: 480px) { .detail svg.hill { display: none; } .detail .facts { margin-bottom: 6px; } .bar h1 { font-size: 26px; white-space: nowrap; } .bar { gap: 8px; padding: 10px 12px 4px; } .gauge { left: 12px; gap: 8px; padding: 10px 12px 10px 4px; } .stoke { width: 58px; } .speed { min-width: 88px; } .speed b { font-size: 46px; } .thumbs { right: 12px; gap: 8px; } }
 @media (max-width: 480px) { .resort .stamps { display: none; } .mini, .mini canvas { width: 124px; } .mini canvas { height: 124px; } .mini span { font-size: 14px; max-width: 124px; } .map-top { flex-wrap: wrap; right: 10px; } .keep { font-size: 21px; min-height: 48px; } }

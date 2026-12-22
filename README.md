@@ -413,14 +413,25 @@ It's made for a tablet on its side with a keyboard and an S Pen, though thumbs w
 | Steer | ← → or A D | Hover left or right of the middle | Left thumb |
 | Tuck, for speed | ↑ or W | Hover near the top | Thumb up |
 | Brake | ↓ or S | Hover near the bottom | Thumb down |
+| Slide round a tight corner | ↓ while turning | Low, and to one side | Down, and to one side |
 | Jump | Hold Space, let go | Press, then lift | Hold Jump, let go |
 | Boost | Shift | Side button | Boost |
 | Spin and flip, in the air | ← → and ↑ ↓ | Press and drag | Left thumb |
-| Grab, in the air | Shift | Side button | Jump or Boost |
+| Grab, in the air | Space or Shift | Side button | Jump or Boost |
 
 **M** goes to the map, **R** starts again, **P** pauses, and **E** gets on a lift when you're beside one.
 
-**On the way down.** Tricks fill the boost bar, and so do snowflakes, cocoa and passing close to trees. Tricks one after another build a chain that's worth more each time. In a race, ski between the gates (a missed one adds two seconds); your best run comes along as a ghost. If you stray off a race course you're put back on it. Stop at the foot of a lift to ride it. Go too far out of bounds and something comes after you.
+**Skiing it well**
+- **Carve.** Hold a turn and the skis bite and load up. When they spark gold, swing into the other turn and they fling you out of it. Linked turns are quicker than drifting straight down, and each one tops up the boost. A tuck is still quickest where it's steep and straight.
+- **Slide.** Brake while you turn and the tails swing round, for corners too tight to carve. Brake on its own for a stop.
+- **Pop.** Let go of jump right on the lip of a kicker (a moment late still counts) for the highest jumps. A dark ring shows where you'll come down.
+- **Tricks.** Let go of a spin or a flip and it's brought round for you if you've started it properly. Land with your hands off and you've stomped it: more points, and it throws you on down the hill. Still spinning or grabbing when you touch down only just counts, and costs some speed. To go into a jump already spinning, hold a turn as you load it.
+- **Chains.** Each trick is worth more than the last, for as long as the chain lasts. Carving keeps it alive from one kicker to the next.
+- Moguls slow you if you run straight at them, so turn. Tap jump after a fall to get up sooner.
+
+The game teaches these one at a time as you ski, and lists them under **Moves** when you pause.
+
+**On the way down.** Tricks and turns fill the boost bar, and so do snowflakes, cocoa and passing close to trees. In a race, ski between the gates (a missed one adds two seconds); your best run comes along as a ghost. If you stray off a race course you're put back on it. Stop at the foot of a lift to ride it. Go too far out of bounds and something comes after you.
 
 Every resort has seven stamps to earn, and trails, medals and golds unlock things to wear.
 

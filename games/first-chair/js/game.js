@@ -71,7 +71,7 @@ const show = (name) => {
 const ui = cards({
   resume: () => resume(), again: () => { ui.close(); again(); }, map: () => { ui.close(); toMap(); }, back: () => { ui.close(); toHome(); },
   relift: () => { ui.close(); const l = nearLift(); if (l) ride(l); else toMap(); },
-  look: (el) => { S.look = el.dataset.id; save(); looks(); }, credits: () => credits(), settings: () => options(), on: () => { ui.close(); paused = false; run.course = null; },
+  look: (el) => { S.look = el.dataset.id; save(); looks(); }, credits: () => credits(), settings: () => options(), moves: () => movesCard(), on: () => { ui.close(); paused = false; run.course = null; },
   mini: () => { S.opt.mini = S.opt.mini === false; save(); options(); }, units: () => { S.opt.metric = !S.opt.metric; save(); options(); refresh(); }, music: () => { S.opt.music = !S.opt.music; save(); options(); tune(); },
   setting: () => tune(),
 });
@@ -422,7 +422,7 @@ function begin(opts) {
   show('ride'); tune();
   document.body.classList.toggle('racing', !!opts.course);
   $('toast').classList.remove('show');
-  $('sign').style.opacity = 0; $('clock').textContent = ''; $('chain').textContent = '';
+  $('sign').style.opacity = 0; $('clock').textContent = '';
   keysHelp();
 }
 function ski(x, z, face = null) { start = { x, z, face }; ghost = trace = null; begin(start); }
@@ -451,7 +451,8 @@ function ride(l) {
   if (!my.lifts.includes(l.name)) { my.lifts.push(l.name); save(); if (my.lifts.length >= 3) stamp('lifts'); }
   document.body.classList.remove('racing');
   $('sign').style.opacity = 1; $('signMark').innerHTML = '<span style="color:#e5372c">⇈</span>'; $('signName').textContent = l.name;
-  $('clock').textContent = $('score').textContent = $('chain').textContent = '';
+  $('clock').textContent = $('score').textContent = '';
+  $('chain').classList.remove('show'); $('lesson').classList.remove('show');
   notice(`${tapWord()} to skip to the top`, 4000);
 }
 function offLift() {
@@ -475,7 +476,7 @@ function stamp(id) {
 // ---- hands: keyboard, S Pen, thumbs -----------------------------------------------------------------
 
 const held = new Set(), ctl = blank();
-const pen = { on: false, x: 0, y: 0, down: false, sx: 0, sy: 0, side: false, at: 0 }, stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, btn = { jump: false, boost: false };
+const pen = { up: false, on: false, x: 0, y: 0, down: false, sx: 0, sy: 0, side: false, at: 0 }, stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, btn = { jump: false, boost: false };
 let hand = 'keys';
 function resetHands() { pen.on = pen.down = pen.side = false; stick.id = null; stick.dx = stick.dy = 0; btn.jump = btn.boost = false; $('stick').style.display = 'none'; }
 const tapWord = () => (hand === 'keys' ? '<kbd>Space</kbd>' : 'Tap');
@@ -518,7 +519,7 @@ canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (e.pointerType === 'pen') {
     inHand('pen');
-    pen.on = true; pen.at = performance.now(); pen.x = e.clientX; pen.y = e.clientY; pen.sx = e.clientX; pen.sy = e.clientY;
+    pen.on = true; pen.at = performance.now(); pen.x = e.clientX; pen.y = e.clientY; pen.sx = e.clientX; pen.sy = e.clientY; pen.up = !!run?.air;
     if (isSide(e)) pen.side = true; else pen.down = true;
   } else if (e.pointerType === 'touch') {
     if (performance.now() - pen.at < 700) return;          // a palm, with the pen near
@@ -562,16 +563,16 @@ function hands(dt) {
     } else {
       const u = (pen.x - innerWidth / 2) / (innerWidth * .24), v = pen.y / innerHeight;
       steer = Math.abs(u) < .06 ? 0 : curve(u);
-      y = v < .42 ? -clamp((.42 - v) / .15, 0, 1) : v > .86 ? clamp((v - .86) / .1, 0, 1) : 0;
+      y = v < .42 ? -clamp((.42 - v) / .15, 0, 1) : v > .8 ? clamp((v - .8) / .12, 0, 1) : 0;
     }
-    if (pen.down) jump = true;
+    if (pen.down && !(pen.up && air)) jump = true;          // pressed in the air it's for spinning
     if (pen.side) boost = true;
   }
   // The world is seen from behind, so right on the screen is a turn to the right.
   c.steer = -steer;
   c.tuck = !air && y < 0 ? -y : 0; c.brake = !air && y > 0 ? y : 0;
   c.flip = air ? y : 0;
-  c.jump = jump; c.boost = boost; c.grab = air && (boost || (jump && hand === 'touch'));
+  c.jump = jump; c.boost = boost; c.grab = air && boost;
   if (air && pen.down) { /* the press that did the jump mustn't count as a spin */ if (run.airT < .05) { pen.sx = pen.x; pen.sy = pen.y; } }
 }
 
@@ -589,12 +590,57 @@ if (matchMedia('(hover: none)').matches) inHand('touch');
 function keysHelp() {
   const el = $('keys');
   told.add(hand);
-  if (S.opt.runs > 6) return el.classList.remove('show');
-  el.innerHTML = hand === 'keys' ? '<b>← →</b> turn, spin in the air<br><b>↑ ↓</b> tuck and brake, flip in the air<br><b>Space</b> hold and let go to jump<br><b>Shift</b> boost, grab in the air<br><b>M</b> trail map<br><b>R</b> start again' : hand === 'pen' ? '<b>Hover</b> to steer<br><b>Press</b> to crouch, lift to jump<br><b>In the air</b> press and drag to spin and flip<br><b>Side button</b> boost' : '<b>Left thumb</b> steer; up to tuck, down to brake<br><b>In the air</b> sideways to spin, up or down to flip<br><b>Jump</b> hold and let go; again in the air to grab';
-  el.classList.add('show');
   clearTimeout(keysHelp.t);
-  keysHelp.t = setTimeout(() => el.classList.remove('show'), 9000);
+  $('lesson').classList.remove('show');
+  if (S.opt.runs > 6) { el.classList.remove('show'); return lesson(); }
+  el.innerHTML = hand === 'keys' ? '<b>← →</b> turn, spin in the air<br><b>↑ ↓</b> tuck and brake, flip in the air<br><b>Space</b> hold and let go to jump, again to grab<br><b>Shift</b> boost<br><b>M</b> trail map<br><b>R</b> start again' : hand === 'pen' ? '<b>Hover</b> to steer, high to tuck, low to brake<br><b>Press</b> to crouch, lift to jump<br><b>In the air</b> press and drag to spin and flip<br><b>Side button</b> boost, grab in the air' : '<b>Left thumb</b> steer; up to tuck, down to brake<br><b>In the air</b> sideways to spin, up or down to flip<br><b>Jump</b> hold and let go; again in the air to grab';
+  el.classList.add('show');
+  keysHelp.t = setTimeout(() => { el.classList.remove('show'); lesson(); }, 9000);
 }
+
+// ---- learning to do it well --------------------------------------------------------------
+
+// One move at a time, in a corner of the screen, ticked off when you've done it.
+const how = (keys, penWay, touchWay) => ({ keys, pen: penWay, touch: touchWay || penWay })[hand];
+const MOVES = [
+  { id: 'carve', name: 'Carve', say: () => 'Hold a turn until your skis spark gold, then swing the other way', why: 'It flings you out faster', did: (e) => e.type === 'carve' && e.links > 1 && e.k > .7 },
+  { id: 'link', name: 'Link five turns', say: () => 'Turn, spark, turn, spark: keep them coming', why: 'Every turn tops up your boost', did: (e) => e.type === 'carve' && e.links >= 5 },
+  { id: 'slash', name: 'Slide', say: () => `Tight corner? ${how('Hold <b>↓</b> while you turn', 'Steer with the pen low on the screen', 'Pull the stick down and to one side')}`, why: 'The tails swing round and you keep going', did: (e) => e.type === 'slash' },
+  { id: 'pop', name: 'Perfect pop', say: () => `Riding at a kicker, ${how('hold <b>Space</b>, and let go', 'press, and lift', 'hold <b>Jump</b>, and let go')} right on the lip`, why: 'The highest jumps start there', did: (e) => e.type === 'pop' && e.lip },
+  { id: 'stomp', name: 'Stomp a trick', say: () => `In the air, ${how('<b>← →</b> spins and <b>↑ ↓</b> flips', 'press and drag to spin or flip', 'the stick spins and flips')}. Let go before you land`, why: 'A clean landing speeds you up', did: (e) => e.type === 'trick' && e.clean && !/^(Big|Huge) air/.test(e.name) && !e.turns },
+  { id: 'chain', name: 'Chain three', say: () => 'Carve from one jump to the next to keep a chain going', why: 'Each trick in it is worth more', did: (e) => e.type === 'trick' && e.chain >= 3 && !e.turns },
+];
+let lessonAt = 0;
+const learnt = () => S.opt.moves || (S.opt.moves = []);
+function lesson() {
+  const el = $('lesson'), m = !run || run.course || screen !== 'ride' ? null : MOVES.find((x) => !learnt().includes(x.id));
+  el.classList.toggle('show', !!m);
+  el.classList.remove('done');
+  if (m) el.innerHTML = `<b>${m.name}</b><span>${m.say()}</span>`;
+}
+function teach(e) {
+  for (const m of MOVES) if (!learnt().includes(m.id) && m.did(e)) {
+    const shown = $('lesson').classList.contains('show') && $('lesson').firstElementChild?.textContent === m.name;
+    learnt().push(m.id); save();
+    if (!shown) continue;
+    $('lesson').innerHTML = `<b>${m.name}: done</b><span>${m.why}</span>`;
+    $('lesson').classList.add('done');
+    sfx('chime');
+    clearTimeout(lessonAt); lessonAt = setTimeout(lesson, 3500);
+  }
+}
+$('lesson').onclick = () => { sfx('tap'); S.opt.moves = MOVES.map((m) => m.id); save(); lesson(); notice('All the moves are in the pause menu', 2200); };
+function movesCard() {
+  ui.show(`<h2>Moves</h2><div class="moves">${MOVES.map((m) => `<div class="${learnt().includes(m.id) ? 'got' : ''}"><b>${m.name}</b><span>${m.say()}. ${m.why}.</span></div>`).join('')}</div><div class="actions"><button class="go wide" data-action="resume">Carry on</button></div>`);
+}
+
+// A tap on the hand from the tablet: longer for harder.
+function buzz(n) {
+  if (!settings.haptics || hand === 'keys' || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return;
+  try { navigator.vibrate?.(n); } catch { /* not every tablet can */ }
+}
+let flashT = 0;
+function flash(s) { const f = $('flash'); f.textContent = s; f.classList.remove('show'); void f.offsetWidth; f.classList.add('show'); clearTimeout(flashT); flashT = setTimeout(() => f.classList.remove('show'), 900); }
 
 let noticeT = 0;
 function notice(html, ms = 2600) { const n = $('notice'); n.innerHTML = html; n.classList.add('show'); clearTimeout(noticeT); noticeT = setTimeout(() => n.classList.remove('show'), ms); }
@@ -607,7 +653,7 @@ function pause() {
   paused = true; hush(); tune(); sfx('tap');
   ui.show(`<h2>${esc(here.name)}</h2>${run.course ? `<p>${esc(run.course.name)}, ${clock(run.course.clock)} so far</p>` : `<p>${run.score.toLocaleString()} points, top speed ${pace(run.top)} ${us() ? 'mph' : 'km/h'}</p>`}
     <div class="actions"><button class="go wide" data-action="resume">Carry on</button><button class="go second" data-action="again">${run.course ? 'Start again' : 'Back to the top'}</button><button class="go second" data-action="map">Trail map</button>
-    <button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
+    <button class="go plain" data-action="moves">Moves</button><button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
 }
 function resume() { ui.close(); if (!paused) return; paused = false; ease = 0; held.clear(); resetHands(); last = performance.now(); tune(); }
 
@@ -668,13 +714,18 @@ const look = () => LOOKS.find((l) => l.id === S.look) || LOOKS[0];
 let base = null, baseT = 0;
 
 function happen(e) {
+  teach(e);
   const my = mine(here.id);
   switch (e.type) {
-    case 'air': if (e.popped) sfx('hop'); break;
-    case 'land': if (e.air > .35) { sfx('foot'); haptic(); shake = Math.min(.5, e.hard / 22); puff(run.x, run.y, run.z, 8 + e.hard * 2, 3); } break;
-    case 'trick': call(e.name + (e.clean ? '!' : ''), `+${e.pts.toLocaleString()}${e.chain > 1 ? `  chain ×${(1 + (e.chain - 1) * .25).toFixed(2).replace(/0$/, '')}` : ''}`); sfx('match', e.chain); if (e.pts >= 1500) stamp('trick'); break;
-    case 'crash': sfx('crash'); haptic(); call(e.why); puff(run.x, run.y, run.z, 40, 6); shake = .6; break;
-    case 'close': sfx('nearmiss'); call('Close one', '+40'); break;
+    case 'air': kick = 0; break;
+    case 'pop': sfx('hop'); buzz(e.lip ? 22 : 10); if (e.lip) { flash('Perfect pop'); sfx('pop', 0, .7); kick = 1; } break;
+    case 'loaded': sfx('write', 0, .7); buzz(6); break;
+    case 'carve': sfx('whoosh', 0, .3 + e.k * .45, e.side * .5); buzz(8 + e.k * 14); kick = Math.max(kick, e.k); fling(e.side, 8 + e.k * 16, e.k >= 1); break;
+    case 'slash': sfx('swap'); buzz(18); break;
+    case 'land': if (e.air > .35) { sfx('foot'); buzz(e.loose ? [20, 40, 20] : Math.min(40, 8 + e.hard * 2)); shake = Math.min(.5, e.hard / 24) * (e.clean ? .6 : 1); puff(run.x, run.y, run.z, 8 + e.hard * 2, 3); if (e.clean && e.air > .6) { kick = 1; sfx('bump', 0, .5); ring(16); } } break;
+    case 'trick': call(e.name + (e.clean ? '!' : ''), `${e.clean ? 'Stomped it  ' : e.loose ? 'Just about  ' : ''}+${e.pts.toLocaleString()}${e.chain > 1 ? `  chain ×${(1 + (e.chain - 1) * .25).toFixed(2).replace(/0$/, '')}` : ''}`); sfx('match', e.chain); if (e.pts >= 1500) stamp('trick'); break;
+    case 'crash': sfx('crash'); buzz([40, 30, 70]); call(e.why); puff(run.x, run.y, run.z, 40, 6); shake = .6; break;
+    case 'close': sfx('nearmiss'); buzz(8); flash('Close one'); break;
     case 'brush': sfx('smash'); haptic(); puff(e.x, run.y + 1.5, e.z, 24, 3); break;
     case 'flake': sfx('coin', (run.flakes || 0) % 6); spark(e.t); break;
     case 'cocoa': sfx('power'); call('Hot cocoa', 'Boost filled up'); spark(e.t); break;
@@ -723,14 +774,20 @@ function finish(t) {
 
 // ---- snow in the air, tracks on the ground ------------------------------------------------------------------
 
-const bits = [], WHITE = [1, 1, 1], track = { v: new Float32Array(42 * 1400), n: 0, last: null };
-let shake = 0;
+const bits = [], WHITE = [1, 1, 1], SPRAY = [.8, .885, 1], SPARK = [1, .7, 0], track = { v: new Float32Array(42 * 1400), n: 0, last: null };
+let shake = 0, kick = 0, float = 1;
+// Snow flung off the edges at the end of a turn, gold when the skis were fully loaded.
+function fling(side, n, gold) {
+  const c = Math.cos(run.h), s = Math.sin(run.h);
+  for (let i = 0; i < n && bits.length < 420; i++) { const o = -side * (2 + Math.random() * 5), g = gold && i % 3 === 0; bits.push({ x: run.x, y: run.y + .1, z: run.z, vx: run.vx * .6 + c * o, vy: 1 + Math.random() * 2.6, vz: run.vz * .6 - s * o, t: 0, life: .4 + Math.random() * .5, r: g ? .13 : .16 + Math.random() * .32, k: g ? 4 : 0, c: g ? SPARK : SPRAY }); }
+}
+function ring(n) { for (let i = 0; i < n && bits.length < 420; i++) { const a = i / n * 6.283; bits.push({ x: run.x, y: run.y + .2, z: run.z, vx: Math.sin(a) * 7 + run.vx * .8, vy: 1.2, vz: Math.cos(a) * 7 + run.vz * .8, t: 0, life: .45, r: .24, k: 0 }); } }
 function puff(x, y, z, n, v) { for (let i = 0; i < n && bits.length < 420; i++) { const a = Math.random() * 6.3, s = Math.random() * v; bits.push({ x, y: y + .15, z, vx: Math.sin(a) * s + (run?.vx || 0) * .35, vy: Math.random() * v * .8, vz: Math.cos(a) * s + (run?.vz || 0) * .35, t: 0, life: .5 + Math.random() * .7, r: .12 + Math.random() * .3, k: 0 }); } }
 function spark(t) { for (let i = 0; i < 9; i++) { const a = i * .7; bits.push({ x: t.x, y: t.y, z: t.z, vx: Math.sin(a) * 3 + run.vx * .8, vy: 1.5 + Math.random() * 2, vz: Math.cos(a) * 3 + run.vz * .8, t: 0, life: .5, r: .13, k: 3, c: [1, .85, .3] }); } }
 
-function trail(p) {
+function trail(x, z, h) {
   if (run.air || run.down > 0) { track.last = null; return; }
-  const [fx, fz] = [Math.sin(p.h), Math.cos(p.h)], wide = .13 + Math.min(.2, run.slide * .06), now = [-1, 1].map((k) => [p.x + fz * k * .24, p.z - fx * k * .24]);
+  const [fx, fz] = [Math.sin(h), Math.cos(h)], wide = .13 + Math.min(.2, run.slide * .05) + Math.min(.2, Math.abs(run.skew) * .2), now = [-1, 1].map((k) => [x + fz * k * .24, z - fx * k * .24]);
   const L = track.last;
   if (L && Math.hypot(now[0][0] - L.at[0][0], now[0][1] - L.at[0][1]) < .45) return;
   const edge = [];
@@ -864,18 +921,26 @@ function skierPose(r, k = 1, t = 0) {
   const g = [0, 0], x = lerp(prev?.x ?? r.x, r.x, k), y = lerp(prev?.y ?? r.y, r.y, k), z = lerp(prev?.z ?? r.z, r.z, k);
   mtn.slope(x, z, g);
   const sx = Math.sin(r.h), sz = Math.cos(r.h), fwd = sx * g[0] + sz * g[1], side = sz * g[0] - sx * g[1];
+  // Skating along on the flat, and arms going round after a landing that nearly wasn't.
+  const flat = !r.air && r.speed < 6.8 && ctl.brake < .1 && fwd > -.09 && !r.course?.done ? 1 : 0;
+  pose.skate += (flat - pose.skate) * .06;
+  const sway = r.wobble > 0 ? Math.sin(t * 21) * r.wobble * .55 : 0;
   const p = pose, air = r.air ? 1 : 0, soft = air ? .06 : .35;
   p.tip += ((air ? clamp(-Math.atan2(r.vy, Math.hypot(r.vx, r.vz)) * .55, -.5, .8) : -Math.atan(fwd)) - p.tip) * soft;
   p.bank += ((air ? 0 : Math.atan(side)) - p.bank) * soft;
-  return { x, y: y - .02, z, h: r.h, tip: p.tip, bank: p.bank * (1 - Math.min(.7, Math.abs(r.lean))), lean: r.lean, crouch: r.crouch, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 12 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
+  return { x, y: y - .02, z, h: r.h + r.skew, skew: r.skew, skate: p.skate, sway, v: r.speed, tip: p.tip, bank: p.bank * (1 - Math.min(.7, Math.abs(r.lean))), lean: clamp(r.lean * (1 + .3 * r.edge) + r.skew * .3, -1.3, 1.3), crouch: r.crouch + r.knees * .75 + r.edge * .12, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 4 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
 }
-const pose = { tip: 0, bank: 0 };
+const pose = { tip: 0, bank: 0, skate: 0 };
 
 function rideFrame(dt, t) {
   // After a stop, time picks up gently, so you can see where you were.
   if (!paused && ease < 1) { ease = Math.min(1, ease + dt / 1.3); dt *= .15 + .85 * ease; }
   const r = run;
   if (!paused) {
+    // A really big jump hangs there a moment, with time to do something in it.
+    float += ((r.air && r.hang > 1.6 && r.hang - r.airT > .5 ? .74 : 1) - float) * (1 - Math.exp(-dt * 7));
+    dt *= float;
+    kick *= Math.exp(-dt * 4);
     hands(dt);
     // Over the line: pull up, whatever the hands are doing.
     if (r.course?.done) Object.assign(ctl, { steer: 0, tuck: 0, brake: 1, jump: false, boost: false, flip: 0, grab: false });
@@ -883,6 +948,7 @@ function rideFrame(dt, t) {
     while (acc >= DT) {
       prev = { x: r.x, y: r.y, z: r.z };
       r.step(ctl);
+      trail(r.x, r.z, r.h + r.skew);
       acc -= DT;
       for (const e of r.events) happen(e);
       r.events.length = 0;
@@ -892,32 +958,40 @@ function rideFrame(dt, t) {
     if (r.speed > 31.3) stamp('speed');
   }
   const k = clamp(acc / DT, 0, 1), p = skierPose(r, k, t);
-  trail(p);
 
   // Snow thrown up by the edges.
   if (!paused && !r.air && r.down <= 0) {
-    const n = Math.min(5, r.slide * .55 + Math.abs(r.lean) * r.speed * .06 + (1 - mtn.surface(r.x, r.z, 0)) * r.speed * .05 + ctl.brake * r.speed * .16);
-    for (let i = Math.random(); i < n && bits.length < 420; i++) { const o = r.lean >= 0 ? -1 : 1, s = 1 + r.speed * .1; bits.push({ x: p.x + (Math.random() - .5) * .6, y: p.y + .1, z: p.z + (Math.random() - .5) * .6, vx: r.vx * .45 + Math.cos(r.h) * o * s * Math.random() * 2, vy: .6 + Math.random() * (1 + r.speed * .07), vz: r.vz * .45 - Math.sin(r.h) * o * s * Math.random() * 2, t: 0, life: .35 + Math.random() * .6, r: .1 + Math.random() * .26, k: 0 }); }
+    const soft = 1 - mtn.surface(r.x, r.z, 0), beat = Math.min(6, dt * 60), n = beat * Math.min(6, r.slide * .4 + r.edge * r.speed * .13 + soft * r.speed * .06 * (1 + Math.abs(r.lean) * 2) + Math.abs(r.skew) * r.speed * .22);
+    // Fully loaded, the edges spark: now's the time to let go.
+    if (r.coil >= 1) for (let i = Math.random(); i < 2.5 * beat && bits.length < 420; i++) bits.push({ x: p.x + (Math.random() - .5) * .5, y: p.y + .08, z: p.z + (Math.random() - .5) * .5, vx: r.vx * .7 + (Math.random() - .5) * 3, vy: .8 + Math.random() * 2, vz: r.vz * .7 + (Math.random() - .5) * 3, t: 0, life: .3 + Math.random() * .25, r: .07 + Math.random() * .06, k: 4, c: SPARK });
+    for (let i = Math.random(); i < n && bits.length < 420; i++) { const o = r.lean >= 0 ? -1 : 1, s = 1 + r.speed * .1; bits.push({ x: p.x + (Math.random() - .5) * .6, y: p.y + .1, z: p.z + (Math.random() - .5) * .6, vx: r.vx * .45 + Math.cos(r.h) * o * s * Math.random() * 2, vy: .6 + Math.random() * (1 + r.speed * .07) * (1 + soft * .6 + Math.abs(r.skew)), vz: r.vz * .45 - Math.sin(r.h) * o * s * Math.random() * 2, t: 0, life: .35 + Math.random() * .6, r: .12 + Math.random() * .3, k: 0, c: SPRAY }); }
   }
   if (r.boosting && Math.random() < .8) bits.push({ x: p.x, y: p.y + .5, z: p.z, vx: r.vx * .5, vy: .5, vz: r.vz * .5, t: 0, life: .4, r: .3, k: 1, c: [1, .7, .2] });
 
   // The camera hangs back up the hill, on the line you're travelling.
   const v = r.speed, go = v > 2.5 && !(r.down > 0) ? Math.atan2(r.vx, r.vz) : r.h;
-  if (!cam) cam = { a: r.h, y: null, v: 0, lx: 0 };
-  cam.a += wrap(go - cam.a) * (1 - Math.exp(-dt * (r.air ? 1.2 : 4.2)));
+  if (!cam) cam = { a: r.h, y: null, v: 0, roll: 0, far: 0, dip: 0 };
+  // It rolls into a carve, drops back for a big jump and sinks with the knees.
+  const settle = (k) => 1 - Math.exp(-dt * k);
+  cam.roll += ((r.air ? 0 : clamp(r.lean, -1, 1) * (.045 + .075 * r.edge)) - cam.roll) * settle(6);
+  cam.far += ((r.air ? Math.min(3, r.hang) * .8 : 0) - cam.far) * settle(r.air ? 2 : 3.5);
+  cam.dip += ((r.air ? 0 : r.knees) - cam.dip) * settle(12);
+  cam.a += wrap(go - cam.a) * (1 - Math.exp(-dt * (r.air ? 1.2 : r.skid > .3 ? 2.6 : 4.2)));
   cam.v += (v - cam.v) * (1 - Math.exp(-dt * 3));
   shake *= Math.exp(-dt * 6);
-  const portrait = innerHeight > innerWidth, dist = (portrait ? 9 : 6.6) + cam.v * .055 + (r.boosting ? .8 : 0), sx = Math.sin(cam.a), sz = Math.cos(cam.a), ex = p.x - sx * dist, ez = p.z - sz * dist, gy = mtn.height(ex, ez);
+  const portrait = innerHeight > innerWidth, dist = (portrait ? 9 : 6.6) + cam.v * .055 + (r.boosting ? .8 : 0) + cam.far + kick * .5, sx = Math.sin(cam.a), sz = Math.cos(cam.a), ex = p.x - sx * dist, ez = p.z - sz * dist, gy = mtn.height(ex, ez);
   const want = Math.max(gy + 1.7, p.y + 2.9 + Math.max(0, gy - p.y) * .55);
   cam.y = cam.y === null ? want : cam.y + (want - cam.y) * (1 - Math.exp(-dt * (r.air ? 5 : 9)));
   cam.y = Math.max(cam.y, gy + 1.1);
   // Nothing may come between: over the lip of a kicker, look down past it.
   for (const f of [.25, .45, .65, .85]) { const h = mtn.height(p.x - sx * dist * f, p.z - sz * dist * f) + .35, head = p.y + .8; cam.y = Math.max(cam.y, Math.min(head + (h - head) / f, p.y + 9)); }
-  const ahead = 9, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y + (Math.random() - .5) * shake * .4, ez];
+  const ahead = 9, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y - cam.dip * .5 + (Math.random() - .5) * shake * .4, ez];
   const at = [p.x + sx * ahead * .6, lerp(p.y + .9, ay + .9, .42), p.z + sz * ahead * .6];
 
   // Without shadows, a ring on the snow shows where you're over.
   if (r.air && !stage.shadows) { const y = mtn.height(p.x, p.z), gap = p.y - y; if (gap > .5) stage.sprite(p.x, y + .15, p.z, .7 + Math.min(1.2, gap * .12), [.1, .2, .45], .5, 2); }
+  // Where a big jump is going to come down.
+  if (r.air && r.hang > 1.1 && r.spot) { const [x, z] = r.spot, k = clamp(r.airT / r.hang, 0, 1); stage.sprite(x, mtn.height(x, z) + .3, z, 2.1 - k * .9, [.1, .2, .45], .35 + k * .35, 2); }
   drawSkier(stage, p, look());
   if (ghost && r.course && !r.course.done) {
     const i = r.t * 10, a = ghost[Math.floor(i)], b = ghost[Math.floor(i) + 1];
@@ -927,10 +1001,10 @@ function rideFrame(dt, t) {
   if (r.yeti) drawYeti(stage, r.yeti, mtn.ground(r.yeti.x, r.yeti.z), t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
 
-  rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .5 + r.slide * .12 + ctl.brake * .5, 0, 1), r.air || r.down > 0, false);
+  rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .3 + r.edge * .25 + r.coil * .3 + Math.abs(r.skew) * .8 + r.slide * .05, 0, 1), r.air || r.down > 0, false);
   readout(r, dt);
   corner({ x: p.x, z: p.z, h: go, on: mtn.trailAt(p.x, p.z)?.name, course: r.course?.p, lift: r.course ? null : nearLift() });
-  finishFrame({ eye, at, up: [clamp(r.lean, -1, 1) * -.045 * Math.cos(cam.a), 1, clamp(r.lean, -1, 1) * .045 * Math.sin(cam.a)], fov: (portrait ? 1.2 : .98) + cam.v * .0085 + (r.boosting ? .1 : 0), focus: [p.x + sx * 28, p.y, p.z + sz * 28], lamp: { at: [p.x, p.y + 2.2, p.z], to: aim(Math.sin(p.h), -.26 - Math.atan(Math.max(0, p.y - ay) / ahead) * .8, Math.cos(p.h)) } }, t, dt);
+  finishFrame({ eye, at, you: [p.x, p.z], up: [-cam.roll * Math.cos(cam.a), 1, cam.roll * Math.sin(cam.a)], fov: (portrait ? 1.2 : .98) + cam.v * .0085 + (r.boosting ? .1 : 0) + kick * .045, focus: [p.x + sx * 28, p.y, p.z + sz * 28], lamp: { at: [p.x, p.y + 2.2, p.z], to: aim(Math.sin(r.h), -.26 - Math.atan(Math.max(0, p.y - ay) / ahead) * .8, Math.cos(r.h)) } }, t, dt);
 }
 const aim = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
 const GHOST = { jacket: '#9fd4ff', pants: '#9fd4ff', hat: '#d9f0ff', kind: 'helmet', ski: '#d9f0ff', lens: '#ffffff' };
@@ -956,7 +1030,10 @@ function readout(r, dt) {
   shownScore += (r.score - shownScore) * Math.min(1, dt * 9);
   $('score').hidden = r.score < 1;
   put($('score'), Math.round(r.score - shownScore < 1 ? r.score : shownScore).toLocaleString());
-  put($('chain'), r.chain > 1 && r.chainT > 0 ? `Chain ${r.chain}` : '');
+  const chain = r.chain > 0 && r.chainT > 0, turns = r.links > 1;
+  $('chain').classList.toggle('show', chain || turns);
+  put($('chain').firstElementChild, [chain ? `Chain ${r.chain}` : '', turns ? `${r.links} turns` : ''].filter(Boolean).join('  '));
+  $('chain').lastElementChild.style.transform = `scaleX(${(chain ? Math.min(1, r.chainT / 6) : turns ? r.linkT / 2.6 : 0).toFixed(3)})`;
   $('stoke').style.transform = `scaleX(${r.stoke.toFixed(3)})`;
   $('stokeBox').classList.toggle('burn', !!r.boosting);
   if (r.course) { put($('clock'), clock(r.course.clock)); $('progress').firstElementChild.style.top = `${r.course.near / r.course.p.length * 100}%`; }

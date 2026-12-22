@@ -3,6 +3,12 @@
 //   { steer: -1..1, tuck: 0..1, brake: 0..1, jump: held?, boost: held?,
 //     flip: -1..1 (in the air), grab: held? }
 // and everything worth showing or hearing goes out through `events`.
+//
+// The heart of it is the carve. Hold a turn and the skis bite, bend and load
+// up (`coil`); let go, or better, swing straight into the other turn, and they
+// fling you out of it. Turns linked like that fill the boost and keep a chain
+// of tricks alive until the next jump. Brake into a turn and the tails let go
+// instead (`skid`), for corners too tight to carve.
 
 import { even, key, TREE } from './mountain.js';
 
@@ -57,7 +63,11 @@ export class Run {
     this.lean = 0; this.air = false; this.airT = 0; this.spin = 0; this.flip = 0;
     this.vspin = 0; this.vflip = 0; this.back = false; this.load = 0; this.wasJump = false;
     this.grabbing = 0; this.grabs = 0; this.grabT = 0; this.down = 0; this.speed = 0; this.crouch = 0; this.slide = 0; this.boosting = 0;
-    this.safe = [x, z, this.h];
+    this.edge = 0; this.coil = 0; this.coilSide = 0; this.over = 0; this.snap = 0;       // the carve
+    this.links = 0; this.linkT = 0; this.linkSide = 0;
+    this.skid = 0; this.skidT = 0; this.skew = 0; this.side = 1;
+    this.knees = 0; this.kneeV = 0; this.rise = 0; this.wobble = 0;
+    this.stale = false; this.hang = 0; this.tricky = false; this.popped = false;
   }
 
   get forward() { return [Math.sin(this.h), Math.cos(this.h)]; }
@@ -65,7 +75,9 @@ export class Run {
   step(c) {
     this.t += DT;
     if (this.chainT > 0 && !this.air && (this.chainT -= DT) <= 0) this.chain = 0;
-    if (this.down > 0) this.tumble();
+    if (this.linkT > 0 && !this.air && (this.linkT -= DT) <= 0) this.links = 0;
+    if (this.wobble > 0) this.wobble = Math.max(0, this.wobble - DT);
+    if (this.down > 0) this.tumble(c);
     else if (this.air) this.fly(c);
     else this.ride(c);
     this.around();
@@ -81,10 +93,21 @@ export class Run {
     const groom = m.surface(this.x, this.z, 0);
     let v = Math.hypot(this.vx, this.vy, this.vz);
 
+    // Swinging from one turn to the other is quicker than starting one.
+    const steer = c.steer * (this.wobble > 0 ? .55 : 1), turn = Math.abs(steer);
+    this.lean += (steer - this.lean) * Math.min(1, DT * (steer * this.lean < 0 ? 13 : 8.5));
+    const lean = Math.abs(this.lean);
+    // Brake into a turn and the tails break away.
+    const sliding = c.brake > .25 && turn > .3 && v > 6;
+    this.skid += ((sliding ? 1 : 0) - this.skid) * Math.min(1, DT * (sliding ? 9 : 6));
+    if (sliding) { if ((this.skidT += DT) > .3 && this.skidT - DT <= .3) this.say('slash'); } else if (this.skid < .3) this.skidT = 0;
+    // Hold a turn and the edges take hold.
+    const bite = clamp((lean - .25) / .5, 0, 1) * (1 - this.skid) * (1 - c.brake * .7) * (.72 + .28 * groom) * Math.min(1, v / 6);
+    this.edge += (bite - this.edge) * Math.min(1, DT * (bite > this.edge ? 5.5 : 12));
+
     // The skis turn quicker the slower you go.
-    this.lean += (c.steer - this.lean) * Math.min(1, DT * 9);
     const quick = 2.5 / (1 + v / 15) + .42;
-    this.h += this.lean * quick * (1 + .5 * c.brake) * DT;
+    this.h += this.lean * quick * (1 + .16 * this.edge + .85 * this.skid + .2 * c.brake) * DT;
     // Let go, and the tips drift round towards the bottom of the hill.
     const steep = Math.hypot(g[0], g[1]);
     if (Math.abs(c.steer) < .08 && steep > .04) {
@@ -104,15 +127,20 @@ export class Run {
     const vn = this.vx * nx + this.vy * ny + this.vz * nz;
     // Edges: sideways speed is mostly turned into forward speed.
     const was = vr;
-    vr *= Math.exp(-(3.6 + 3.2 * groom - 1.6 * c.brake) * DT);
-    const back = was * was - vr * vr;
-    vf = Math.sign(vf || 1) * Math.sqrt(vf * vf + back * (.78 - .7 * c.brake));
+    const grip = (3.6 + 3.2 * groom + 6.5 * this.edge) * (1 - .72 * this.skid) - 1.4 * c.brake * (1 - this.skid);
+    vr *= Math.exp(-grip * DT);
+    const back = was * was - vr * vr, keep = (.8 + .19 * this.edge) * (1 - c.brake * (.9 - .45 * this.skid));
+    vf = Math.sign(vf || 1) * Math.sqrt(vf * vf + back * keep);
     this.slide = Math.abs(vr);
+    vf += this.spring(steer, v, groom);
 
     const tuck = c.tuck * (1 - Math.min(1, Math.abs(this.lean) * .8));
     this.crouch += ((c.jump ? 1 : tuck * .8) - this.crouch) * Math.min(1, DT * 10);
     let drag = (.0058 - .0028 * tuck) * vf * Math.abs(vf);
-    let rub = (.022 + .026 * (1 - groom)) * G * ny + .35 * Math.abs(this.lean) * Math.min(1, v / 8);
+    let rub = (.022 + .026 * (1 - groom)) * G * ny + .3 * lean * (1 - .7 * this.edge) * Math.min(1, v / 8);
+    // Straight through the moguls at speed, every one of them has its say.
+    const mogul = m.surface(this.x, this.z, 3);
+    if (mogul > .05) rub += mogul * Math.max(0, v - 9) * .32 * (1 - .8 * lean);
     this.boosting = 0;
     if (c.boost && this.stoke > 0) {
       this.stoke = Math.max(0, this.stoke - DT / 3.2);
@@ -120,7 +148,7 @@ export class Run {
       vf += 13 * DT;
       drag *= .55;
     }
-    if (c.brake > 0) rub += c.brake * (5 + v * .28);
+    if (c.brake > 0) rub += c.brake * (5 + v * .28) * (1 - .74 * this.skid);
     vf -= drag * DT;
     vf = Math.abs(vf) <= rub * DT ? 0 : vf - Math.sign(vf) * rub * DT;
     // On the flat you skate, and you can climb a little.
@@ -130,23 +158,31 @@ export class Run {
     this.vx = fx * vf + rx * vr; this.vy = fy * vf + ry * vr; this.vz = fz * vf + rz * vr;
 
     // Hold to load up, let go to pop.
-    if (c.jump) this.load = Math.min(1, this.load + DT / .45);
-    const pop = this.wasJump && !c.jump;
-    this.wasJump = c.jump;
+    // (A press left over from a grab, or from getting up, doesn't count.)
+    this.stale = this.stale && c.jump;
+    const jump = c.jump && !this.stale, pop = this.wasJump && !jump;
+    if (jump) this.load = Math.min(1, this.load + DT / .45);
+    this.wasJump = jump;
     if (pop) {
-      const up = 2.7 + 2.9 * this.load;
-      this.vx += nx * up * .5; this.vy += up * (.5 + .5 * ny); this.vz += nz * up * .5;
-      this.load = 0;
-      this.leave(true);
+      // Right on the lip, where the snow is about to fall away, is worth more.
+      const s = .2, lip = v > 7 && this.y + this.rise * s - m.height(this.x + this.vx * s, this.z + this.vz * s) > .5;
+      this.pop(nx, ny, nz, lip);
+      this.leave(true, c);
     }
 
     this.x += this.vx * DT; this.z += this.vz * DT;
     const gy = m.height(this.x, this.z), y = this.y + this.vy * DT;
     if (this.air) { this.y = Math.max(y, gy); return; }
+    // Which way the skis lie: across the hill for a stop, tails out in a slide.
+    if (lean > .3) this.side = Math.sign(this.lean);
+    const skew = this.skid * this.lean * .55 + (1 - this.skid) * c.brake * this.side * 1.2 * clamp((v - 2) / 6, 0, 1);
+    this.skew += (skew - this.skew) * Math.min(1, DT * 9);
     // Has the ground dropped away faster than you'd fall?
     const g2 = m.slope(this.x, this.z, this.g), rise = this.vx * g2[0] + this.vz * g2[1];
     const gone = this.vy - rise;
-    if (gone > .55 + (v < 9 ? 1 : 0) && !this.hold(gone, v)) { this.y = Math.max(y, gy); this.leave(false); return; }
+    if (gone > .55 + (v < 9 ? 1 : 0) && !this.hold(gone, v)) { this.y = Math.max(y, gy); this.leave(false, c); return; }
+    this.bend((rise - this.rise) / DT);
+    this.rise = rise;
     this.y = gy;
     this.vy = rise;
     this.speed = Math.hypot(this.vx, this.vy, this.vz);
@@ -161,43 +197,123 @@ export class Run {
     return this.y + this.vy * t - .5 * G * t * t - this.m.height(x, z) < .62;
   }
 
-  leave(popped) {
+  // Load the skis up in a turn, and get it back out of them at the end.
+  spring(steer, v, groom) {
+    const side = Math.sign(this.lean);
+    if (this.coil > .3 && steer * this.coilSide < .25) {
+      const k = this.coil, dir = this.coilSide;
+      this.coil = 0; this.over = 0;
+      this.snap += k * 3 * clamp(1.25 - v / 32, .12, 1);
+      // Straight on from a turn the other way: that's linking them.
+      this.links = this.linkT > 0 && this.linkSide !== dir ? this.links + 1 : 1;
+      this.linkSide = dir; this.linkT = 2.6;
+      this.stoke = Math.min(1, this.stoke + .012 + .026 * k);
+      if (this.chain) this.chainT = Math.max(this.chainT, 4);
+      if (this.links > 1) this.score += 10 * Math.min(10, this.links);
+      this.say('carve', { k, links: this.links, side: dir });
+      if (this.links % 5 === 0) {
+        const m = this.m, name = m.surface(this.x, this.z, 3) > .3 ? 'mogul turns' : m.surface(this.x, this.z, 2) > .35 ? 'turns in the trees' : groom < .4 ? 'powder turns' : 'linked turns';
+        this.trick(`${this.links} ${name}`, (groom < .4 ? 130 : 80) * Math.min(4, this.links / 5), { turns: true });
+      }
+    } else if ((this.edge > .3 || this.skid > .5) && v > 5) {
+      if (side !== this.coilSide) { this.coilSide = side; this.coil = 0; this.over = 0; }
+      const was = this.coil;
+      // Ridden too long, it goes soft again: there's nothing in going round and round.
+      if (was >= 1 && (this.over += DT) > 1.1) this.over = 9;
+      this.coil = this.over === 9 ? Math.max(.25, was - DT * .9) : Math.min(1, was + DT * Math.max(this.edge, this.skid * .8) * Math.min(1.75, .55 + v / 17));
+      if (was < 1 && this.coil >= 1) this.say('loaded');
+    } else this.coil = Math.max(0, this.coil - DT * 2);
+    const give = Math.min(this.snap, DT * 11);
+    this.snap -= give;
+    return give;
+  }
+
+  // The legs give with the ground, so the head doesn't have to.
+  bend(push) {
+    this.kneeV += (clamp(push, -60, 60) * 3.6 - this.knees * 170 - this.kneeV * 17) * DT;
+    this.knees = clamp(this.knees + this.kneeV * DT, -.45, .9);
+  }
+
+  pop(nx, ny, nz, lip) {
+    const up = (2.7 + 2.9 * this.load) * (lip ? 1.2 : 1);
+    this.vx += nx * up * .5; this.vy += up * (.5 + .5 * ny); this.vz += nz * up * .5;
+    if (lip) this.stoke = Math.min(1, this.stoke + .05);
+    this.say('pop', { lip, load: this.load });
+  }
+
+  leave(popped, c = blank()) {
     this.air = true;
     this.airT = 0; this.spin = 0; this.flip = 0; this.vspin = 0; this.vflip = 0; this.grabs = 0; this.grabT = 0; this.grabbing = 0;
     this.airY = this.y;
-    this.say('air', { popped });
+    this.popped = popped;
+    this.wasBack = this.back;
+    this.still = 0;
+    // A turn or a tuck still held from the ground isn't a trick: only a fresh
+    // press is, or a turn wound up on purpose while loading the jump.
+    const wound = popped && this.load > .45 && Math.abs(c.steer) > .3;
+    this.steerOk = wound || Math.abs(c.steer) < .3;
+    this.flipOk = c.tuck < .3 && c.brake < .3;
+    this.grabOk = !c.jump && !c.boost && !c.grab;
+    if (popped) this.load = 0;
+    this.edge = this.coil = this.skid = this.snap = 0;
+    this.look();
+    if (wound && this.tricky) this.vspin = c.steer * 5;
+    this.say('air', { popped, hang: this.hang });
+  }
+
+  // How long you'll be up, and where you'll come down.
+  look() {
+    let t = 0, { x, y, z } = this;
+    for (; t < 6; t += .05) {
+      x = this.x + this.vx * t; z = this.z + this.vz * t; y = this.y + this.vy * t - .47 * G * t * t;
+      if (t > .05 && y < this.m.height(x, z)) break;
+    }
+    this.hang = this.airT + t;
+    this.spot = [x, z];
+    this.tricky = this.hang > .75;
   }
 
   // ---- in the air ----
 
   fly(c) {
     this.airT += DT;
+    // A little late off the lip still counts.
+    if (!this.popped && this.wasJump && !c.jump && this.airT < .22) { this.popped = true; this.pop(0, 1, 0, true); this.load = 0; this.look(); }
     this.vy -= G * .94 * DT;
     this.x += this.vx * DT; this.y += this.vy * DT; this.z += this.vz * DT;
     const v = Math.hypot(this.vx, this.vz);
     const gy = this.m.height(this.x, this.z), gap = this.y - gy;
     const g = this.m.slope(this.x, this.z, this.g), close = gap / Math.max(.5, -(this.vy - this.vx * g[0] - this.vz * g[1]));
 
-    // Spins and flips: the longer you've been up, the more they bite, so a
-    // small hop with a hand on the stick doesn't become an accident.
-    const free = clamp((this.airT - .1) / .12, 0, 1);
-    this.vspin += (c.steer * 7.4 * free - this.vspin) * Math.min(1, DT * 8);
-    this.vflip += (c.flip * 6.1 * free - this.vflip) * Math.min(1, DT * 7);
+    // Spins and flips. On a small hop steering just steers.
+    if (Math.abs(c.steer) < .3) this.steerOk = true;
+    if (Math.abs(c.flip) < .3) this.flipOk = true;
+    const steer = this.steerOk && this.tricky ? c.steer : 0, flip = this.flipOk && this.tricky ? c.flip : 0;
+    if (!this.tricky) this.h += c.steer * 1.1 * DT;
+    this.vspin += (steer * 7.6 - this.vspin) * Math.min(1, DT * (steer ? 9 : 5));
+    this.vflip += (flip * 6.4 - this.vflip) * Math.min(1, DT * (flip ? 8 : 5));
     this.spin += this.vspin * DT;
     this.flip += this.vflip * DT;
-    // Nearly down and nearly round: the last bit is finished for you.
-    if (close < .42 && this.airT > .15) {
-      const s = Math.round(this.spin / PI) * PI - this.spin, f = Math.round(this.flip / TAU) * TAU - this.flip;
-      if (Math.abs(s) < 1.25) { this.spin += s * Math.min(1, DT * 13); this.vspin *= .9; }
-      if (Math.abs(f) < 1.35) { this.flip += f * Math.min(1, DT * 13); this.vflip *= .9; }
-    }
-    if (c.grab && this.airT > .12) {
+    // Let go and it's brought round for you: on to the next half turn if you're
+    // part of the way there, or back if you've hardly begun.
+    this.still = Math.abs(steer) < .2 && Math.abs(flip) < .2 ? this.still + DT : 0;
+    const near = close < .42 && this.airT > .15;
+    const round = (a, va, unit, held, past) => {
+      const n = Math.abs(a) / unit, whole = Math.floor(n + 1 - past), to = Math.sign(a) * whole * unit - a;
+      if (near && Math.abs(to) < (held ? .8 : 1.3)) return to * Math.min(1, DT * 13);
+      return held ? 0 : clamp(to * 7, -8, 8) * DT;
+    };
+    this.spin += round(this.spin, this.vspin, PI, Math.abs(steer) > .2, near ? .5 : .3);
+    this.flip += round(this.flip, this.vflip, TAU, Math.abs(flip) > .2, near ? .5 : .42);
+    if (!c.jump && !c.boost && !c.grab) this.grabOk = true;
+    if ((c.grab || c.jump || c.boost) && this.grabOk && this.airT > .12 && (this.grabbing || close > .35)) {
       if (!this.grabbing) { this.grabbing = 1; this.grabs++; this.grabName = GRABS[(this.grabs + Math.abs(Math.round(this.spin / 1.6))) % 4]; }
       this.grabT += DT;
     } else this.grabbing = 0;
-    this.crouch += ((this.grabbing ? 1 : .35) - this.crouch) * Math.min(1, DT * 8);
+    this.crouch += ((this.grabbing ? 1 : close < .35 ? .1 : .35) - this.crouch) * Math.min(1, DT * 8);
+    this.knees *= .97; this.kneeV = 0; this.skew *= .97; this.slide = 0;
     this.lean *= .98;
-    this.wasJump = c.jump; this.load = 0; this.boosting = 0;
+    this.wasJump = c.jump; this.boosting = 0;
     this.speed = Math.hypot(this.vx, this.vy, this.vz);
     this.dist += v * DT;
     this.top = Math.max(this.top, this.speed);
@@ -211,14 +327,19 @@ export class Run {
     const air = this.airT;
     this.air = false;
     this.airBest = Math.max(this.airBest, air);
-    if (offF > 1.05 || offS > .95 || vn < -15.5) {
+    if (offF > 1.05 || offS > .95 || vn < -23) {
       return this.crash(offF > 1.05 ? 'Over the handlebars' : offS > .95 ? 'Caught an edge' : 'Landed flat');
     }
     // Lose what went into the snow, keep the rest.
     this.vx += g[0] / len * vn; this.vy -= vn / len; this.vz += g[1] / len * vn;
-    this.crouch = clamp(-vn / 9, .2, 1);
-    this.lean = 0;
+    this.rise = this.vy; this.kneeV = clamp(-vn, 1.5, 13) * 1.5;
+    this.crouch = clamp(-vn / 12, .15, .8);
+    this.lean = 0; this.load = 0;
+    this.stale = !!this.grabbing;
+    if (this.stale) this.wasJump = false;
     if (half % 2) this.back = !this.back;
+    const heavy = vn < -14.5, loose = this.grabbing || offS > .5 || offF > .6 || heavy;
+    const clean = !loose && offS < .25 && offF < .3 && this.still > .1;
     this.spin = 0; this.flip = 0; this.grabbing = 0;
     const parts = [];
     let pts = 0;
@@ -227,19 +348,29 @@ export class Run {
     if (this.grabT > .2) { parts.push(`${this.grabName} grab`); pts += 80 + 170 * this.grabT; }
     if (air > .75) pts += air * 90;
     if (parts.length > 1) pts *= 1 + .3 * (parts.length - 1);
-    const clean = offS < .25 && offF < .3 && vn > -9;
-    if (clean && parts.length) pts *= 1.2;
+    if (this.wasBack && parts.length) { parts[0] = `Switch ${parts[0]}`; pts *= 1.25; }
+    if (loose) {
+      // Only just: arms going round, and some speed gone.
+      this.wobble = .7;
+      const k = heavy ? .82 : .88;
+      this.vx *= k; this.vy *= k; this.vz *= k;
+      pts *= .6;
+    } else if (clean && air > .6) {
+      // Stomped it: the landing throws you on down the hill.
+      this.snap += Math.min(3.2, 1 + air) * clamp(1.35 - this.speed / 34, .15, 1);
+      pts *= 1.3;
+    }
     if (parts.length || air > 1.1) {
       if (!parts.length) parts.push(air > 2 ? 'Huge air' : 'Big air');
-      this.trick(parts.join(' + '), pts, { air, clean });
+      this.trick(parts.join(' + '), pts, { air, clean, loose: !!loose });
     }
-    this.say('land', { hard: -vn, air });
+    this.say('land', { hard: -vn, air, clean, loose: !!loose });
   }
 
   trick(name, pts, more = {}) {
-    this.chain = Math.min(8, this.chain + 1);
-    this.chainT = 6;
-    pts = Math.round(pts * (1 + (this.chain - 1) * .25) / 10) * 10;
+    // Turns keep a chain going; it takes a jump to make it longer.
+    if (!more.turns) { this.chain = Math.min(8, this.chain + 1); this.chainT = 6; }
+    pts = Math.round(pts * (1 + Math.max(0, this.chain - 1) * .25) / 10) * 10;
     this.score += pts;
     this.stoke = Math.min(1, this.stoke + .08 + pts / 4500);
     this.say('trick', { name, pts, chain: this.chain, ...more });
@@ -248,18 +379,21 @@ export class Run {
   crash(why) {
     if (this.down > 0) return;
     const f = Math.min(1, this.speed / 25);
-    this.down = 1.1 + f * .8;
+    this.down = .85 + f * .75;
     this.fell++;
-    this.chain = 0; this.chainT = 0;
-    this.air = false; this.grabbing = 0; this.load = 0; this.wasJump = false;
+    this.chain = 0; this.chainT = 0; this.links = 0; this.linkT = 0; this.coil = 0; this.snap = 0; this.wobble = 0;
+    this.air = false; this.grabbing = 0; this.load = 0; this.wasJump = true;
     this.roll = 0;
     this.vy = Math.max(this.vy, 0) + 1.5 + 2.5 * f;
     this.say('crash', { why, speed: this.speed });
   }
 
-  // Head over heels, losing speed, then up again pointing downhill.
-  tumble() {
+  // Head over heels, losing speed, then up again pointing downhill. Tapping
+  // jump gets you up sooner.
+  tumble(c) {
     this.down -= DT;
+    if (c.jump && !this.wasJump && this.down > .1) this.down = Math.max(.1, this.down - .3);
+    this.wasJump = c.jump;
     const m = this.m;
     this.vx *= 1 - 1.5 * DT; this.vz *= 1 - 1.5 * DT;
     this.vy -= G * DT;
@@ -280,9 +414,11 @@ export class Run {
       let face = null;
       const co = this.course;
       if (co) { const p = co.p[Math.min(co.p.length - 1, co.near + 6)]; face = Math.atan2(p[0] - x, p[1] - z); }
-      const keep = this.back;
       this.put(x, z, face);
-      this.back = keep && false;
+      // Already moving again.
+      const [fx, fz] = this.forward, g = this.m.slope(this.x, this.z, this.g);
+      this.vx = fx * 4; this.vz = fz * 4; this.vy = this.rise = this.vx * g[0] + this.vz * g[1];
+      this.stale = c.jump;
       this.say('up');
     }
   }
@@ -347,7 +483,7 @@ export class Run {
       if (into > 0) { this.vx += nx * into * 1.15; this.vz += nz * into * 1.15; }
       // Square on is a crash; a brush past only costs some speed.
       if (into > 5.5 && into / v > .5) this.crash(why);
-      else if (v > 3 && this.brushed !== id) { this.brushed = id; this.vx *= .8; this.vz *= .8; this.say('brush', { x: tx, z: tz }); }
+      else if (v > 3 && this.brushed !== id) { this.brushed = id; this.vx *= .85; this.vz *= .85; this.wobble = .45; this.say('brush', { x: tx, z: tz }); }
     } else if (d < r + 1.15 && this.speed > 11 && this.missed !== id && this.brushed !== id) {
       // Only counts once you're past it.
       if ((tx - this.x) * this.vx + (tz - this.z) * this.vz < 0) {

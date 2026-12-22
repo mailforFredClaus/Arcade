@@ -281,7 +281,7 @@ function joint(a, b, l1, l2, way) {
 //      tumble (radians, when down) sit t }
 export function drawSkier(st, p, look, size = 1.28, plain = false) {
   const jacket = col(look.jacket), pants = col(look.pants), hat = col(look.hat), ski = col(look.ski || '#dfe7f2'), t = p.t || 0;
-  const lean = p.lean || 0, cr = p.crouch || 0, grab = p.grab || 0, wedge = p.wedge || 0, sit = p.sit || 0;
+  const cr = Math.max(-.25, Math.min(1.15, p.crouch || 0)), sk = p.skate || 0, push = sk * Math.sin(t * 5.2), lean = (p.lean || 0) + push * .3, grab = p.grab || 0, wedge = p.wedge || 0, sit = p.sit || 0;
   let B = M.place(p.x, p.y, p.z, p.h, p.tip || 0, p.bank || 0, size);
   if (p.tumble) B = M.mul(B, M.mul(M.place(0, .55, 0, p.tumble * .37, p.tumble, p.tumble * .2), M.place(0, -.75, 0)));
   else if (p.spin || p.flip) B = M.mul(B, M.mul(M.place(0, .85, 0, p.spin, -p.flip), M.place(0, -.85, 0)));
@@ -291,10 +291,10 @@ export function drawSkier(st, p, look, size = 1.28, plain = false) {
   const hipY = sit ? .52 : lerp(.86, .5, cr) - Math.abs(lean) * .1, hipX = lean * .34, hipZ = sit ? -.12 : lerp(-.04, -.2, cr);
   const bend = sit ? -.06 : lerp(.28, 1.0, cr) + (p.brake || 0) * -.1, tuck = grab * .3, stag = lean * .16;
   const hips = [hipX, hipY + tuck, hipZ];
-  const T = M.mul(M.place(hips[0], hips[1], hips[2], -lean * .3, bend, lean * .34), M.place(0, .02, 0));
-  const feet = [-1, 1].map((k) => sit ? [k * .13, .02, .42] : [k * lerp(.17, .24, wedge) + 0, .0 + grab * .34, k * -stag + grab * .02]);
+  const T = M.mul(M.place(hips[0], hips[1], hips[2], -lean * .3 - (p.skew || 0) * .75, bend, lean * .34 + (p.sway || 0)), M.place(0, .02, 0));
+  const feet = [-1, 1].map((k) => sit ? [k * .13, .02, .42] : [k * (lerp(.17, .24, wedge) + Math.max(0, -k * push) * .3), grab * .34 + Math.max(0, -k * push) * .1, k * -stag + grab * .02 - Math.max(0, -k * push) * .22]);
   [-1, 1].forEach((k, i) => {
-    const f = feet[i], edge = lean * .55 + k * wedge * -.25, yaw = -k * wedge * .32, cross = grab * k * .16;
+    const f = feet[i], edge = lean * .55 + k * wedge * -.25, yaw = -k * wedge * .32 + k * sk * .3, cross = grab * k * .16;
     const F = M.mul(B, M.place(f[0], f[1] + .03, f[2], yaw + cross, sit ? .15 : grab * -.25, edge));
     if (!p.bare) st.put('ski', F, ski);
     st.put('boot', F, ski);
@@ -318,7 +318,7 @@ export function drawSkier(st, p, look, size = 1.28, plain = false) {
     if (sit) hand = [k * .2, hips[1] + .22, .32];
     else if (p.tumble) hand = [k * (.5 + .15 * Math.sin(t * 13 + k)), .95 + .3 * Math.sin(t * 11 + i * 2), .2 * Math.cos(t * 9)];
     else {
-      const wide = lerp(.5, .2, cr) + (p.air ? .22 : 0) + Math.max(0, k * lean) * .12, up = lerp(.98, .74, cr) + (p.air ? .2 : 0) - k * lean * .2;
+      const wide = lerp(.5, .2, cr) + (p.air ? .22 : 0) + Math.max(0, k * lean) * .12, up = lerp(.98, .74, cr) + (p.air ? .2 : 0) - k * lean * .2 + k * (p.sway || 0) * 1.3;
       hand = [hips[0] * .7 + k * wide, up + .03 * Math.sin(t * 5 + i * 3), lerp(.4, .56, cr)];
       if (grab && i === (p.grabSide || 0)) hand = [feet[1 - i][0] * .8, feet[1 - i][1] + .1, .38];
       else if (grab) hand = [k * .72, 1.25, -.1];

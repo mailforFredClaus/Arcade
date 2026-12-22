@@ -238,8 +238,8 @@ void main() {
 
   tree: [`
 in vec3 aP; in vec3 aN; in vec4 aC; in vec4 aT;
-uniform mat4 uVP; uniform vec4 uHide; ${LIGHT}
-out vec3 vC, vP;
+uniform mat4 uVP; uniform vec4 uHide; uniform vec3 uYou; ${LIGHT}
+out vec3 vC, vP; flat out float vThin;
 void main() {
   ${TREE}
   // One that's right in the camera's face shrinks out of the way.
@@ -260,10 +260,17 @@ void main() {
   // Light coming through the needles from behind.
   vC += col * mix(onGreen(uSunCol), uSunCol, white) * vis * pow(max(dot(-e, uSun), 0.), 5.) * 1.4 * (1. - white * .6);
   vP = p;
+  // One that's between you and the camera goes thin enough to see through.
+  vec2 way = uYou.xy - uHide.xz, off = aT.xz - uHide.xz;
+  float along = dot(off, way) / max(dot(way, way), .01);
+  vThin = uYou.z * step(0., along) * (1. - smoothstep(.93, 1.05, along)) * (1. - smoothstep(1.6, 3.6, distance(off, way * along)));
   gl_Position = uVP * vec4(p, 1.);
 }`, `
-in vec3 vC, vP; ${LIGHT} out vec4 o;
-void main() { o = show(haze(vC, vP), 1.); }`],
+in vec3 vC, vP; flat in float vThin; ${LIGHT} out vec4 o;
+void main() {
+  if (vThin > .02) { vec2 q = mod(floor(gl_FragCoord.xy), 4.), r = mod(q, 2.), g = floor(q * .5); if ((r.x == r.y ? r.x * 4. : 8. + r.x * 4.) + (g.x == g.y ? g.x : 2. + g.x) < vThin * 13.5) discard; }
+  o = show(haze(vC, vP), 1.);
+}`],
 
   mesh: [`
 in vec3 aP; in vec3 aN; in vec4 aC; in vec4 aM0, aM1, aM2, aTint;
@@ -390,11 +397,12 @@ void main() {
   if (vK < .5) { float w = textureLod(uNoise, vU * .16 + vP.xz * .37, 0.).r; a = (1. - smoothstep(.1, 1., r)) * smoothstep(.12, .62, w + .35 - r * .45); }   // a puff of snow
   else if (vK < 1.5) a = 1. - smoothstep(.45, .95, r);                                     // a flake
   else if (vK < 2.5) { a = (1. - smoothstep(.62, 1., r)) * smoothstep(.42, .62, r); }      // a ring
+  else if (vK > 3.5) a = 1. - smoothstep(.25, 1., r);                                      // a spark
   else { float g = atan(vU.y, vU.x), p = abs(sin(g * 3.)); a = (1. - smoothstep(.12, .2, p * r)) * (1. - smoothstep(.8, .95, r)); a = max(a, 1. - smoothstep(.18, .3, r)); }   // a snowflake
   if (a < .01) discard;
   vec3 c = lin(vC.rgb);
   if (vK < 1.5) { float vis = shadeAt(vP.xz).x * (vK < .5 ? .25 + .75 * farShadow(vP + uSun * 2.) : 1.), b = pow(max(dot(normalize(vP - uCam), uSun), 0.), 4.); c = c * .9 * (uSkyCol * .8 + uBounce * .3 + uSunCol * vis * (.5 + b * .9) + lamp(vP, normalize(uCam - vP)) * .7); }
-  else c *= 2.2;
+  else c *= vK > 3.5 ? 2.6 : 2.2;
   o = show(c, vC.a * a);
 }`],
 
