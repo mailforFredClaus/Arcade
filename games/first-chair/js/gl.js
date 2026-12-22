@@ -14,6 +14,9 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 // ---- matrices (4x4, column-major) ---------------------------------------------
 
+import { PRE, SRC, POST, PLACE } from './shaders.js';
+import { shadowOver, hollows, pack, grain } from './shade.js';
+
 export const M = {
   mul(a, b, out = new Float32Array(16)) {
     for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
@@ -78,8 +81,9 @@ export class Shape {
       const l = Math.hypot(...n) || 1;
       n = [n[0] / l, n[1] / l, n[2] / l];
     }
-    const k = c ? (typeof c === 'string' ? rgb(c) : c) : [1, 1, 1];
-    this.v.push({ p, n, c: k, t: c ? 1 : 0 });
+    // { k, t } is a colour laid over the tint, t of the way.
+    const over = c?.k ? c.t : c ? 1 : 0, h = c?.k || c || '#ffffff', k = typeof h === 'string' ? rgb(h) : h;
+    this.v.push({ p, n, c: k, t: over });
     return this.v.length - 1;
   }
   quad(a, b, c, d, col) {
@@ -121,6 +125,45 @@ export class Shape {
     }
     return this;
   }
+  // Rings stacked up y, joined smoothly: [height, half width, half depth, how
+  // round the corners are, colour from here to the next].
+  loft(rings, n = 3, col = null, close = true) {
+    const at = ([y, w, d, c], q, i) => { const a = (q + i / n) * Math.PI / 2, m = (q + .5) * Math.PI / 2; return [Math.sign(Math.sin(m)) * (w - c) + Math.sin(a) * c, y, Math.sign(Math.cos(m)) * (d - c) + Math.cos(a) * c, a]; };
+    const lean = rings.map((_, j) => { const f = (a, b) => (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-4 ? [b[0] - a[0], a[1] - b[1]] : null), p = f(rings[j - 1], rings[j]), q = f(rings[j], rings[j + 1]), t = [0, 0]; for (const v of [p, q]) if (v) { const l = Math.hypot(...v); t[0] += v[0] / l; t[1] += v[1] / l; } const l = Math.hypot(...t) || 1; return [t[0] / l, t[1] / l]; });
+    for (let j = 0; j < rings.length - 1; j++) {
+      const A = rings[j], B = rings[j + 1], c = A[4] === undefined ? col : A[4], g = [];
+      if (A[0] === B[0] && A[1] === B[1]) continue;
+      for (let q = 0; q < 4; q++) for (let i = 0; i <= n; i++) for (const [R, L] of [[A, lean[j]], [B, lean[j + 1]]]) { const [x, y, z, a] = at(R, q, i); g.push(this.vert([x, y, z], [Math.sin(a) * L[0], L[1], Math.cos(a) * L[0]], c)); }
+      const m = g.length / 2;
+      for (let i = 0; i < m; i++) { const k = (i + 1) % m; this.i.push(g[i * 2], g[k * 2], g[i * 2 + 1], g[k * 2], g[k * 2 + 1], g[i * 2 + 1]); }
+    }
+    if (close) for (const [R, up] of [[rings[0], -1], [rings.at(-1), 1]]) {
+      const c = R[4] === undefined ? col : R[4], o = this.vert([0, R[0], 0], [0, up, 0], c), e = [];
+      for (let q = 0; q < 4; q++) for (let i = 0; i <= n; i++) e.push(this.vert(at(R, q, i).slice(0, 3), [0, up, 0], c));
+      e.forEach((v, i) => { const w = e[(i + 1) % e.length]; up > 0 ? this.i.push(o, v, w) : this.i.push(o, w, v); });
+    }
+    return this;
+  }
+  // The same, but round: [height, radius, colour], flattened by `flat` in z.
+  turn(rings, n = 12, col = null, flat = 1) {
+    const P = rings.map(([y, r]) => [y, r]), nn = P.map((_, j) => { let a = 0, b = 0; for (const [p, q] of [[P[j - 1], P[j]], [P[j], P[j + 1]]]) if (p && q) { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > 1e-5) { a += (q[0] - p[0]) / l; b += (p[1] - q[1]) / l; } } const l = Math.hypot(a, b) || 1; return [a / l, b / l]; });
+    for (let j = 0; j < P.length - 1; j++) {
+      if (P[j][0] === P[j + 1][0] && P[j][1] === P[j + 1][1]) continue;
+      const c = rings[j][2] === undefined ? col : rings[j][2], g = [];
+      for (let i = 0; i <= n; i++) for (const k of [j, j + 1]) { const a = i / n * Math.PI * 2, x = Math.sin(a), z = Math.cos(a), m = [x * nn[k][0], nn[k][1], z * nn[k][0] / flat], l = Math.hypot(...m) || 1; g.push(this.vert([x * P[k][1], P[k][0], z * P[k][1] * flat], m.map((v) => v / l), c)); }
+      for (let i = 0; i < n; i++) { const a = i * 2; this.i.push(g[a], g[a + 2], g[a + 1], g[a + 2], g[a + 3], g[a + 1]); }
+    }
+    return this;
+  }
+  // A tube from one point to another.
+  bar(a, b, r, col, n = 6) {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), y = d.map((v) => v / l), x0 = Math.abs(y[1]) > .95 ? [1, 0, 0] : [y[2], 0, -y[0]], xl = Math.hypot(...x0), x = x0.map((v) => v / xl);
+    const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], was = this.m;
+    this.m = new Float32Array([...x, 0, ...y, 0, ...z, 0, ...a, 1]);
+    this.cone(0, 0, 0, l, r, r, n, col);
+    this.m = was;
+    return this;
+  }
   ball(x, y, z, rx, ry, rz, col, n = 12, from = 0, to = 1) {
     const rows = Math.max(3, Math.round(n / 2)), g = [];
     for (let j = 0; j <= rows; j++) {
@@ -139,304 +182,19 @@ export class Shape {
   }
 }
 
-// ---- shaders --------------------------------------------------------------------
-
-const HEAD = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow;
-`;
-const LIGHT = `
-uniform vec3 uCam, uSun, uSunCol, uSkyCol, uFogCol, uGlow;
-uniform float uFog, uTime, uNight;
-uniform mat4 uShadowM;
-uniform float uShadowOn;
-uniform sampler2DShadow uShadow;
-float shadowAt(vec3 p) {
-  if (uShadowOn < .5) return 1.;
-  vec4 s = uShadowM * vec4(p, 1.);
-  vec3 q = s.xyz * .5 + .5;
-  vec2 e = abs(q.xy - .5);
-  float edge = smoothstep(.42, .495, max(e.x, e.y));
-  if (edge >= 1. || q.z > 1.) return 1.;
-  vec2 t = vec2(.6 / 2048.);
-  float v = texture(uShadow, vec3(q.xy + t * vec2(-1, -1), q.z)) + texture(uShadow, vec3(q.xy + t * vec2(1, -1), q.z))
-    + texture(uShadow, vec3(q.xy + t * vec2(-1, 1), q.z)) + texture(uShadow, vec3(q.xy + t * vec2(1, 1), q.z));
-  return mix(v * .25, 1., edge);
-}
-float clouds(vec2 p) {
-  p = p * .0011 + uTime * .004;
-  float a = sin(p.x * 1.3 + sin(p.y * 1.7)) * sin(p.y * 1.1 + 1.6 * sin(p.x * .7)) + .5 * sin(p.x * 3.1 + p.y * 2.3) * sin(p.y * 2.9 - p.x);
-  return 1. - .34 * smoothstep(.12, .8, a);
-}
-vec3 haze(vec3 c, vec3 p) {
-  vec3 d = p - uCam;
-  float l = length(d);
-  float k = 1. - exp(-l * uFog);
-  float g = pow(max(dot(d / l, uSun), 0.), 6.);
-  return mix(c, mix(uFogCol, uGlow, g * .55), k);
-}
-`;
-const GROUND = `
-uniform sampler2D uH, uFH, uSurf;
-uniform vec4 uGrid;   // half width, half depth, step, half width of the far map
-uniform vec2 uFar;    // far step, 1
-float bs(sampler2D t, vec2 uv) {
-  ivec2 n = textureSize(t, 0);
-  vec2 c = clamp(floor(uv + .5), vec2(1), vec2(n) - 2.);
-  vec2 f = clamp(uv - c, -.5, .5);
-  vec2 w0 = .5 * (.5 - f) * (.5 - f), w1 = .75 - f * f, w2 = .5 * (.5 + f) * (.5 + f);
-  ivec2 i = ivec2(c);
-  #define H(a, b) texelFetch(t, i + ivec2(a, b), 0).r
-  return w0.y * (w0.x * H(-1, -1) + w1.x * H(0, -1) + w2.x * H(1, -1)) + w1.y * (w0.x * H(-1, 0) + w1.x * H(0, 0) + w2.x * H(1, 0)) + w2.y * (w0.x * H(-1, 1) + w1.x * H(0, 1) + w2.x * H(1, 1));
-}
-float inside(vec2 p) { return smoothstep(0., 1., min(uGrid.x - abs(p.x), uGrid.y - abs(p.y)) / 240.); }
-vec2 surfUV(vec2 p) { return p / (uGrid.xy * 2. + uGrid.z) + .5; }
-float land(vec2 p, float k) {
-  float y = 0.;
-  if (k > 0.) y = k * bs(uH, (p + uGrid.xy) / uGrid.z);
-  if (k < 1.) y += (1. - k) * bs(uFH, (p + uGrid.w) / uFar.x);
-  return y;
-}
-float bumps(vec2 p, float groom, float mogul) {
-  return mogul * .34 * sin((p.x + p.y * .35) * .66) * sin((p.y - p.x * .35) * .66)
-    + (1. - groom) * .55 * sin(p.x * .13 + 1.7 * sin(p.y * .031)) * sin(p.y * .117 + 1.3 * sin(p.x * .027));
-}
-`;
-
-const SRC = {
-  ground: [`
-in vec2 aP; in vec3 aNode;
-uniform mat4 uVP; uniform vec3 uEye; uniform float uAlt, uK;
-${GROUND}
-out vec3 vP; out float vK, vD;
-void main() {
-  float size = aNode.z;
-  vec2 g = aP * 16.;
-  vec2 p = aNode.xy + aP * size;
-  float d = length(vec3(p - uEye.xz, uAlt)), far = uK * size * 2.;
-  float m = smoothstep(.72, .97, d / far);
-  p = aNode.xy + (g - fract(g * .5) * 2. * m) * size / 16.;
-  float dd = length(vec3(p - uEye.xz, uAlt));
-  vK = inside(p);
-  float y = land(p, vK), f = 1. - smoothstep(180., 300., dd);
-  if (f > 0. && vK > 0.) { vec4 s = textureLod(uSurf, surfUV(p), 0.); y += f * bumps(p, s.r, s.a); }
-  vP = vec3(p.x, y, p.y);
-  vD = dd;
-  gl_Position = uVP * vec4(vP, 1.);
-}`, `
-in vec3 vP; in float vK, vD;
-uniform sampler2D uSlope, uFSlope, uFSurf;
-uniform float uMap, uRock; uniform vec3 uWater;
-${LIGHT} ${GROUND.replace(/float bs[\s\S]*?\n}\n/, '').replace(/float land[\s\S]*?\n}\n/, '')}
-out vec4 o;
-float rnd(vec2 p) { p = fract(p * vec2(.1031, .11369)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x * 7.3); }
-float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1, 0)), f.x), mix(rnd(i + vec2(0, 1)), rnd(i + 1.), f.x), f.y); }
-void main() {
-  vec2 p = vP.xz;
-  vec4 s = vK > 0. ? texture(uSurf, surfUV(p)) : vec4(0, 1, 0, 0);
-  vec2 fuv = p / (uGrid.w * 2. + uFar.x) + .5;
-  vec4 fs = texture(uFSurf, fuv);
-  vec2 g = mix(texture(uFSlope, fuv).rg, vK > 0. ? texture(uSlope, surfUV(p)).rg : vec2(0), vK);
-  float steep = length(g), near = 1. - smoothstep(180., 300., vD);
-  if (near > 0.) {
-    float b = bumps(p, s.r, s.a), e = .35;
-    g += near * vec2(bumps(p + vec2(e, 0), s.r, s.a) - b, bumps(p + vec2(0, e), s.r, s.a) - b) / e;
-  }
-  float rough = noise(p * .9) - .5;
-  float close = 1. - smoothstep(30., 170., vD);
-  g += close * (1. - s.r) * .26 * vec2(rough, noise(p * .9 + 40.) - .5);
-  // Corduroy, running down the groomed trails.
-  float cord = 0., mid = s.g * 24.;
-  if (s.r > .3 && vD < 75.) cord = sin(mid * 9.5) * smoothstep(.45, .8, s.r) * (1. - smoothstep(.25, 1.1, fwidth(mid) * 9.5));
-  vec3 n = normalize(vec3(-g.x, 1., -g.y));
-  float nl = dot(n, uSun);
-  float sh = shadowAt(vP + n * .12);
-  if (uMap > .5) { n = normalize(vec3(-g.x * 1.5, 1., -g.y * 1.5)); nl = dot(n, uSun); }
-  float lit = smoothstep(-.05, .86, nl) * mix(.0, 1., sh) * clouds(p);
-  // Snow: warm in the sun, blue in the shade.
-  vec3 snow = mix(vec3(.90, .93, .985), vec3(.955, .97, 1.), s.r * .8);
-  vec3 c = snow * (uSkyCol + uSunCol * lit);
-  c *= 1. + cord * .035;
-  c *= 1. - .10 * (1. - abs(n.y)) ;
-  // A little sparkle close by.
-  if (vD < 34. && lit > .4) { vec2 q = p * 9., i = floor(q); float r = rnd(i); vec2 e = q - i - .5; c += step(.975, r) * (1. - smoothstep(.02, .2, length(e))) * (1. - vD / 34.) * .55 * pow(.5 + .5 * sin(r * 900. + dot(uCam.xz, vec2(2.7, 1.9)) + uTime), 3.); }
-  // Rock shows through where it's too steep to hold snow.
-  float tex = noise(p * .06) * .55 + noise(p * .21) * .3 + noise(vec2(p.x + p.y, vP.y * 2.4) * .16) * .3;
-  float rock = smoothstep(uRock, uRock + .3, steep + (tex - .58) * .9) * (1. - s.r);
-  vec3 stone = mix(vec3(.35, .35, .41), vec3(.56, .53, .53), noise(vec2(p.x * .05 + p.y * .03, vP.y * .28)));
-  c = mix(c, stone * (uSkyCol * .8 + uSunCol * lit), rock * .88);
-  // Forest: real trees close by, a dark fur of them further off.
-  float wood = mix(fs.g, s.b, vK), away = mix(1., smoothstep(220., 800., vD), vK);
-  away = max(away, uMap * .55);
-  float fur = noise(p * .085) * .6 + noise(p * .27) * .4;
-  float f = smoothstep(.28, .62, wood * .95 + (fur - .5) * .5) * away * (1. - rock * .7);
-  vec3 fir = mix(vec3(.09, .20, .21), vec3(.24, .40, .33), fur) * (uSkyCol * .8 + uSunCol * (.1 + 1.25 * lit * lit));
-  c = mix(c, fir, f * .9);
-  c *= 1. - .16 * smoothstep(.2, .8, wood) * (1. - away);
-  float water = mix(fs.r, 0., vK * .0);
-  if (water > .01) c = mix(c, uWater * (.55 + .5 * lit), smoothstep(.35, .65, water) * step(steep, .16));
-  // The game board: lift the colours a touch on the trail map.
-  c = mix(c, pow(c, vec3(.74)) * vec3(.99, 1.03, .98), uMap * .85);
-  o = vec4(haze(c, vP), 1.);
-}`],
-
-  tree: [`
-in vec3 aP; in vec3 aN; in vec4 aC; in vec4 aT;
-uniform mat4 uVP; uniform vec3 uHide; ${LIGHT.replace(/float shadowAt[\s\S]*?\n}\n/, '')}
-out vec3 vC, vP;
-void main() {
-  float r = fract(aT.x * .713 + aT.z * .417) * 6.283, c = cos(r), s = sin(r);
-  float k = aT.w * mix(1., smoothstep(2.2, 6.5, distance(aT.xz, uHide.xz)), uHide.y);
-  vec3 p = aP * vec3(k * .62 + .8 * min(k, 1.), k, k * .62 + .8 * min(k, 1.));
-  p = vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s);
-  vec3 n = vec3(aN.x * c + aN.z * s, aN.y, aN.z * c - aN.x * s);
-  p.xz += .012 * aP.y * k * sin(uTime * 1.3 + aT.xz * .12);
-  p += aT.xyz;
-  float v = fract(aT.x * 3.17 + aT.z * 1.91);
-  vec3 col = aC.rgb * (.84 + .32 * v);
-  float lit = smoothstep(-.35, .75, dot(n, uSun)) * clouds(aT.xz) * (.5 + .5 * smoothstep(0., .5, aP.y));
-  vC = col * (uSkyCol * (.72 + .28 * n.y) + uSunCol * lit);
-  vP = p;
-  gl_Position = uVP * vec4(p, 1.);
-}`, `
-in vec3 vC, vP; ${LIGHT} out vec4 o;
-void main() { o = vec4(haze(vC, vP), 1.); }`],
-
-  mesh: [`
-in vec3 aP; in vec3 aN; in vec4 aC; in vec4 aM0, aM1, aM2, aTint;
-uniform mat4 uVP; uniform float uFat;
-out vec3 vN, vC, vP; out float vGlow;
-void main() {
-  vec4 q = vec4(aP, 1.);
-  vec3 p = vec3(dot(aM0, q), dot(aM1, q), dot(aM2, q));
-  // Stretching a model one way tilts its normals the other.
-  vec3 k = vec3(dot(vec3(aM0.x, aM1.x, aM2.x), vec3(aM0.x, aM1.x, aM2.x)), dot(vec3(aM0.y, aM1.y, aM2.y), vec3(aM0.y, aM1.y, aM2.y)), dot(vec3(aM0.z, aM1.z, aM2.z), vec3(aM0.z, aM1.z, aM2.z)));
-  vec3 m = aN / max(k, vec3(1e-6));
-  vN = normalize(vec3(dot(aM0.xyz, m), dot(aM1.xyz, m), dot(aM2.xyz, m)));
-  p += vN * uFat;
-  vC = mix(aTint.rgb, aC.rgb, aC.a);
-  vGlow = aTint.a;
-  vP = p;
-  gl_Position = uVP * vec4(p, 1.);
-}`, `
-in vec3 vN, vC, vP; in float vGlow; uniform float uFat;
-${LIGHT} out vec4 o;
-void main() {
-  if (uFat > 0.) { o = vec4(haze(vec3(.09, .11, .2), vP), 1.); return; }
-  vec3 n = normalize(vN), e = normalize(uCam - vP);
-  float sh = shadowAt(vP + n * .1);
-  float nl = dot(n, uSun);
-  float lit = (smoothstep(-.02, .12, nl) * .62 + smoothstep(.35, .6, nl) * .38) * mix(.12, 1., sh) * clouds(vP.xz);
-  vec3 c = vC * (uSkyCol * (.8 + .25 * n.y) + uSunCol * lit);
-  c += (uSkyCol * .5) * pow(1. - max(dot(n, e), 0.), 3.) * .7;
-  c = mix(c, vC * 1.25, vGlow);
-  o = vec4(haze(c, vP), 1.);
-}`],
-
-  depthTree: [`
-in vec3 aP; in vec4 aT; uniform mat4 uVP;
-void main() {
-  float r = fract(aT.x * .713 + aT.z * .417) * 6.283, c = cos(r), s = sin(r), k = aT.w;
-  vec3 p = aP * vec3(k * .62 + .8 * min(k, 1.), k, k * .62 + .8 * min(k, 1.));
-  gl_Position = uVP * vec4(vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s) + aT.xyz, 1.);
-}`, 'void main() {}'],
-  depthMesh: [`
-in vec3 aP; in vec4 aM0, aM1, aM2; uniform mat4 uVP;
-void main() { vec4 q = vec4(aP, 1.); gl_Position = uVP * vec4(dot(aM0, q), dot(aM1, q), dot(aM2, q), 1.); }`, 'void main() {}'],
-
-  sky: [`
-out vec2 vP;
-void main() { vP = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1.; gl_Position = vec4(vP, .99999, 1.); }`, `
-in vec2 vP; uniform mat4 uInv; uniform vec3 uTop, uMid; uniform float uCloud;
-${LIGHT} out vec4 o;
-float rnd(vec2 p) { p = fract(p * vec2(.1031, .11369)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x * 7.3); }
-float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1, 0)), f.x), mix(rnd(i + vec2(0, 1)), rnd(i + 1.), f.x), f.y); }
-void main() {
-  vec4 q = uInv * vec4(vP, 1., 1.);
-  vec3 d = normalize(q.xyz / q.w - uCam);
-  float h = max(d.y, 0.);
-  vec3 c = mix(uFogCol, uMid, smoothstep(0., .16, h));
-  c = mix(c, uTop, smoothstep(.1, .7, h));
-  float s = max(dot(d, uSun), 0.);
-  c = mix(c, uGlow, pow(s, 6.) * .5 * (1. - h));
-  c += uSunCol * (smoothstep(.9985, .9992, s) * 1.6 + pow(s, 90.) * .45);
-  if (uNight > .5) { vec2 g = floor(vec2(atan(d.x, d.z) * 160., d.y * 190.)); float r = rnd(g); c += step(.9965, r) * (.35 + .65 * rnd(g + 7.)) * smoothstep(.03, .25, h); }
-  if (d.y > .02) {
-    vec2 u = d.xz / (d.y + .13) * 1.1 + uTime * .006;
-    float n = noise(u * 1.3) * .5 + noise(u * 2.9 + 5.) * .28 + noise(u * 6.1) * .15 + noise(u * 13.) * .07;
-    float k = smoothstep(.62 - uCloud * .42, .86 - uCloud * .4, n) * smoothstep(.02, .14, d.y);
-    vec3 puff = mix(uSkyCol * 1.05 + uSunCol * .25, uSkyCol + uSunCol * .62, smoothstep(.5, .9, n + s * .25));
-    c = mix(c, puff, k * .92);
-  }
-  o = vec4(c, 1.);
-}`],
-
-  ribbon: [`
-in vec4 aA, aB, aC;          // from (and how wide), to, colour
-uniform mat4 uVP; uniform vec2 uSize; uniform float uLift;
-out vec4 vC; out vec3 vP; out float vE;
-void main() {
-  vec4 a = uVP * vec4(aA.xyz, 1.), b = uVP * vec4(aB.xyz, 1.);
-  // An end that's behind you is brought round to just in front.
-  if (a.w < .3 && b.w > .3) a = mix(a, b, (.3 - a.w) / (b.w - a.w)); else if (b.w < .3 && a.w > .3) b = mix(b, a, (.3 - b.w) / (a.w - b.w));
-  float end = float(gl_VertexID >> 1), side = float(gl_VertexID & 1) * 2. - 1.;
-  vec2 d = (b.xy / max(b.w, .01) - a.xy / max(a.w, .01)) * uSize;
-  float l = length(d);
-  d = l > 1e-4 ? d / l : vec2(1, 0);
-  vec4 q = end > .5 ? b : a;
-  float w = aA.w > 0. ? aA.w : max(.8, -aA.w * uSize.y * 1.2 / max(q.w, .1));
-  q.xy += (vec2(-d.y, d.x) * side + d * (end * 2. - 1.) * .45) * w / uSize * q.w;
-  q.z -= uLift * q.w;
-  vC = aC; vE = side; vP = end > .5 ? aB.xyz : aA.xyz;
-  gl_Position = q;
-}`, `
-in vec4 vC; in vec3 vP; in float vE; ${LIGHT} uniform float uPlain; out vec4 o;
-void main() { o = vec4(uPlain > .5 ? vC.rgb : haze(vC.rgb * (uSkyCol + uSunCol * .6), vP), vC.a * (1. - smoothstep(.75, 1., abs(vE)))); }`],
-
-  sprite: [`
-in vec4 aA, aC; in float aK;
-uniform mat4 uVP; uniform vec2 uSize;
-out vec4 vC; out vec2 vU; out float vK;
-void main() {
-  vU = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
-  vec4 q = uVP * vec4(aA.xyz, 1.);
-  float px = aA.w * uSize.y / max(q.w, .1);
-  q.xy += vU * min(px, uSize.y * .35) / uSize * q.w;
-  vC = aC; vK = aK;
-  gl_Position = q;
-}`, `
-in vec4 vC; in vec2 vU; in float vK; ${LIGHT} out vec4 o;
-void main() {
-  float r = length(vU), a;
-  if (vK < .5) a = 1. - smoothstep(.25, 1., r);                                            // a puff
-  else if (vK < 1.5) a = 1. - smoothstep(.6, .95, r);                                      // a flake
-  else if (vK < 2.5) { a = (1. - smoothstep(.62, 1., r)) * smoothstep(.42, .62, r); }      // a ring
-  else { float g = atan(vU.y, vU.x), p = abs(sin(g * 3.)); a = (1. - smoothstep(.12, .2, p * r)) * (1. - smoothstep(.8, .95, r)); a = max(a, 1. - smoothstep(.18, .3, r)); }   // a snowflake
-  if (a < .01) discard;
-  o = vec4(vK > .5 ? vC.rgb : vC.rgb * (uSkyCol + uSunCol * .75), vC.a * a);
-}`],
-
-  track: [`
-in vec3 aP; in vec4 aC; uniform mat4 uVP; out vec4 vC; out vec3 vP;
-void main() { vC = aC; vP = aP; gl_Position = uVP * vec4(aP, 1.); gl_Position.z -= .0004 * gl_Position.w; }`, `
-in vec4 vC; in vec3 vP; ${LIGHT} out vec4 o; void main() { o = vec4(haze(vC.rgb, vP), vC.a); }`],
-
-  sign: [`
-in vec3 aP; in vec2 aU; uniform mat4 uVP; out vec2 vU; out vec3 vP;
-void main() { vU = aU; vP = aP; gl_Position = uVP * vec4(aP, 1.); }`, `
-in vec2 vU; in vec3 vP; uniform sampler2D uTex; ${LIGHT} out vec4 o;
-void main() { vec4 c = texture(uTex, vU); if (c.a < .4) discard; o = vec4(haze(c.rgb * min(vec3(1.1), uSkyCol + uSunCol * .55), vP), 1.); }`],
-};
-const PLACE = { aP: 0, aN: 1, aC: 2, aT: 3, aM0: 3, aM1: 4, aM2: 5, aTint: 6, aNode: 3, aA: 0, aB: 1, aK: 3, aU: 1 };
-
 // ---- light ------------------------------------------------------------------------
 
 // The sun really does come up in the east and go round by the south.
+// Low, as it is in winter. `sun`, `sky` and `snow` (what comes back up off the
+// ground) are amounts of light; the rest are colours as you'd see them.
 export const LIGHTS = {
-  morning: { sun: [.70, .56, .46], sunCol: [.60, .46, .26], sky: [.42, .52, .70], top: '#3f86d8', mid: '#a9d3f4', fog: '#dbe8f4', glow: '#ffe3b8', rgb: 1 },
-  noon: { sun: [-.25, .80, .55], sunCol: [.58, .50, .33], sky: [.41, .50, .69], top: '#2f78d6', mid: '#8cc6f5', fog: '#cfe4f6', glow: '#fff1d6' },
-  sunset: { sun: [-.88, .26, .39], sunCol: [.74, .38, .14], sky: [.38, .37, .58], top: '#3d4f9e', mid: '#e79a8c', fog: '#f3bfa0', glow: '#ffb35c' },
-  night: { sun: [-.4, .7, -.5], sunCol: [.22, .27, .38], sky: [.23, .30, .50], top: '#0d1a46', mid: '#26408a', fog: '#3a5594', glow: '#4a5f9a', night: 1 },
+  morning: { to: [.80, .40, .46], sun: [3.35, 2.42, 1.45], sky: [.29, .40, .78], snow: [.36, .35, .44], top: '#3a7fd0', mid: '#83bdee', fog: '#cfe0f0', glow: [2.3, 1.55, .85], mist: 1.1 },
+  noon: { to: [-.42, .62, .66], sun: [2.84, 2.46, 1.92], sky: [.27, .43, .84], snow: [.30, .35, .48], top: '#2367c4', mid: '#74b6f0', fog: '#c6dff4', glow: [1.9, 1.7, 1.4], mist: .45 },
+  sunset: { to: [-.88, .27, .38], sun: [3.7, 1.75, .80], sky: [.40, .39, .74], snow: [.46, .30, .40], top: '#3f4c9c', mid: '#c98fb0', fog: '#f6bd97', glow: [3.2, 1.35, .5], mist: 1.0 },
+  night: { to: [-.45, .62, -.55], sun: [.27, .37, .66], sky: [.060, .098, .235], snow: [.06, .085, .16], top: '#060b26', mid: '#142457', fog: '#263f78', glow: [.10, .14, .28], mist: 1.4, night: 1 },
 };
+const lin = (c) => c.map((v) => (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4));
+const paint = (h) => lin(rgb(h)).map((v) => -Math.log(1 - Math.min(v, .985)));      // undoes the finish, so a colour comes out as given
 
 // ---- the stage ----------------------------------------------------------------------
 
@@ -445,16 +203,20 @@ const K = 2.3;
 
 export class Stage {
   constructor(canvas) {
-    const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    const gl = this.gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('This game needs WebGL 2');
     this.canvas = canvas;
     this.prog = {};
-    for (const [k, [v, f]] of Object.entries(SRC)) this.prog[k] = this.program(k, v, f);
+    // Light brighter than the screen can show needs a deeper canvas to paint on.
+    this.plain = !gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float');
+    for (const k of Object.keys(SRC)) this.need(k);
+    if (!this.plain) for (const k of Object.keys(POST)) this.need(k);
     this.shapes = {};
     this.queue = new Map();
     this.sprites = [];
     this.ribbons = [];
     this.scale = 1;
+    this.glow = true;
     this.shadows = true;
     this.farTrees = 1600;
     this.stats = { tris: 0, draws: 0 };
@@ -480,14 +242,22 @@ export class Stage {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
     gl.bindVertexArray(null);
+    this.noise = this.texture(null, 256, 256, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, grain(), true);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     this.setLight('noon', 'clear');
   }
+
+  // Each shader comes in two kinds: the deep one, and a plain one that goes
+  // straight to the screen, for when that's all a tablet can manage.
+  need(name) { const k = name + (this.plain ? '-' : ''); return this.prog[k] ||= this.program(name, ...(SRC[name] || POST[name])); }
 
   program(name, v, f) {
     const gl = this.gl, p = gl.createProgram(), attrs = [...v.matchAll(/in \w+ ([^;]+);/g)].flatMap((m) => m[1].split(',').map((s) => s.trim()));
     for (const [type, src] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) {
       const s = gl.createShader(type);
-      gl.shaderSource(s, HEAD + src);
+      gl.shaderSource(s, PRE(this.plain) + src);
       gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`${name}: ${gl.getShaderInfoLog(s)}`);
       gl.attachShader(p, s);
@@ -527,18 +297,22 @@ export class Stage {
     this.groundN = ix.length;
   }
 
+  // Two shadow maps: a sharp one round the skier, and a wide one of the woods
+  // that's only painted again once you've gone some way.
   setupShadow() {
-    const gl = this.gl, S = 2048;
-    this.shadowTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, S, S);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    this.shadowFB = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFB);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTex, 0);
-    gl.drawBuffers([gl.NONE]);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.shadowSize = S;
+    const gl = this.gl, S = this.shadowSize = 2048;
+    const make = () => {
+      const tex = gl.createTexture(), fb = gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, S, S);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+      gl.drawBuffers([gl.NONE]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return { tex, fb, m: new Float32Array(16), at: null, n: 0 };
+    };
+    this.close = make(); this.wide = make();
   }
 
   // ---- models ----
@@ -596,7 +370,10 @@ export class Stage {
   setMountain(m) {
     const gl = this.gl, T = this.tex || {};
     this.m = m;
-    const slopes = (H, w, h, s) => {
+    const slopes = (H0, w, h, s) => {
+      // Smoothed a little first: the survey is in steps, and the light finds them.
+      const H = new Float32Array(H0);
+      for (const d of [1, w]) { const P = H.slice(); for (let k = d; k < P.length - d; k++) H[k] = P[k] * .5 + (P[k - d] + P[k + d]) * .25; }
       const o = new Float32Array(w * h * 2);
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
         const k = j * w + i, l = i ? 1 : 0, r = i < w - 1 ? 1 : 0, u = j ? w : 0, d = j < h - 1 ? w : 0;
@@ -613,22 +390,45 @@ export class Stage {
       fslope: this.texture(T.fslope, fn, fn, gl.RG16F, gl.RG, gl.FLOAT, slopes(m.FH, fn, fn, m.far), true),
       surf: this.texture(T.surf, m.sw, m.sh, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m.surf, true),
       fsurf: this.texture(T.fsurf, fn, fn, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fs, true),
+      mid: this.texture(T.mid, m.sw, m.sh, gl.R16F, gl.RED, gl.FLOAT, m.mid, true),
+      shade: T.shade, fshade: T.fshade,
     };
+    this.open = hollows(m.H, m.nx, m.nz, 5, .045);
+    this.fopen = hollows(m.FH, fn, fn, 2, .0042);
+    this.lowest = m.low - m.base;
+    this.shone = null;
+    this.shine();
     for (const c of this.woods?.values() || []) if (c.buf) gl.deleteBuffer(c.buf), c.vaos.forEach((v) => gl.deleteVertexArray(v));
     this.woods = new Map();
     this.nodeY = new Map();
   }
 
   setLight(time, sky = 'clear') {
-    const L = LIGHTS[time], n = Math.hypot(...L.sun), grey = sky === 'snow' ? 1 : sky === 'cloudy' ? .45 : 0;
-    const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), d = L.night ? .28 : time === 'sunset' ? .8 : 1;
-    const flat = L.night ? [.25, .34, .56] : [.80 * d, .85 * d, .92 * d];
+    const L = LIGHTS[time], n = Math.hypot(...L.to), grey = sky === 'snow' ? 1 : sky === 'cloudy' ? .55 : 0, mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+    const much = L.night ? .22 : time === 'sunset' ? .72 : 1, dull = (h) => paint(h).map((v) => v * much);
     this.light = {
-      sun: L.sun.map((v) => v / n), night: L.night || 0,
-      sunCol: L.sunCol.map((v) => v * (1 - grey * .78)), sky: mix(L.sky, L.night ? [.30, .38, .60] : [.70 * d, .75 * d, .84 * d], grey * .8),
-      top: mix(rgb(L.top), flat, grey * .8), mid: mix(rgb(L.mid), flat, grey * .9), fog: mix(rgb(L.fog), flat, grey), glow: mix(rgb(L.glow), flat, grey),
-      density: sky === 'snow' ? 1 / 900 : sky === 'cloudy' ? 1 / 11000 : 1 / 21000, cloud: sky === 'snow' ? 1 : sky === 'cloudy' ? .8 : .22,
+      sun: L.to.map((v) => v / n), night: L.night || 0,
+      sunCol: L.sun.map((v) => v * (1 - grey * .84)), sky: mix(L.sky, [.86 * much, .95 * much, 1.12 * much], grey * .85), snow: mix(L.snow, [.60 * much, .64 * much, .72 * much], grey * .8),
+      top: mix(paint(L.top), dull('#b9c6d6'), grey * .8), mid: mix(paint(L.mid), dull('#d3dce6'), grey * .9), fog: mix(paint(L.fog), dull('#dde4ec'), grey), glow: mix(L.glow, dull('#e8ecf0'), grey),
+      mist: L.mist * (1 - grey * .5), density: sky === 'snow' ? 1 / 1000 : sky === 'cloudy' ? 1 / 13000 : 1 / 27000, cloud: sky === 'snow' ? 1 : sky === 'cloudy' ? .8 : .2,
     };
+    if (this.m) this.shine();
+  }
+
+  // Which slopes the sun gets to. The far mountains are done first, so that
+  // their shadows can fall across the near ones.
+  shine() {
+    const gl = this.gl, m = this.m, to = this.light.sun, key = `${m.id},${to}`, fn = m.fn;
+    if (this.shone === key) return;
+    this.shone = key;
+    this.wide.at = null;
+    const F = shadowOver(m.FH, fn, fn, m.far, to);
+    const N = shadowOver(m.H, m.nx, m.nz, m.step, to, (i, j) => {
+      const x = clamp((i * m.step - m.w + m.farW) / m.far, 0, fn - 1.01), z = clamp((j * m.step - m.d + m.farW) / m.far, 0, fn - 1.01), a = x | 0, b = z | 0, f = x - a, g = z - b, k = b * fn + a;
+      return (F[k] * (1 - f) + F[k + 1] * f) * (1 - g) + (F[k + fn] * (1 - f) + F[k + fn + 1] * f) * g - 12;
+    });
+    this.tex.shade = this.texture(this.tex.shade, m.nx, m.nz, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, pack(m.H, N, this.open, 7), true);
+    this.tex.fshade = this.texture(this.tex.fshade, fn, fn, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, pack(m.FH, F, this.fopen, 45), true);
   }
 
   // ---- forest ----
@@ -729,13 +529,15 @@ export class Stage {
   // ---- drawing ----
 
   resize() {
-    const c = this.canvas, dpr = Math.min(devicePixelRatio || 1, 2) * this.scale, w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+    // Never more than about 2.8 million points: past that nobody can see the
+    // difference, but a tablet can feel it.
+    const c = this.canvas, d = Math.min(devicePixelRatio || 1, 2), dpr = Math.min(d, Math.sqrt(2.8e6 / (c.clientWidth * c.clientHeight || 1))) * this.scale, w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     return [w, h];
   }
 
   use(name, vp = this.vp) {
-    const gl = this.gl, { p, u } = this.prog[name], L = this.light;
+    const gl = this.gl, { p, u } = this.need(name), L = this.light;
     gl.useProgram(p);
     if (u.uVP) gl.uniformMatrix4fv(u.uVP, false, vp);
     if (u.uCam) gl.uniform3fv(u.uCam, this.eye);
@@ -747,12 +549,17 @@ export class Stage {
     if (u.uFog) gl.uniform1f(u.uFog, L.density * (this.mapView ? .35 : 1));
     if (u.uTime) gl.uniform1f(u.uTime, this.time);
     if (u.uNight) gl.uniform1f(u.uNight, L.night);
+    if (u.uBounce) gl.uniform3fv(u.uBounce, L.snow);
+    if (u.uMist) { gl.uniform1f(u.uMist, this.mapView ? L.mist * .4 : L.mist); gl.uniform1f(u.uLow, this.lowest); }
+    if (u.uMap) gl.uniform1f(u.uMap, this.mapView ? 1 : 0);
+    if (u.uGrid) { gl.uniform4f(u.uGrid, this.m.w, this.m.d, this.m.step, this.m.farW); gl.uniform2f(u.uFar, this.m.far, 1); }
+    if (u.uLampAt) { gl.uniform3fv(u.uLampAt, this.lamp.at); gl.uniform3fv(u.uLampTo, this.lamp.to); }
+    if (u.uShade) { gl.uniform1i(u.uShade, 9); gl.uniform1i(u.uFShade, 10); }
+    if (u.uNoise) gl.uniform1i(u.uNoise, 7);
     if (u.uSize) gl.uniform2f(u.uSize, this.size[0], this.size[1]);
-    if (u.uShadow) {
-      gl.uniform1i(u.uShadow, 6);
-      gl.uniformMatrix4fv(u.uShadowM, false, this.shadowM);
-      gl.uniform1f(u.uShadowOn, this.shadows && !this.mapView ? 1 : 0);
-    }
+    if (u.uShadow) { gl.uniform1i(u.uShadow, 6); gl.uniformMatrix4fv(u.uShadowM, false, this.close.m); }
+    if (u.uShadow2) { gl.uniform1i(u.uShadow2, 8); gl.uniformMatrix4fv(u.uShadowM2, false, this.wide.m); }
+    if (u.uShadowOn) gl.uniform1f(u.uShadowOn, this.shadows && !this.mapView ? 1 : 0);
     return u;
   }
 
@@ -774,6 +581,7 @@ export class Stage {
     this.time = time;
     this.eye = view.eye;
     this.mapView = !!view.map;
+    this.lamp = view.lamp || { at: [0, -9999, 0], to: [0, -1, 0] };
     this.stats = { tris: 0, draws: 0 };
     this.alt = Math.max(0, view.eye[1] - m.land(clamp(view.eye[0], -m.farW + 400, m.farW - 400), clamp(view.eye[2], -m.farW + 400, m.farW - 400))) * .9;
     this.vp = M.mul(M.perspective(view.fov, w / h, view.map ? 8 : .25, 42000, view.shift), M.lookAt(view.eye, view.at, view.up));
@@ -801,39 +609,48 @@ export class Stage {
           const c = this.wood(i * 4 + a, j * 4 + b, false);
           if (!c?.buf) continue;
           const e = Math.hypot(Math.max(c.x - ex, 0, ex - c.x - c.s), Math.max(c.z - ez, 0, ez - c.z - c.s), this.alt * .5);
-          near.push([e, c, e < 75 ? 0 : e < 400 ? 1 : 2, this.seen(c.x - 6, c.lo, c.z - 6, c.x + c.s + 6, c.hi, c.z + c.s + 6)]);
+          near.push([e, c, e < 48 ? 0 : e < 330 ? 1 : 2, this.seen(c.x - 6, c.lo, c.z - 6, c.x + c.s + 6, c.hi, c.z + c.s + 6)]);
         }
       }
       near.sort((a, b) => a[0] - b[0]);
     }
 
-    // Shadows, from the sun, of everything close to the skier.
-    const f = view.focus || view.at, L = this.light.sun, R = 95;
-    this.shadowM = this.shadowM || new Float32Array(16);
+    // Shadows: of everything close to the skier, and of the woods for a good
+    // way round.
     if (this.shadows && !view.map) {
-      const sv = M.lookAt([f[0] + L[0] * 300, f[1] + L[1] * 300, f[2] + L[2] * 300], f);
-      M.mul(M.ortho(R, R, 1, 700), sv, this.shadowM);
-      // Move in whole texels, so edges don't crawl.
-      const t = 2 / this.shadowSize, o = M.point(this.shadowM, 0, 0, 0);
-      this.shadowM[12] += Math.round(o[0] / t) * t - o[0];
-      this.shadowM[13] += Math.round(o[1] / t) * t - o[1];
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFB);
-      gl.viewport(0, 0, this.shadowSize, this.shadowSize);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const f = view.focus || view.at, L = this.light.sun, W = this.wide;
+      const cast = (S, c, R, deep, fn) => {
+        const back = deep * .45, sv = M.lookAt([c[0] + L[0] * back, c[1] + L[1] * back, c[2] + L[2] * back], c);
+        M.mul(M.ortho(R, R, 1, deep), sv, S.m);
+        // Move in whole texels, so edges don't crawl.
+        const t = 2 / this.shadowSize, o = M.point(S.m, 0, 0, 0);
+        S.m[12] += Math.round(o[0] / t) * t - o[0];
+        S.m[13] += Math.round(o[1] / t) * t - o[1];
+        gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb);
+        gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        fn(S.m);
+      };
       gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(2, 4);
       gl.disable(gl.CULL_FACE);
-      this.use('depthTree', this.shadowM);
-      for (const [d, c] of near) if (d < 150 && c.s < WIDE && Math.hypot(c.x + c.s / 2 - f[0], c.z + c.s / 2 - f[2]) < R + 100) this.drawWood(c, 1);
-      this.use('depthMesh', this.shadowM);
-      this.flushQueue(true);
+      gl.polygonOffset(2, 4);
+      cast(this.close, f, 78, 700, (m) => {
+        this.use('depthTree', m);
+        for (const [d, c] of near) if (d < 150 && c.s < WIDE && Math.hypot(c.x + c.s / 2 - f[0], c.z + c.s / 2 - f[2]) < 190) this.drawWood(c, 1);
+        this.use('depthMesh', m);
+        this.flushQueue(true);
+      });
+      const some = near.filter(([, c]) => c.s < WIDE && Math.hypot(c.x + c.s / 2 - f[0], c.z + c.s / 2 - f[2]) < 420);
+      if (!W.at || Math.hypot(W.at[0] - f[0], W.at[2] - f[2]) > 45 || (some.length > W.n && time - W.t > .4)) {
+        W.at = [...f]; W.n = some.length; W.t = time;
+        cast(W, f, 290, 1500, (m) => { this.use('depthTree', m); for (const [, c] of some) this.drawWood(c, 2); });
+      }
       gl.enable(gl.CULL_FACE);
       gl.disable(gl.POLYGON_OFFSET_FILL);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
-    gl.activeTexture(gl.TEXTURE6);
-    gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+    for (const [n, t] of [[6, this.close.tex], [7, this.noise], [8, this.wide.tex], [9, this.tex.shade], [10, this.tex.fshade], [11, this.tex.mid]]) { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); }
 
+    if (this.plain) gl.bindFramebuffer(gl.FRAMEBUFFER, null); else this.deep(w, h);
     gl.viewport(0, 0, w, h);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
@@ -842,7 +659,7 @@ export class Stage {
     let u = this.use('mesh');
     gl.uniform1f(u.uFat, 0);
     this.flushQueue();
-    gl.uniform1f(u.uFat, .014);
+    gl.uniform1f(u.uFat, .0095);
     for (const [name, q] of this.queue) if (this.shapes[name]?.line && q.length) {
       const s = this.shapes[name];
       gl.bindVertexArray(s.vao);
@@ -850,21 +667,23 @@ export class Stage {
     }
 
     u = this.use('tree');
-    gl.uniform3f(u.uHide, view.eye[0], view.map ? 0 : 1, view.eye[2]);
     gl.disable(gl.CULL_FACE);
-    for (const [, c, lod, ok = true] of near) if (ok) this.drawWood(c, lod);
+    let kind = -1;
+    for (const [, c, lod, ok = true] of near) if (ok) {
+      const k = lod < 2 ? 1 : 0;
+      if (k !== kind) gl.uniform4f(u.uHide, view.eye[0], view.map ? 0 : 1, view.eye[2], kind = k);
+      this.drawWood(c, lod);
+    }
     gl.enable(gl.CULL_FACE);
 
     u = this.use('ground');
     const T = this.tex, bind = (n, t, loc) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc, n); };
     bind(0, T.H, u.uH); bind(1, T.FH, u.uFH); bind(2, T.surf, u.uSurf); bind(3, T.slope, u.uSlope); bind(4, T.fslope, u.uFSlope); bind(5, T.fsurf, u.uFSurf);
-    gl.uniform4f(u.uGrid, m.w, m.d, m.step, m.farW);
-    gl.uniform2f(u.uFar, m.far, 1);
+    gl.uniform1i(u.uMid, 11);
     gl.uniform3fv(u.uEye, this.eye);
     gl.uniform1f(u.uAlt, this.alt); gl.uniform1f(u.uK, K);
-    gl.uniform1f(u.uMap, view.map ? 1 : 0);
-    gl.uniform1f(u.uRock, m.east ? 1.05 : .86);
-    gl.uniform3fv(u.uWater, ['heavenly', 'palisades', 'lutsen', 'alyeska'].includes(m.id) ? [.16, .42, .68] : [.66, .80, .92]);
+    gl.uniform1f(u.uRock, m.east ? 1.05 : .84);
+    gl.uniform3fv(u.uWater, ['heavenly', 'palisades', 'lutsen', 'alyeska'].includes(m.id) ? [.02, .12, .28] : [.46, .62, .78]);
     const nodes = this.squares();
     gl.bindVertexArray(this.groundVAO);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.nodeBuf);
@@ -922,9 +741,78 @@ export class Stage {
     gl.disable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(null);
+    if (!this.plain) this.finish(w, h, view);
     this.queue.clear();
     this.sprites.length = 0;
     this.ribbons.length = 0;
+  }
+
+  // ---- the finish ----
+
+  // The deep canvas: four samples a pixel, so edges are smooth.
+  deep(w, h) {
+    const gl = this.gl;
+    let D = this.canvas2;
+    if (!D || D.w !== w || D.h !== h) {
+      if (D) { D.rb.forEach((r) => gl.deleteRenderbuffer(r)); gl.deleteFramebuffer(D.ms); for (const t of [D.whole, ...D.small, D.rays]) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } }
+      const n = Math.min(4, Math.max(0, ...gl.getInternalformatParameter(gl.RENDERBUFFER, gl.R11F_G11F_B10F, gl.SAMPLES)));
+      const rb = [gl.R11F_G11F_B10F, gl.DEPTH_COMPONENT24].map((f) => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, f, w, h); return r; });
+      const ms = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, ms);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb[0]);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb[1]);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { this.plain = true; gl.bindFramebuffer(gl.FRAMEBUFFER, null); return; }
+      gl.activeTexture(gl.TEXTURE12);
+      const sheet = (w, h) => {
+        const tex = gl.createTexture(), fb = gl.createFramebuffer();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R11F_G11F_B10F, w, h);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        return { tex, fb, w, h };
+      };
+      const at = (k) => sheet(Math.max(2, w >> k), Math.max(2, h >> k));
+      D = this.canvas2 = { w, h, rb, ms, whole: sheet(w, h), small: [2, 3, 4, 5, 6].map(at), rays: at(2) };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, D.ms);
+  }
+
+  finish(w, h, view) {
+    const gl = this.gl, D = this.canvas2, tex = (n, t) => { gl.activeTexture(gl.TEXTURE12 + n); gl.bindTexture(gl.TEXTURE_2D, t.tex); };
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, D.ms);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, D.whole.fb);
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(this.quadVAO);
+    const go = (name, from, to, more) => {
+      const { p, u } = this.need(name);
+      gl.useProgram(p);
+      tex(0, from);
+      gl.uniform1i(u.uTex, 12);
+      if (u.uPx) gl.uniform2f(u.uPx, 1 / from.w, 1 / from.h);
+      more?.(u);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, to ? to.fb : null);
+      gl.viewport(0, 0, to ? to.w : w, to ? to.h : h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const B = D.small, L = this.light.sun, e = view.eye, q = M.point(this.vp, e[0] + L[0] * 5000, e[1] + L[1] * 5000, e[2] + L[2] * 5000);
+    let beams = 0;
+    if (this.glow) {
+      go('first', D.whole, B[0]);
+      if (q[3] > 0 && !view.map && !this.light.night) beams = clamp(1.7 - Math.max(Math.abs(q[0]), Math.abs(q[1])), 0, 1) * (1 - this.light.cloud * .7);
+      if (beams > 0) go('rays', B[0], D.rays, (u) => { gl.uniform2f(u.uAt, q[0] * .5 + .5, q[1] * .5 + .5); gl.uniform1f(u.uAmt, 1); });
+      for (let i = 1; i < B.length; i++) go('down', B[i - 1], B[i]);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      for (let i = B.length - 1; i > 0; i--) go('up', B[i], B[i - 1]);
+      gl.disable(gl.BLEND);
+    } else for (const t of [B[0]]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    tex(1, B[0]); tex(2, D.rays);
+    go('last', D.whole, null, (u) => { gl.uniform1i(u.uBloom, 13); gl.uniform1i(u.uRays, 14); gl.uniform1f(u.uAmt, beams); });
+    tex(0, D.whole);
+    gl.enable(gl.DEPTH_TEST);
+    gl.bindVertexArray(null);
   }
 
   // A picture with writing on it, for a sign: draw(ctx, w, h) paints it.

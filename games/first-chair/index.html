@@ -39,9 +39,11 @@
     <div class="map-top">
       <button class="round" id="mapBack" aria-label="Back to the country"></button>
       <div class="map-name"><b id="mapName"></b><span id="mapSky"></span></div>
+      <button class="go keep" id="keepBtn" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500l12 7.500-12 7.500z" fill="currentColor"/></svg><span>Keep skiing</span></button>
     </div>
     <div class="map-tools">
       <button class="chip" id="drawBtn"></button>
+      <button class="chip" id="youBtn" hidden>Where am I?</button>
       <button class="chip" id="viewBtn">Whole mountain</button>
       <button class="chip" id="skyBtn"></button>
       <button class="chip" id="timeBtn"></button>
@@ -62,6 +64,7 @@
       <button class="round" id="mapBtn" aria-label="Trail map"></button>
       <button class="round" id="pauseBtn" aria-label="Pause"></button>
     </div>
+    <button class="mini" id="miniBox" aria-label="Open the trail map"><canvas id="mini"></canvas><span id="miniSay"></span></button>
     <div class="gauge"><div class="speed"><b id="speed">0</b><span id="unit">mph</span></div><div class="stoke" id="stokeBox"><i id="stoke"></i><span>Boost</span></div></div>
     <div class="callout" id="callout"></div>
     <div class="notice" id="notice"></div>

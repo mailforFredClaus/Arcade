@@ -31,6 +31,9 @@ export class TrailMap {
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * .0016), e.offsetX, e.offsetY); }, o);
   }
 
+  // Close in on where you are. Slowly, if you're already looking.
+  closeIn(p, soft = false) { this.go = { ...this.go, x: p.x, z: p.z, dist: Math.min(this.go.dist, 2300) }; if (!soft) this.cam = { ...this.go }; }
+
   close() { this.abort.abort(); this.g.clearRect(0, 0, this.over.width, this.over.height); }
 
   // Like the map at the bottom of the lift: the base at the foot of the page,
@@ -291,6 +294,20 @@ export class TrailMap {
       if (o?.trail) { const n = this.names.find((k) => k.n === o.trail); if (n) tag(o, n.at, LEVELS[o.trail.level].mark, o.trail.name, LEVELS[o.trail.level].color, hot, true); }
       if (o?.lift) { const t = o.lift.towers[Math.floor(o.lift.towers.length / 2)]; tag(o, [t.x, t.y + t.tall, t.z], '', o.lift.name, '#e5372c', hot, true); }
     };
+    if (this.you) {
+      const { x, z, h: face, name } = this.you, at = [x, this.m.land(x, z) + 4, z], [px, py, d] = this.spot(at), [qx, qy] = this.spot([x + Math.sin(face) * 40, this.m.land(x + Math.sin(face) * 40, z + Math.cos(face) * 40) + 4, z + Math.cos(face) * 40]);
+      if (d > 0 && px > 0 && py > 0 && px < w && py < h) {
+        const beat = performance.now() / 1400 % 1;
+        g.fillStyle = `rgba(239,77,60,${.42 * (1 - beat)})`; g.beginPath(); g.arc(px, py, 16 + beat * 34, 0, 7); g.fill();
+        g.save(); g.translate(px, py); g.rotate(Math.atan2(qy - py, qx - px) + Math.PI / 2);
+        g.beginPath(); g.moveTo(0, -20); g.lineTo(14, 14); g.lineTo(0, 7); g.lineTo(-14, 14); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#ef4d3c'; g.fill(); g.restore();
+        used.push({ x: px - 24, y: py - 24, w: 48, h: 48 });
+        g.font = `800 ${big + 3}px "Barlow Condensed", sans-serif`;
+        const text = name ? `You're on ${name}` : "You're here", tw = g.measureText(text).width, b = { x: px - tw / 2 - 10, y: py + 28, w: tw + 20, h: big + 14 };
+        used.push(b);
+        g.fillStyle = '#ef4d3c'; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 8); g.fill(); g.fillStyle = '#fff'; g.fillText(text, b.x + 10, b.y + b.h / 2 + 1);
+      }
+    }
     say(this.picked, true);
     if (this.hover !== this.picked) say(this.hover, true);
     const most = clamp(Math.round(w * h / 15000 * clamp(4200 / this.cam.dist, .55, 1.5)), 14, 90);
