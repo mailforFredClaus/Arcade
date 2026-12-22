@@ -1,10 +1,13 @@
-// Honey Run: a small 3D renderer on WebGL. Everything is vertex-coloured
-// triangles (no textures): boxes are flat-shaded, round things smooth. Each
-// pixel is lit by a sun and the sky, with a rim of light round the edges
-// and a glint of gloss on shiny things, faded into the horizon by fog, and
-// bent down and sideways with distance so the line seems to roll away over
-// the hills. Shadows are the models themselves, squashed flat onto the
-// ground along the sunlight.
+// Honey Run: the 3D renderer, on WebGL 2. Every corner of every triangle
+// carries a colour and a place in one of the painted textures (textures.js):
+// the texture gives the bricks, planks and leaves, the colour gives the
+// season. Each pixel is lit by a sun that casts real shadows (a shadow map)
+// and by the sky; shiny things reflect the sky; and everything is faded into
+// the horizon by haze and bent down and sideways with distance, so the line
+// seems to roll away over the hills. Glows, dust, petals and the like are
+// "sprites": little pictures drawn last, all in one go.
+
+import { T, TILE } from './textures.js';
 
 // ---- matrices (4x4, column-major, as WebGL likes them) --------------------------------
 
@@ -49,6 +52,11 @@ export const M = {
     out[12] = x; out[13] = y; out[14] = z;
     return out;
   },
+  // The matrix that squeezes a box in front of a light (l r b t n f) into the
+  // cube a shadow map covers.
+  ortho(l, r, b, t, n, f) {
+    return new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1]);
+  },
   // Several in a row: chain(A, B, C) applies C first, then B, then A.
   chain(...ms) {
     let out = ms[0];
@@ -90,9 +98,9 @@ export function rgb(hex) {
   }
   return c;
 }
-export const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-export const shade = (c, k) => [Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k)];
 const asColor = (c) => (typeof c === 'string' ? rgb(c) : c);
+export const mix = (a, b, k) => ((a = asColor(a)), (b = asColor(b)), [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]);
+export const shade = (c, k) => ((c = asColor(c)), [Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k)]);
 
 // ---- building models -------------------------------------------------------------------
 
@@ -107,16 +115,63 @@ function normalMatrix(m) {
   return [A * k, B * k, C * k, (c * h - b * i) * k, (a * i - c * g) * k, (b * g - a * h) * k, (b * f - c * e) * k, (c * d - a * f) * k, (a * e - b * d) * k];
 }
 
-// Collects triangles: 9 numbers a corner (where, which way it faces, colour).
-// With smooth on, balls and the sides of columns are shaded round rather
-// than in facets.
+// How a corner is laid out in memory: where (3 floats), which way it faces
+// and how much it sways in the wind (4 signed bytes), its colour and how
+// much it glows (4 bytes), its place in the texture (2 shorts), and which
+// texture, how glossy, and how much light catches its edges (4 bytes).
+export const VERTEX = 28;
+const UV_UNIT = 1024;
+const byte = (v) => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
+
+// Collects triangles. What it's painting with (the texture, gloss, glow...)
+// is set by mat() or paint(), and stays until changed. With smooth on,
+// balls and the sides of columns are shaded round rather than in facets.
 export class Builder {
-  constructor() {
-    this.data = [];
+  constructor(room = 3000) {
+    this.count = 0;
+    this.alloc(room);
     this.stack = [];
     this.m = null; // a matrix applied to everything added (null: none)
     this.nm = null; // and the one for normals
     this.smooth = false;
+    this.layer = T.PLAIN;
+    this.per = 1; // metres to one repeat of the texture
+    this.gloss = 0;
+    this.emit = 0;
+    this.sway = 0;
+    this.rim = 0.25;
+    this.dim = 1; // darkens everything added (inside a tunnel)
+  }
+
+  alloc(room) {
+    const old = this.bytes;
+    this.room = room;
+    this.buf = new ArrayBuffer(room * VERTEX);
+    this.bytes = new Uint8Array(this.buf);
+    this.f32 = new Float32Array(this.buf);
+    this.i8 = new Int8Array(this.buf);
+    this.i16 = new Int16Array(this.buf);
+    if (old) this.bytes.set(old);
+  }
+
+  // What to paint with from here on. opts: gloss, emit, sway, rim, per.
+  mat(layer = T.PLAIN, opts = {}) {
+    this.layer = layer;
+    this.per = opts.per ?? TILE[layer] ?? 1;
+    this.gloss = opts.gloss ?? 0;
+    this.emit = opts.emit ?? 0;
+    this.sway = opts.sway ?? 0;
+    this.rim = opts.rim ?? 0.25;
+    return this;
+  }
+
+  // The same, but only for what's added inside fn.
+  paint(layer, opts, fn) {
+    const was = [this.layer, this.per, this.gloss, this.emit, this.sway, this.rim];
+    this.mat(layer, opts);
+    fn();
+    [this.layer, this.per, this.gloss, this.emit, this.sway, this.rim] = was;
+    return this;
   }
 
   // Everything added inside fn is moved by matrix m.
@@ -138,48 +193,80 @@ export class Builder {
     return this;
   }
 
-  // A triangle with a normal given at each corner.
-  triN(a, b, c, na, nb, nc, color) {
-    const col = asColor(color), m = this.m, q = this.nm;
+  // One corner.
+  vert(x, y, z, nx, ny, nz, col, u, v) {
+    if (this.count >= this.room) this.alloc(this.room * 2);
+    const m = this.m;
     if (m) {
-      a = M.point(m, a[0], a[1], a[2]);
-      b = M.point(m, b[0], b[1], b[2]);
-      c = M.point(m, c[0], c[1], c[2]);
+      const q = this.nm;
+      [x, y, z] = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+      [nx, ny, nz] = [q[0] * nx + q[1] * ny + q[2] * nz, q[3] * nx + q[4] * ny + q[5] * nz, q[6] * nx + q[7] * ny + q[8] * nz];
     }
-    const ps = [a, b, c], ns = [na, nb, nc];
-    for (let k = 0; k < 3; k++) {
-      const p = ps[k], n = ns[k];
-      let nx = n[0], ny = n[1], nz = n[2];
-      if (q) [nx, ny, nz] = [q[0] * nx + q[1] * ny + q[2] * nz, q[3] * nx + q[4] * ny + q[5] * nz, q[6] * nx + q[7] * ny + q[8] * nz];
-      const l = Math.hypot(nx, ny, nz) || 1;
-      this.data.push(p[0], p[1], p[2], nx / l, ny / l, nz / l, col[0], col[1], col[2]);
-    }
+    const l = 127 / (Math.hypot(nx, ny, nz) || 1), at = this.count++ * VERTEX, f = at >> 2, d = this.dim;
+    this.f32[f] = x; this.f32[f + 1] = y; this.f32[f + 2] = z;
+    this.i8[at + 12] = nx * l; this.i8[at + 13] = ny * l; this.i8[at + 14] = nz * l; this.i8[at + 15] = this.sway * 127;
+    this.bytes[at + 16] = byte(col[0] * d); this.bytes[at + 17] = byte(col[1] * d); this.bytes[at + 18] = byte(col[2] * d); this.bytes[at + 19] = byte(this.emit);
+    this.i16[(at + 20) >> 1] = u * UV_UNIT; this.i16[(at + 22) >> 1] = v * UV_UNIT;
+    this.bytes[at + 24] = this.layer; this.bytes[at + 25] = byte(this.gloss); this.bytes[at + 26] = byte(this.rim);
+  }
+
+  // A triangle whose texture is laid on flat, from whichever of the three
+  // sides it faces most. ns: a normal for each corner; cs: a colour for each.
+  flat(a, b, c, na, nb, nc, ca, cb, cc) {
+    const nx = Math.abs(na[0] + nb[0] + nc[0]), ny = Math.abs(na[1] + nb[1] + nc[1]), nz = Math.abs(na[2] + nb[2] + nc[2]);
+    const [i, j] = ny >= nx && ny >= nz ? [0, 2] : nx > nz ? [2, 1] : [0, 1], p = this.per;
+    // (Whole repeats are taken off, so the numbers stay small.)
+    const u0 = Math.floor(a[i] / p), v0 = Math.floor(a[j] / p);
+    this.vert(a[0], a[1], a[2], na[0], na[1], na[2], ca, a[i] / p - u0, a[j] / p - v0);
+    this.vert(b[0], b[1], b[2], nb[0], nb[1], nb[2], cb, b[i] / p - u0, b[j] / p - v0);
+    this.vert(c[0], c[1], c[2], nc[0], nc[1], nc[2], cc, c[i] / p - u0, c[j] / p - v0);
+  }
+
+  triN(a, b, c, na, nb, nc, color) {
+    const col = asColor(color);
+    this.flat(a, b, c, na, nb, nc, col, col, col);
     return this;
   }
 
   tri(a, b, c, color) {
-    const col = asColor(color), m = this.m;
-    if (m) {
-      a = M.point(m, a[0], a[1], a[2]);
-      b = M.point(m, b[0], b[1], b[2]);
-      c = M.point(m, c[0], c[1], c[2]);
-    }
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l; ny /= l; nz /= l;
-    for (const p of [a, b, c]) this.data.push(p[0], p[1], p[2], nx, ny, nz, col[0], col[1], col[2]);
+    const col = asColor(color), n = face(a, b, c);
+    this.flat(a, b, c, n, n, n, col, col, col);
     return this;
   }
 
-  // Four corners, anticlockwise seen from the front.
+  // Four corners, anticlockwise seen from the front. color: one for all, or
+  // a list of four. The texture is laid on flat, or, on a slope, along the
+  // edges from a to b and from a to d.
   quad(a, b, c, d, color) {
-    this.tri(a, b, c, color);
-    return this.tri(a, c, d, color);
+    const many = Array.isArray(color) && typeof color[0] !== 'number';
+    const ca = asColor(many ? color[0] : color), cb = many ? asColor(color[1]) : ca, cc = many ? asColor(color[2]) : ca, cd = many ? asColor(color[3]) : ca;
+    const n = face(a, b, c);
+    if (Math.max(Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])) > 0.97) {
+      this.flat(a, b, c, n, n, n, ca, cb, cc);
+      this.flat(a, c, d, n, n, n, ca, cc, cd);
+      return this;
+    }
+    const w = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / this.per, h = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]) / this.per;
+    return this.pic(a, b, c, d, [ca, cb, cc, cd], [0, 0, w, h], n);
   }
 
-  // A box from corner to corner. opts: top / bottom / side colours,
-  // noBottom / noTop to leave a face off.
+  // A quad with a piece of the texture on it: at = [u0, v0, u1, v1], from a
+  // (the bottom left) to c (the top right).
+  pic(a, b, c, d, color, at = [0, 0, 1, 1], n = face(a, b, c)) {
+    const many = Array.isArray(color) && typeof color[0] !== 'number';
+    const [ca, cb, cc, cd] = many ? color.map(asColor) : [asColor(color), asColor(color), asColor(color), asColor(color)];
+    const [u0, v0, u1, v1] = at, [x, y, z] = n;
+    this.vert(a[0], a[1], a[2], x, y, z, ca, u0, v0);
+    this.vert(b[0], b[1], b[2], x, y, z, cb, u1, v0);
+    this.vert(c[0], c[1], c[2], x, y, z, cc, u1, v1);
+    this.vert(a[0], a[1], a[2], x, y, z, ca, u0, v0);
+    this.vert(c[0], c[1], c[2], x, y, z, cc, u1, v1);
+    this.vert(d[0], d[1], d[2], x, y, z, cd, u0, v1);
+    return this;
+  }
+
+  // A box from corner to corner. opts: top / bottom / side / front / back
+  // colours, noBottom / noTop to leave a face off.
   box(x0, y0, z0, x1, y1, z1, color, opts = {}) {
     if (x0 > x1) [x0, x1] = [x1, x0];
     if (y0 > y1) [y0, y1] = [y1, y0];
@@ -188,7 +275,7 @@ export class Builder {
     const a = [x0, y0, z1], b = [x1, y0, z1], c = [x1, y1, z1], d = [x0, y1, z1];
     const e = [x0, y0, z0], f = [x1, y0, z0], g = [x1, y1, z0], h = [x0, y1, z0];
     this.quad(a, b, c, d, opts.front || side); // facing +z (towards the camera)
-    this.quad(f, e, h, g, opts.back || side);
+    if (!opts.noBack) this.quad(f, e, h, g, opts.back || side);
     this.quad(e, a, d, h, side);
     this.quad(b, f, g, c, side);
     if (!opts.noTop) this.quad(d, c, g, h, top);
@@ -201,186 +288,376 @@ export class Builder {
     return this.box(x - w / 2, y, z - d / 2, x + w / 2, y + h, z + d / 2, color, opts);
   }
 
+  // A box with its edges and corners rounded off by r, shaded smooth, so
+  // that every edge catches the light. opts.top: the colour of the top.
+  rbox(x0, y0, z0, x1, y1, z1, r, color, opts = {}) {
+    if (x0 > x1) [x0, x1] = [x1, x0];
+    if (y0 > y1) [y0, y1] = [y1, y0];
+    if (z0 > z1) [z0, z1] = [z1, z0];
+    r = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2);
+    const lo = [x0, y0, z0], hi = [x1, y1, z1], col = asColor(color), top = opts.top ? asColor(opts.top) : col;
+    // The corner of the face along axis f at the corner of the box s = [±1, ±1, ±1].
+    const at = (f, s) => [0, 1, 2].map((k) => (s[k] > 0 ? hi[k] - (k === f ? 0 : r) : lo[k] + (k === f ? 0 : r)));
+    const nor = (f, s) => [0, 1, 2].map((k) => (k === f ? s[k] : 0));
+    const colour = (f, s) => (f === 1 && s[1] > 0 ? top : col);
+    const put = (list) => {
+      const p = list.map(([f, s]) => at(f, s)), n = list.map(([f, s]) => nor(f, s)), c = list.map(([f, s]) => colour(f, s));
+      this.flat(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2]);
+      if (list[3]) this.flat(p[0], p[2], p[3], n[0], n[2], n[3], c[0], c[2], c[3]);
+    };
+    for (let f = 0; f < 3; f++) {
+      const g = (f + 1) % 3, h = (f + 2) % 3;
+      const s = (a, b, c) => { const o = []; o[f] = a; o[g] = b; o[h] = c; return o; };
+      for (const e of [-1, 1]) {
+        if (!(opts.noBottom && f === 1 && e < 0)) put([[f, s(e, -1, -1)], [f, s(e, 1, -1)], [f, s(e, 1, 1)], [f, s(e, -1, 1)]]);
+        // The edges between this face and the next one round.
+        for (const e2 of [-1, 1]) put([[f, s(e, e2, -1)], [f, s(e, e2, 1)], [g, s(e, e2, 1)], [g, s(e, e2, -1)]]);
+      }
+    }
+    for (let k = 0; k < 8; k++) {
+      const s = [k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1];
+      put([[0, s], [1, s], [2, s]]);
+    }
+    return this;
+  }
+
+  // A shape turned on a lathe: profile is a list of [radius, height, colour?]
+  // from the bottom up, turned about (x, z). opts: sx / sz to squash it.
+  lathe(n, x, y, z, profile, color, opts = {}) {
+    const sx = opts.sx || 1, sz = opts.sz || 1, P = profile.length, turn = opts.turn || 0;
+    const base = asColor(color);
+    // Which way the side slopes at each height.
+    const slope = profile.map((_, k) => {
+      const a = profile[Math.max(0, k - 1)], b = profile[Math.min(P - 1, k + 1)];
+      return [b[1] - a[1], a[0] - b[0]]; // out, up
+    });
+    const wrap = Math.max(1, Math.round((TAU * Math.max(...profile.map((q) => q[0]))) / this.per));
+    const at = (k, i) => {
+      const a = turn + (i * TAU) / n, c = Math.cos(a), s = Math.sin(a), [r, h] = profile[k], [o, up] = slope[k];
+      return { p: [x + c * r * sx, y + h, z + s * r * sz], n: [c * o * sz, up * sx * sz, s * o * sx], c: profile[k][2] ? asColor(profile[k][2]) : base, u: (i / n) * wrap, v: h / this.per };
+    };
+    const put = (q) => this.vert(q.p[0], q.p[1], q.p[2], q.n[0], q.n[1], q.n[2], q.c, q.u, q.v);
+    for (let k = 0; k < P - 1; k++) {
+      for (let i = 0; i < n; i++) {
+        const a = at(k, i), b = at(k, i + 1), c = at(k + 1, i + 1), d = at(k + 1, i);
+        if (profile[k][0] > 1e-6) { put(a); put(b); put(c); }
+        if (profile[k + 1][0] > 1e-6) { put(a); put(c); put(d); }
+        else if (profile[k][0] <= 1e-6) continue;
+      }
+    }
+    return this;
+  }
+
   // A column with n sides standing on (x, y, z): radius r0 at the bottom,
   // r1 at the top (0 for a point). opts: top colour, turn (radians), sx / sz
   // to squash it, noCaps.
   column(n, x, y, z, r0, r1, h, color, opts = {}) {
-    const turn = opts.turn ?? Math.PI / n, sx = opts.sx || 1, sz = opts.sz || 1;
+    const turn = opts.turn ?? Math.PI / n, sx = opts.sx || 1, sz = opts.sz || 1, col = asColor(color);
     const ring = (r, yy) => Array.from({ length: n }, (_, k) => {
-      const a = turn + (k * 2 * Math.PI) / n;
+      const a = turn + (k * TAU) / n;
       return [x + Math.cos(a) * r * sx, yy, z + Math.sin(a) * r * sz];
     });
     const lo = ring(r0, y), hi = ring(r1, y + h);
     // (The way the side faces at angle a, for smooth shading.)
     const dr = r1 - r0;
     const nAt = (a) => [h * Math.cos(a) * sz, -dr * sx * sz, h * Math.sin(a) * sx];
+    const wrap = Math.max(1, Math.round((TAU * Math.max(r0, r1)) / this.per)), tall = h / this.per;
+    const put = (p, q, u, v) => this.vert(p[0], p[1], p[2], q[0], q[1], q[2], col, u, v);
     for (let k = 0; k < n; k++) {
-      const j = (k + 1) % n;
-      if (this.smooth) {
-        const ak = turn + (k * 2 * Math.PI) / n, aj = ak + (2 * Math.PI) / n, nk = nAt(ak), nj = nAt(aj);
-        if (r1 > 0) {
-          this.triN(lo[j], lo[k], hi[k], nj, nk, nk, color);
-          this.triN(lo[j], hi[k], hi[j], nj, nk, nj, color);
-        } else this.triN(lo[j], lo[k], [x, y + h, z], nj, nk, nAt((ak + aj) / 2), color);
-      } else if (r1 > 0) this.quad(lo[j], lo[k], hi[k], hi[j], color);
-      else this.tri(lo[j], lo[k], [x, y + h, z], color);
+      const j = (k + 1) % n, ak = turn + (k * TAU) / n, aj = ak + TAU / n, mid = nAt((ak + aj) / 2);
+      const nk = this.smooth ? nAt(ak) : mid, nj = this.smooth ? nAt(aj) : mid, uk = (k / n) * wrap, uj = ((k + 1) / n) * wrap;
+      put(lo[j], nj, uj, 0); put(lo[k], nk, uk, 0); put(hi[k], nk, uk, tall);
+      if (r1 > 0) { put(lo[j], nj, uj, 0); put(hi[k], nk, uk, tall); put(hi[j], nj, uj, tall); }
     }
     if (!opts.noCaps) {
-      if (r1 > 0) for (let k = 1; k < n - 1; k++) this.tri(hi[0], hi[k + 1], hi[k], opts.top || color);
-      if (!opts.noBottom) for (let k = 1; k < n - 1; k++) this.tri(lo[0], lo[k], lo[k + 1], color);
+      if (r1 > 0) for (let k = 1; k < n - 1; k++) this.triN(hi[0], hi[k + 1], hi[k], UP, UP, UP, opts.top || color);
+      if (!opts.noBottom && r0 > 0) for (let k = 1; k < n - 1; k++) this.triN(lo[0], lo[k], lo[k + 1], DOWN, DOWN, DOWN, color);
     }
     return this;
   }
 
-  // A lumpy ball: a low-poly sphere of the given radii.
+  // A ball of the given radii. lower: the colour it shades to underneath.
   ball(x, y, z, rx, ry, rz, color, around = 7, up = 4, lower = null) {
-    const pt = (i, j) => {
-      const lat = -Math.PI / 2 + (Math.PI * j) / up, lon = (2 * Math.PI * i) / around;
-      return [x + Math.cos(lat) * Math.cos(lon) * rx, y + Math.sin(lat) * ry, z + Math.cos(lat) * Math.sin(lon) * rz];
+    const top = asColor(color), low = lower ? asColor(lower) : top;
+    const wrap = Math.max(1, Math.round((TAU * Math.max(rx, rz)) / this.per)), tall = (Math.PI * ry) / this.per;
+    const at = (i, j) => {
+      const lat = -Math.PI / 2 + (Math.PI * j) / up, lon = (TAU * i) / around, c = Math.cos(lat), s = Math.sin(lat);
+      return { p: [x + c * Math.cos(lon) * rx, y + s * ry, z + c * Math.sin(lon) * rz], n: [(c * Math.cos(lon)) / rx, s / ry, (c * Math.sin(lon)) / rz], c: lower ? mix(low, top, clamp(s * 0.75 + 0.55)) : top, u: (i / around) * wrap, v: (j / up) * tall };
     };
-    const nt = (i, j) => {
-      const lat = -Math.PI / 2 + (Math.PI * j) / up, lon = (2 * Math.PI * i) / around;
-      return [(Math.cos(lat) * Math.cos(lon)) / rx, Math.sin(lat) / ry, (Math.cos(lat) * Math.sin(lon)) / rz];
-    };
+    const put = (q, n) => this.vert(q.p[0], q.p[1], q.p[2], n[0], n[1], n[2], q.c, q.u, q.v);
     for (let j = 0; j < up; j++) {
-      const col = lower && j < up / 2 ? lower : color;
       for (let i = 0; i < around; i++) {
-        const a = pt(i, j), b = pt(i + 1, j), c = pt(i + 1, j + 1), d = pt(i, j + 1);
-        if (this.smooth) {
-          const na = nt(i, j), nb = nt(i + 1, j), nc = nt(i + 1, j + 1), nd = nt(i, j + 1);
-          // (At the poles, straight up or down.)
-          if (j === 0) this.triN(a, d, c, [0, -1, 0], nd, nc, col);
-          else if (j === up - 1) this.triN(a, d, b, na, [0, 1, 0], nb, col);
-          else {
-            this.triN(a, d, c, na, nd, nc, col);
-            this.triN(a, c, b, na, nc, nb, col);
-          }
-        } else if (j === 0) this.tri(a, d, c, col);
-        else if (j === up - 1) this.tri(a, d, b, col);
-        else this.quad(a, d, c, b, col);
+        const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
+        const f = this.smooth ? null : [a.n[0] + b.n[0] + c.n[0] + d.n[0], a.n[1] + b.n[1] + c.n[1] + d.n[1], a.n[2] + b.n[2] + c.n[2] + d.n[2]];
+        const n = (q) => f || q.n;
+        if (j > 0) { put(a, n(a)); put(c, n(c)); put(b, n(b)); }
+        if (j < up - 1) { put(a, n(a)); put(d, n(d)); put(c, n(c)); }
       }
     }
     return this;
   }
 
-  get count() { return this.data.length / 9; }
+  // The corners as bytes, ready for the graphics card.
+  finish() { return this.bytes.slice(0, this.count * VERTEX); }
+}
+const TAU = Math.PI * 2, UP = [0, 1, 0], DOWN = [0, -1, 0];
+const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+// Which way a triangle faces.
+function face(a, b, c) {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+  return [nx / l, ny / l, nz / l];
 }
 
-// ---- the renderer ----------------------------------------------------------------------
+// ---- the shaders -----------------------------------------------------------------------
 
-const VERT = `
-attribute vec3 aPos, aNor, aCol;
-uniform mat4 uModel, uVP;
+const BEND = `
 uniform vec3 uBend;      // how much the world drops and swings with distance, and the z it bends from
-uniform mediump vec3 uSun;   // (shared with the fragment shader, so the same precision)
-uniform vec3 uEye, uTint;
-uniform vec2 uFog;       // where the fog starts and where it's complete
-uniform mediump float uShadow;   // 1: squash flat onto the ground along the sunlight
-uniform float uPlane;    // the height of the ground the shadow falls on
-varying vec3 vCol, vNor, vView;
-varying float vFog;
-void main() {
-  vec4 w = uModel * vec4(aPos, 1.0);
-  if (uShadow > 0.5) {
-    w.xyz -= uSun * ((w.y - uPlane) / uSun.y);
-    w.y = uPlane;
-  }
-  vView = uEye - w.xyz;
+vec3 bend(vec3 w) {
   float d = max(0.0, uBend.z - w.z);
   w.y -= uBend.x * d * d;
   w.x += uBend.y * d * d;
-  vNor = (uModel * vec4(aNor, 0.0)).xyz;
-  vCol = aCol * uTint;
-  float f = clamp((abs(uBend.z - w.z) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
-  vFog = f * f * (3.0 - 2.0 * f);
-  gl_Position = uVP * w;
+  return w;
+}
+uniform vec2 uFog;       // where the haze starts and where it's complete
+float haze(float z) {
+  float f = clamp((abs(uBend.z - z) - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0);
+  return f * f * (3.0 - 2.0 * f);
 }`;
 
-// uLit 1: lit by the sun and sky (0: its own colour). uShine: how glossy.
-// uRim: how much light catches its edges. uEmit: how much it glows with its
-// own colour whatever the light. Sparks (uGlow) are drawn from the corner
-// each pixel is at, which arrives in vNor: x and y across, z 1 for a soft
-// round glow and 0 for a hard twinkle.
-const FRAG = `
-precision mediump float;
-uniform vec3 uFogCol, uSun, uSunCol, uSky, uGround, uRimCol;
-uniform float uAlpha, uShadow, uGlow, uLit, uShine, uRim, uEmit;
-varying vec3 vCol, vNor, vView;
-varying float vFog;
+const VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec4 aNor;
+layout(location = 2) in vec4 aCol;
+layout(location = 3) in vec2 aUV;
+layout(location = 4) in vec4 aMat;
+uniform mat4 uModel, uVP, uSunVP;
+uniform vec3 uEye;
+uniform float uTime;
+${BEND}
+out vec4 vCol;
+out vec3 vNor, vView, vUV, vSh;
+out vec3 vMat; // gloss, rim, haze
 void main() {
-  if (uShadow > 0.5) {
-    gl_FragColor = vec4(0.0, 0.02, 0.08, uAlpha * (1.0 - vFog));
-    return;
+  vec4 w = uModel * vec4(aPos, 1.0);
+  if (aNor.w > 0.0) {
+    float p = w.x * 0.35 + w.z * 0.27;
+    w.x += sin(uTime * 1.7 + p) * aNor.w * 0.3;
+    w.y += sin(uTime * 2.3 + p * 1.7) * aNor.w * 0.08;
   }
-  if (uGlow > 0.5) {
-    float a = vNor.z > 0.5 ? pow(max(0.0, 1.0 - length(vNor.xy)), 2.2) : sqrt(max(0.0, 1.0 - abs(vNor.x) - abs(vNor.y)));
-    gl_FragColor = vec4(vCol * (1.0 - vFog) * a, 1.0);
-    return;
-  }
-  vec3 c = vCol;
-  if (uLit > 0.5) {
-    vec3 n = normalize(vNor);
-    float sun = max(dot(n, uSun), 0.0);
-    vec3 light = mix(uGround, uSky, n.y * 0.5 + 0.5) + uSunCol * sun;
-    c = mix(vCol * light, vCol, uEmit);
-    // (The ground, which is most of the screen, has neither rim nor shine.)
-    if (uRim + uShine > 0.0) {
-      vec3 v = normalize(vView);
-      float edge = 1.0 - max(dot(n, v), 0.0);
-      c += uRimCol * (uRim * edge * edge * edge);
-      vec3 hv = normalize(uSun + v);
-      c += uSunCol * (uShine * pow(max(dot(n, hv), 0.0), 36.0) * step(0.001, sun));
+  vSh = (uSunVP * w).xyz * 0.5 + 0.5;
+  vView = uEye - w.xyz;
+  vNor = mat3(uModel) * aNor.xyz;
+  vCol = aCol;
+  vUV = vec3(aUV / ${UV_UNIT}.0, aMat.x);
+  if (aMat.x == ${T.WATER}.0) vUV.xy += vec2(sin(uTime * 0.3) * 0.08, uTime * 0.05);
+  vMat = vec3(aMat.yz / 255.0, haze(w.z));
+  gl_Position = uVP * vec4(bend(w.xyz), 1.0);
+}`;
+
+const FRAG = `#version 300 es
+precision mediump float;
+precision mediump sampler2DArray;
+precision highp sampler2DShadow;
+uniform sampler2DArray uTex;
+uniform sampler2DShadow uShadow;
+uniform vec3 uFogCol, uTop, uSun, uSunCol, uSky, uGround, uRimCol, uTint, uShade;
+uniform float uAlpha, uEmit, uShadowOn;
+in vec4 vCol;
+in vec3 vNor, vView;
+in highp vec3 vUV, vSh;
+in vec3 vMat;
+out vec4 outCol;
+void main() {
+  // The texture's alpha says how much of the colour it takes on: bricks and
+  // leaves take all of it, a poster or a window none.
+  vec4 t = texture(uTex, vUV);
+  vec3 base = t.rgb * mix(vec3(1.0), vCol.rgb, t.a) * uTint;
+  vec3 n = normalize(vNor), v = normalize(vView);
+  float facing = dot(n, uSun);
+  float sun = clamp(facing * 0.88 + 0.12, 0.0, 1.0);
+  float lit = 1.0;
+  if (uShadowOn > 0.5) {
+    highp vec3 q = vSh;
+    vec2 e = abs(q.xy - 0.5) * 2.0;
+    float edge = clamp((1.0 - max(e.x, e.y)) * 8.0, 0.0, 1.0);
+    if (edge > 0.0 && q.z < 1.0) {
+      q.z -= 0.0012 + 0.0022 * (1.0 - clamp(facing, 0.0, 1.0));
+      lit = mix(1.0, texture(uShadow, q), edge);
     }
-    // A touch richer than life.
-    float grey = dot(c, vec3(0.3, 0.59, 0.11));
-    c = mix(vec3(grey), c, 1.07);
   }
-  gl_FragColor = vec4(mix(c, uFogCol, vFog), uAlpha);
+  // (Surfaces turned nearly edge-on to the sun pass gently into shade.)
+  if (uShadowOn > 0.5) lit *= smoothstep(-0.02, 0.2, facing);
+  // Shadows are tinted, never black.
+  vec3 light = mix(uGround, uSky, n.y * 0.5 + 0.5);
+  light = light * mix(uShade, vec3(1.0), lit) + uSunCol * (sun * lit);
+  float glow = clamp(vCol.a + uEmit, 0.0, 1.0);
+  vec3 c = base * mix(light, vec3(1.08), glow);
+  float k = 1.0 - (uAlpha < 1.0 ? abs(dot(n, v)) : max(dot(n, v), 0.0)), edge = k * k * k;
+  float gloss = vMat.x;
+  if (gloss > 0.0) {
+    // Shiny things reflect the sky, most of all at a glancing angle.
+    vec3 r = reflect(-v, n);
+    vec3 env = mix(uGround * 0.55, uFogCol, smoothstep(-0.15, 0.2, r.y));
+    env = mix(env, uTop, smoothstep(0.25, 0.95, r.y));
+    c = mix(c, env, gloss * (0.1 + 0.55 * edge) * (0.5 + 0.5 * lit));
+    c += uSunCol * (gloss * 1.3 * lit * pow(max(dot(r, uSun), 0.0), 28.0));
+  }
+  c += uRimCol * (vMat.y * edge * (0.45 + 0.55 * lit));
+  // A touch richer than life, with a little more contrast.
+  float grey = dot(c, vec3(0.3, 0.59, 0.11));
+  c = mix(vec3(grey), c, 1.16);
+  c = clamp(c, 0.0, 1.0);
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
+  // (A bubble is clear in the middle and brightest round its edge.)
+  float alpha = uAlpha;
+  if (uAlpha < 1.0 && vMat.y > 0.95) { alpha = uAlpha * 0.35 + 0.75 * k * k * k; c += k * k * 0.3; }
+  outCol = vec4(mix(c, uFogCol, vMat.z), alpha);
 }`;
 
-// The sky: a wash from the top colour down to the horizon colour, with the
-// sun's glow in it.
-const SKY_VERT = `
-attribute vec2 aPos;
-varying vec2 vPos;
-void main() { vPos = aPos; gl_Position = vec4(aPos, 0.999, 1.0); }`;
-const SKY_FRAG = `
-precision mediump float;
-uniform vec3 uTop, uHorizon, uSunGlow;
-uniform vec4 uSunAt;     // where the sun is on screen (x, y), the screen's shape, and how big its glow is
-uniform float uLine;     // how high up the screen the horizon is (-1..1)
-varying vec2 vPos;
+// Only how far things are from the sun, for the shadow map.
+const CAST_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform mat4 uModel, uSunVP;
+void main() { gl_Position = uSunVP * (uModel * vec4(aPos, 1.0)); }`;
+const CAST_FRAG = `#version 300 es
+precision lowp float;
+out vec4 c;
+void main() { c = vec4(1.0); }`;
+
+// The sky, worked out along the line of sight through each pixel: a wash of
+// colour, the sun (or the moon and stars), painted clouds drifting over, and
+// far hills and rooftops along the horizon.
+const SKY_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform vec3 uFwd, uRight, uUp;
+out vec3 vDir;
+void main() { vDir = uFwd + uRight * aPos.x + uUp * aPos.y; gl_Position = vec4(aPos.xy, 0.9999, 1.0); }`;
+const SKY_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uClouds, uRidge;
+uniform vec3 uTop, uHorizon, uSunGlow, uSun, uCloud, uCloudLow, uHill;
+uniform vec3 uSet;       // how far along the line, how starry it is, the time
+in vec3 vDir;
+out vec4 outCol;
 void main() {
-  float h = clamp((vPos.y - uLine) / (1.0 - uLine), 0.0, 1.0);
-  vec3 c = mix(uHorizon, uTop, pow(h, 0.65));
-  vec2 d = (vPos - uSunAt.xy) * vec2(uSunAt.z, 1.0);
-  float r = length(d) / uSunAt.w;
-  c += uSunGlow * (0.55 * exp(-r * 2.2) + 1.0 - smoothstep(0.13, 0.17, r));
-  gl_FragColor = vec4(c, 1.0);
+  vec3 d = normalize(vDir);
+  float el = d.y / max(0.05, length(d.xz)) + 0.03, az = atan(d.x, -d.z) / 6.2831853;
+  float h = clamp(el, 0.0, 1.5);
+  vec3 c = mix(uHorizon, uTop, 1.0 - exp(-h * 3.0));
+  // Stars, then the glow of the sun and its disc.
+  vec2 cu = vec2(az * 2.0 + uSet.z * 0.0012, el * 1.25 + 0.02);
+  vec3 cl = texture(uClouds, vec2(cu.x, clamp(cu.y, 0.0, 0.99))).rgb;
+  c += texture(uClouds, vec2(az * 4.0, el * 1.8)).b * uSet.y * smoothstep(0.05, 0.4, el) * (0.75 + 0.25 * sin(uSet.z * 2.0 + az * 900.0));
+  float r = acos(clamp(dot(d, uSun), -1.0, 1.0));
+  c += uSunGlow * (0.42 * exp(-r * 3.2));
+  c = mix(c, min(uSunGlow * 1.25, vec3(1.0)), 1.0 - smoothstep(0.085, 0.092, r));
+  float a = cl.g * smoothstep(0.0, 0.12, el);
+  c = mix(c, mix(uCloudLow, uCloud, cl.r) + uSunGlow * 0.12 * exp(-r * 2.0), a * 0.96);
+  // Two ranges of hills, the nearer one with trees and rooftops on it.
+  float y = el / 0.21;
+  if (y < 1.0 && y > -0.6) {
+    float yy = clamp(y, 0.004, 0.99);
+    vec3 far = texture(uRidge, vec2(az * 3.0 + uSet.x * 0.00004, yy)).rgb;
+    vec3 near = texture(uRidge, vec2(az * 3.0 + uSet.x * 0.00012 + 0.37, yy)).rgb;
+    float fade = 1.0 - 0.75 * clamp(y, 0.0, 1.0);
+    c = mix(c, mix(uHill, uHorizon, 0.72), far.r);
+    c = mix(c, mix(uHill, uHorizon, 0.4 + 0.32 * fade), near.g);
+    c += vec3(1.0, 0.75, 0.35) * near.b * uSet.y;
+  }
+  outCol = vec4(c, 1.0);
 }`;
 
-// Where shadows start to fade and where they're gone, in metres ahead.
-export const SHADOW_FAR = 100;
-const SHADOW_FADE = [45, SHADOW_FAR];
+// Sprites: each corner has a place, a place in the picture sheet, and a
+// colour. Alpha 0 adds the picture to what's behind it (a glow); alpha 1
+// covers it (dust, a petal).
+const SPRITE_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUV;
+layout(location = 2) in vec4 aCol;
+uniform mat4 uVP;
+${BEND}
+out vec2 vUV;
+out vec4 vCol;
+void main() {
+  vUV = aUV;
+  vCol = aCol * (1.0 - haze(aPos.z));
+  gl_Position = uVP * vec4(bend(aPos), 1.0);
+}`;
+const SPRITE_FRAG = `#version 300 es
+precision mediump float;
+uniform sampler2D uSheet;
+in vec2 vUV;
+in vec4 vCol;
+out vec4 outCol;
+void main() { outCol = texture(uSheet, vUV) * vCol; }`;
+
+// ---- the renderer ----------------------------------------------------------------------
+
+export const SHADOW_FAR = 62; // shadows reach this far ahead
+const SHADOW_SIZE = 2048;
+const SPRITES = 1600, SPRITE_FLOATS = 9;
 
 export class Renderer {
-  constructor(canvas) {
-    const gl = canvas.getContext('webgl', { antialias: true, alpha: false, depth: true, stencil: true, powerPreference: 'high-performance' });
-    if (!gl) throw new Error('WebGL is not available');
+  // art: what textures.js painted: { layers, size, sheet, clouds, ridge }.
+  constructor(canvas, art) {
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, powerPreference: 'high-performance' });
+    if (!gl) throw new Error('WebGL 2 is not available');
     this.gl = gl;
     this.canvas = canvas;
-    this.main = this.program(VERT, FRAG, ['aPos', 'aNor', 'aCol'],
-      ['uModel', 'uVP', 'uBend', 'uSun', 'uEye', 'uSunCol', 'uSky', 'uGround', 'uTint', 'uFog', 'uLit', 'uShadow', 'uPlane', 'uFogCol', 'uAlpha', 'uGlow', 'uShine', 'uRim', 'uRimCol', 'uEmit']);
-    this.sky = this.program(SKY_VERT, SKY_FRAG, ['aPos'], ['uTop', 'uHorizon', 'uSunGlow', 'uSunAt', 'uLine']);
-    this.skyQuad = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.skyQuad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    this.sparks = { buf: gl.createBuffer(), data: new Float32Array(9 * 6 * 800), count: 0 };
+    this.main = this.program(VERT, FRAG);
+    this.caster = this.program(CAST_VERT, CAST_FRAG);
+    this.sky = this.program(SKY_VERT, SKY_FRAG);
+    this.sprite = this.program(SPRITE_VERT, SPRITE_FRAG);
     this.ident = M.ident();
     this.white = [1, 1, 1];
+    this.shadowOn = true;
+
+    // The painted textures.
+    this.tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
+    const size = art.size;
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, gl.RGBA8, size, size, art.layers.length);
+    art.layers.forEach((px, k) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, px));
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    // (The ground is seen at a slant: this keeps it crisp into the distance.)
+    const an = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (an) gl.texParameterf(gl.TEXTURE_2D_ARRAY, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    this.sheet = this.picture(art.sheet, gl.CLAMP_TO_EDGE, true);
+    this.clouds = this.picture(art.clouds, gl.REPEAT, false);
+    this.ridge = this.picture(art.ridge, gl.REPEAT, false);
+
+    // The shadow map.
+    this.shadowTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE);
+    for (const [k, val] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, val);
+    this.shadowFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) this.shadowOn = false;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.sunVP = M.ident();
+
+    // The sky's one big triangle, and room for the sprites.
+    this.skyVao = this.array(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), [[0, 3, gl.FLOAT, false, 0]], 12).vao;
+    this.spriteData = new Float32Array(SPRITES * 6 * SPRITE_FLOATS);
+    const s = this.array(this.spriteData.byteLength, [[0, 3, gl.FLOAT, false, 0], [1, 2, gl.FLOAT, false, 12], [2, 4, gl.FLOAT, false, 20]], SPRITE_FLOATS * 4, gl.DYNAMIC_DRAW);
+    this.spriteVao = s.vao;
+    this.spriteBuf = s.buf;
+    this.spriteN = 0;
   }
 
-  program(vs, fs, attribs, uniforms) {
+  program(vs, fs) {
     const gl = this.gl;
     const sh = (type, src) => {
       const s = gl.createShader(type);
@@ -392,27 +669,64 @@ export class Renderer {
     const p = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
-    attribs.forEach((a, i) => gl.bindAttribLocation(p, i, a));
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {};
-    for (const name of uniforms) u[name] = gl.getUniformLocation(p, name);
+    for (let k = 0; k < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); k++) {
+      const { name } = gl.getActiveUniform(p, k);
+      u[name] = gl.getUniformLocation(p, name);
+    }
     return { p, u };
   }
 
-  // Turns a Builder (or its numbers, as a Float32Array) into something to
-  // draw. The Builder isn't needed afterwards.
-  mesh(builder) {
-    const gl = this.gl, buf = gl.createBuffer();
-    const data = builder instanceof Float32Array ? builder : new Float32Array(builder.data);
+  // A flat picture (a canvas) as a texture.
+  picture(canvas, wrap, premultiply) {
+    const gl = this.gl, t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    // (Turning a corner in the sky's angle would pick too small a copy
+    // there and leave a seam, so only the sprites keep smaller copies.)
+    if (premultiply) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, premultiply ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
+  // Corners on the graphics card, with how they're laid out:
+  // parts = [[place, how many numbers, type, normalised, offset]].
+  array(data, parts, stride, use = this.gl.STATIC_DRAW) {
+    const gl = this.gl, vao = gl.createVertexArray(), buf = gl.createBuffer();
+    gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, data, use);
+    for (const [k, n, type, norm, at] of parts) {
+      gl.enableVertexAttribArray(k);
+      gl.vertexAttribPointer(k, n, type, norm, stride, at);
+    }
+    gl.bindVertexArray(null);
     this.bound = null;
-    return { buf, count: data.length / 9 };
+    return { vao, buf };
+  }
+
+  // Turns a Builder (or its bytes, from the worker) into something to draw.
+  mesh(builder) {
+    const gl = this.gl, data = builder instanceof Uint8Array ? builder : builder.finish();
+    if (!data.length) return { count: 0 };
+    const { vao, buf } = this.array(data, [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.BYTE, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 2, gl.SHORT, false, 20], [4, 4, gl.UNSIGNED_BYTE, false, 24]], VERTEX);
+    return { vao, buf, count: data.length / VERTEX };
   }
 
   free(mesh) {
-    if (mesh && mesh.buf) this.gl.deleteBuffer(mesh.buf);
+    if (!mesh || !mesh.buf) return;
+    this.gl.deleteVertexArray(mesh.vao);
+    this.gl.deleteBuffer(mesh.buf);
+    if (this.bound === mesh) this.bound = null;
   }
 
   resize(w, h, dpr) {
@@ -422,201 +736,230 @@ export class Renderer {
     this.aspect = w / h;
   }
 
-  // Starts a frame. look: { vp (view x projection), eye (where the camera
-  // is), bend [down, sideways, fromZ], sun (direction to it), sunCol, sky,
-  // ground, rimCol, fogCol, fog [from, to], top, sunGlow, horizon (-1..1 up
-  // the screen), sunAt [x, y] on screen }.
-  begin(look) {
+  // Fills in the shadow map: fn draws whatever casts a shadow, with cast().
+  // The map covers the line from a little behind z to SHADOW_FAR ahead.
+  // sun: the direction to it.
+  shadows(z, sun, fn) {
+    if (!this.shadowOn) return;
+    const gl = this.gl;
+    const mid = [0, 5, z - SHADOW_FAR / 2 + 6], away = 70;
+    const view = M.lookAt([mid[0] + sun[0] * away, mid[1] + sun[1] * away, mid[2] + sun[2] * away], mid, Math.abs(sun[1]) > 0.98 ? [0, 0, 1] : [0, 1, 0]);
+    // How much room the stretch of line takes up, seen from the sun.
+    let x = 0, y = 0;
+    for (const sx of [-13, 13]) for (const sy of [-5, 7]) for (const sz of [-SHADOW_FAR / 2 - 6, SHADOW_FAR / 2 + 6]) {
+      x = Math.max(x, Math.abs(view[0] * sx + view[4] * sy + view[8] * sz));
+      y = Math.max(y, Math.abs(view[1] * sx + view[5] * sy + view[9] * sz));
+    }
+    const vp = M.mul(M.ortho(-x, x, -y, y, 1, 150), view, this.sunVP);
+    // Moved in whole dots of the map, so the edges of shadows don't crawl.
+    const half = SHADOW_SIZE / 2;
+    vp[12] = Math.round(vp[12] * half) / half;
+    vp[13] = Math.round(vp[13] * half) / half;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.5, 3);
+    gl.useProgram(this.caster.p);
+    gl.uniformMatrix4fv(this.caster.u.uSunVP, false, vp);
+    this.bound = null;
+    fn();
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  cast(mesh, model = this.ident) {
+    if (!mesh || !mesh.count) return;
+    const gl = this.gl;
+    if (this.bound !== mesh) gl.bindVertexArray((this.bound = mesh).vao);
+    gl.uniformMatrix4fv(this.caster.u.uModel, false, model);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+
+  // Starts a frame. look: { vp (view x projection), view, tan (of half the
+  // field of view), eye, bend [down, sideways, fromZ], time, sun (direction
+  // to it), sunCol, sky, ground, shade (how dark shadows are), rimCol,
+  // fogCol, fog [from, to], top, sunGlow, cloud, cloudLow, hill, stars, far }.
+  // The sky is drawn afterwards, by drawSky(), where nothing else has been.
+  begin(look, box = null) {
     const gl = this.gl;
     this.look = look;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearStencil(0);
-    gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    const [vx, vy, vw, vh] = box || [0, 0, this.canvas.width, this.canvas.height];
+    gl.viewport(vx, vy, vw, vh);
     gl.disable(gl.BLEND);
-    gl.disable(gl.STENCIL_TEST);
     gl.disable(gl.CULL_FACE);
-    // The sky first, behind everything.
-    gl.disable(gl.DEPTH_TEST);
-    gl.depthMask(false);
-    gl.useProgram(this.sky.p);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.skyQuad);
-    gl.enableVertexAttribArray(0);
-    gl.disableVertexAttribArray(1);
-    gl.disableVertexAttribArray(2);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform3fv(this.sky.u.uTop, look.top);
-    gl.uniform3fv(this.sky.u.uHorizon, look.fogCol);
-    gl.uniform3fv(this.sky.u.uSunGlow, look.sunGlow);
-    gl.uniform4f(this.sky.u.uSunAt, look.sunAt[0], look.sunAt[1], this.aspect, look.sunSize || 0.5);
-    gl.uniform1f(this.sky.u.uLine, look.horizon);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
+    gl.clearColor(look.fogCol[0], look.fogCol[1], look.fogCol[2], 1);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     const u = this.main.u;
     gl.useProgram(this.main.p);
-    gl.enableVertexAttribArray(1);
-    gl.enableVertexAttribArray(2);
+    gl.uniform1i(u.uTex, 0);
+    gl.uniform1i(u.uShadow, 1);
     gl.uniformMatrix4fv(u.uVP, false, look.vp);
+    gl.uniformMatrix4fv(u.uSunVP, false, this.sunVP);
+    gl.uniform1f(u.uShadowOn, this.shadowOn && !look.flat ? 1 : 0);
+    gl.uniform1f(u.uTime, look.time);
     gl.uniform3fv(u.uBend, look.bend);
     gl.uniform3fv(u.uSun, look.sun);
     gl.uniform3fv(u.uSunCol, look.sunCol);
     gl.uniform3fv(u.uSky, look.sky);
     gl.uniform3fv(u.uGround, look.ground);
+    gl.uniform3fv(u.uShade, look.shade);
+    gl.uniform3fv(u.uTop, look.top);
     gl.uniform3fv(u.uEye, look.eye);
-    gl.uniform3fv(u.uRimCol, look.rimCol || look.sky);
-    gl.uniform1f(u.uShine, 0);
-    gl.uniform1f(u.uRim, 0);
-    gl.uniform1f(u.uEmit, 0);
+    gl.uniform3fv(u.uRimCol, look.rimCol);
     gl.uniform3fv(u.uFogCol, look.fogCol);
     gl.uniform2fv(u.uFog, look.fog);
-    gl.uniform1f(u.uShadow, 0);
-    gl.uniform1f(u.uGlow, 0);
-    gl.uniform1f(u.uPlane, 0.09);
     gl.uniform1f(u.uAlpha, 1);
-    gl.uniform1f(u.uLit, 1);
+    gl.uniform1f(u.uEmit, 0);
     gl.uniform3fv(u.uTint, this.white);
     this.bound = null;
-    this.styled = null;
+    this.tint = null;
+    this.emit = 0;
+    this.spriteN = 0;
   }
 
-  bind(mesh) {
-    if (this.bound === mesh) return;
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
-    this.bound = mesh;
-  }
-
-  // How things are drawn from here on, until it's changed. opts: tint
-  // [r, g, b], unlit, shine (gloss), rim (light round the edges), emit
-  // (glows with its own colour), each 0..1; null for plain. (Only what
-  // differs from last time is sent to the graphics card.)
-  style(opts) {
-    if (opts === this.styled) return;
-    const gl = this.gl, u = this.main.u, was = this.styled;
-    const tint = (opts && opts.tint) || null, unlit = !!(opts && opts.unlit);
-    const shine = (opts && opts.shine) || 0, rim = (opts && opts.rim) || 0, emit = (opts && opts.emit) || 0;
-    if (tint !== ((was && was.tint) || null)) gl.uniform3fv(u.uTint, tint || this.white);
-    if (unlit !== !!(was && was.unlit)) gl.uniform1f(u.uLit, unlit ? 0 : 1);
-    if (shine !== ((was && was.shine) || 0)) gl.uniform1f(u.uShine, shine);
-    if (rim !== ((was && was.rim) || 0)) gl.uniform1f(u.uRim, rim);
-    if (emit !== ((was && was.emit) || 0)) gl.uniform1f(u.uEmit, emit);
-    this.styled = opts;
-  }
-
-  // Draws a mesh, in the style given (see style).
-  draw(mesh, model = this.ident, opts = null) {
-    if (!mesh || !mesh.count) return;
-    const gl = this.gl;
-    this.bind(mesh);
-    this.style(opts);
-    gl.uniformMatrix4fv(this.main.u.uModel, false, model);
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-  }
-
-  // Shadows: call shadows(true), draw the things that cast them (with
-  // shadow()), then shadows(false). Each bit of ground is darkened once
-  // however many shadows fall on it. They fade out with distance, and are
-  // gone by SHADOW_FAR, so nothing further off than that need cast one.
-  shadows(on, strength = 0.3) {
-    const gl = this.gl, u = this.main.u;
-    this.style(null);
-    if (on) {
-      gl.uniform2fv(u.uFog, SHADOW_FADE);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.depthMask(false);
-      gl.enable(gl.STENCIL_TEST);
-      gl.stencilFunc(gl.EQUAL, 0, 0xff);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-      gl.uniform1f(u.uShadow, 1);
-      gl.uniform1f(u.uAlpha, strength);
-    } else {
-      gl.disable(gl.STENCIL_TEST);
-      gl.disable(gl.BLEND);
-      gl.depthMask(true);
-      gl.uniform1f(u.uShadow, 0);
-      gl.uniform1f(u.uAlpha, 1);
-      gl.uniform1f(u.uPlane, 0.09);
-      gl.uniform2fv(u.uFog, this.look.fog);
-    }
-  }
-
-  // plane: the height of the surface the shadow falls on.
-  shadow(mesh, model = this.ident, plane = 0.09) {
+  // Draws a mesh. tint: colours everything on it; emit: how much it glows.
+  draw(mesh, model = this.ident, tint = null, emit = 0) {
     if (!mesh || !mesh.count) return;
     const gl = this.gl, u = this.main.u;
-    this.bind(mesh);
+    if (this.bound !== mesh) gl.bindVertexArray((this.bound = mesh).vao);
+    if (tint !== this.tint) gl.uniform3fv(u.uTint, (this.tint = tint) || this.white);
+    if (emit !== this.emit) gl.uniform1f(u.uEmit, (this.emit = emit));
     gl.uniformMatrix4fv(u.uModel, false, model);
-    gl.uniform1f(u.uPlane, plane);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
 
-  // See-through things (drawn last, back to front by the caller).
-  glass(mesh, model, alpha, opts = null) {
+  // See-through things (drawn after everything solid, and the sky).
+  glass(mesh, model, alpha, tint = null, emit = 0) {
     const gl = this.gl, u = this.main.u;
+    gl.useProgram(this.main.p);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     gl.uniform1f(u.uAlpha, alpha);
-    this.draw(mesh, model, opts);
-    this.style(null);
+    this.draw(mesh, model, tint, emit);
     gl.uniform1f(u.uAlpha, 1);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
 
-  // Sparks: little twinkles of light facing the camera, added to what's
-  // behind them. Each is [x, y, z, size, r, g, b, soft]: soft ones are a
-  // round glow fading out from the middle, the others a sharp diamond.
-  // right / up: the camera's right and up directions.
-  glow(list, right, up, count = list.length) {
-    if (!count) return;
-    const gl = this.gl, u = this.main.u, s = this.sparks;
-    const n = Math.min(count, 800);
-    const d = s.data;
-    let o = 0;
-    const corner = (p, sx, sy, soft) => {
-      const k = p[3];
-      d[o++] = p[0] + (right[0] * sx + up[0] * sy) * k;
-      d[o++] = p[1] + (right[1] * sx + up[1] * sy) * k;
-      d[o++] = p[2] + (right[2] * sx + up[2] * sy) * k;
-      d[o++] = sx; d[o++] = sy; d[o++] = soft;
-      d[o++] = p[4]; d[o++] = p[5]; d[o++] = p[6];
-    };
-    for (let i = 0; i < n; i++) {
-      const p = list[i];
-      if (p[7]) {
-        // A square, with the glow drawn round inside it.
-        corner(p, -1, -1, 1); corner(p, 1, -1, 1); corner(p, 1, 1, 1);
-        corner(p, -1, -1, 1); corner(p, 1, 1, 1); corner(p, -1, 1, 1);
-      } else {
-        // A diamond reads as a twinkle.
-        corner(p, -1, 0, 0); corner(p, 0, -1, 0); corner(p, 1, 0, 0);
-        corner(p, -1, 0, 0); corner(p, 1, 0, 0); corner(p, 0, 1, 0);
-      }
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, s.buf);
-    gl.bufferData(gl.ARRAY_BUFFER, d.subarray(0, o), gl.DYNAMIC_DRAW);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
-    this.bound = null;
-    this.style(null);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+  drawSky() {
+    const gl = this.gl, u = this.sky.u, l = this.look, v = l.view, t = l.tan;
+    gl.useProgram(this.sky.p);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.clouds);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.ridge);
+    gl.uniform1i(u.uClouds, 2);
+    gl.uniform1i(u.uRidge, 3);
+    gl.uniform3f(u.uFwd, -v[2], -v[6], -v[10]);
+    gl.uniform3f(u.uRight, v[0] * t * this.aspect, v[4] * t * this.aspect, v[8] * t * this.aspect);
+    gl.uniform3f(u.uUp, v[1] * t, v[5] * t, v[9] * t);
+    gl.uniform3fv(u.uTop, l.top);
+    gl.uniform3fv(u.uHorizon, l.fogCol);
+    gl.uniform3fv(u.uSunGlow, l.sunGlow);
+    gl.uniform3fv(u.uSun, l.sun);
+    gl.uniform3fv(u.uCloud, l.cloud);
+    gl.uniform3fv(u.uCloudLow, l.cloudLow);
+    gl.uniform3fv(u.uHill, l.hill);
+    gl.uniform3f(u.uSet, l.far, l.stars, l.time);
     gl.depthMask(false);
-    gl.uniformMatrix4fv(u.uModel, false, this.ident);
-    gl.uniform1f(u.uLit, 0);
-    gl.uniform1f(u.uGlow, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, n * 6);
-    gl.uniform1f(u.uGlow, 0);
-    gl.uniform1f(u.uLit, 1);
+    gl.bindVertexArray(this.skyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+    this.bound = null;
+    gl.useProgram(this.main.p);
+  }
+
+  // ---- sprites ---------------------------------------------------------------------------
+
+  // Adds a corner: a place, a place in the picture sheet (which holds 4 x 4
+  // little pictures), and a colour.
+  corner(x, y, z, cell, u, v, r, g, b, a) {
+    const d = this.spriteData;
+    let o = this.spriteAt;
+    d[o++] = x; d[o++] = y; d[o++] = z;
+    d[o++] = ((cell & 3) + 0.02 + u * 0.96) / 4; d[o++] = 1 - ((cell >> 2) + 0.98 - v * 0.96) / 4;
+    d[o++] = r; d[o++] = g; d[o++] = b; d[o++] = a;
+    this.spriteAt = o;
+  }
+
+  // A picture facing the camera: where, how big, its colour, how solid
+  // (0: added to what's behind, as light), how far turned, and how much
+  // taller than wide.
+  puff(cell, x, y, z, size, r, g, b, a = 0, turn = 0, tall = 1) {
+    if (this.spriteN >= SPRITES) return;
+    this.spriteAt = this.spriteN++ * 6 * SPRITE_FLOATS;
+    const v = this.look.view, c = Math.cos(turn) * size, s = Math.sin(turn) * size;
+    // (Across and up in the picture, in the world.)
+    const ax = v[0] * c + v[1] * s, ay = v[4] * c + v[5] * s, az = v[8] * c + v[9] * s;
+    const bx = (v[1] * c - v[0] * s) * tall, by = (v[5] * c - v[4] * s) * tall, bz = (v[9] * c - v[8] * s) * tall;
+    this.corner(x - ax - bx, y - ay - by, z - az - bz, cell, 0, 0, r, g, b, a);
+    this.corner(x + ax - bx, y + ay - by, z + az - bz, cell, 1, 0, r, g, b, a);
+    this.corner(x + ax + bx, y + ay + by, z + az + bz, cell, 1, 1, r, g, b, a);
+    this.corner(x - ax - bx, y - ay - by, z - az - bz, cell, 0, 0, r, g, b, a);
+    this.corner(x + ax + bx, y + ay + by, z + az + bz, cell, 1, 1, r, g, b, a);
+    this.corner(x - ax + bx, y - ay + by, z - az + bz, cell, 0, 1, r, g, b, a);
+  }
+
+  // A picture lying flat, w across and l along either side of (x, y, z).
+  lay(cell, x, y, z, w, l, r, g, b, a) {
+    if (this.spriteN >= SPRITES) return;
+    this.spriteAt = this.spriteN++ * 6 * SPRITE_FLOATS;
+    this.corner(x - w, y, z + l, cell, 0, 0, r, g, b, a);
+    this.corner(x + w, y, z + l, cell, 1, 0, r, g, b, a);
+    this.corner(x + w, y, z - l, cell, 1, 1, r, g, b, a);
+    this.corner(x - w, y, z + l, cell, 0, 0, r, g, b, a);
+    this.corner(x + w, y, z - l, cell, 1, 1, r, g, b, a);
+    this.corner(x - w, y, z - l, cell, 0, 1, r, g, b, a);
+  }
+
+  // Draws every sprite added so far.
+  drawSprites() {
+    if (!this.spriteN) return;
+    const gl = this.gl, u = this.sprite.u, l = this.look;
+    gl.useProgram(this.sprite.p);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.sheet);
+    gl.uniform1i(u.uSheet, 2);
+    gl.uniformMatrix4fv(u.uVP, false, l.vp);
+    gl.uniform3fv(u.uBend, l.bend);
+    gl.uniform2fv(u.uFog, l.fog);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.bindVertexArray(this.spriteVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.spriteBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.spriteData, 0, this.spriteN * 6 * SPRITE_FLOATS);
+    gl.drawArrays(gl.TRIANGLES, 0, this.spriteN * 6);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+    this.spriteN = 0;
+    this.bound = null;
+    gl.useProgram(this.main.p);
+  }
+
+  // A little picture of something, for the shop: fn draws it, and it comes
+  // back as a canvas. (Drawn in a corner of the screen, which the next frame
+  // draws over.)
+  portrait(size, look, fn) {
+    const gl = this.gl, s = Math.min(size, this.canvas.width, this.canvas.height);
+    this.begin({ ...look, flat: true }, [0, 0, s, s]);
+    fn();
+    const out = document.createElement('canvas');
+    out.width = out.height = size;
+    out.getContext('2d').drawImage(this.canvas, 0, this.canvas.height - s, s, s, 0, 0, size, size);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    return out;
   }
 }

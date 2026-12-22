@@ -49,6 +49,12 @@ function audio() {
   return ctx;
 }
 
+// The sound card itself, for a game that plays its own music: { a, out }.
+export function soundCard() {
+  const a = audio();
+  return a ? { a, out: master } : null;
+}
+
 // iOS only lets audio start from inside a tap, so wake it on the first one.
 export function unlockAudio() {
   const events = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
@@ -313,6 +319,21 @@ function play(a, name, k) {
       break;
     case 'powerdown':
       tone(a, { f: 660, f2: 330, type: 'triangle', d: 0.25, g: 0.1 });
+      break;
+    case 'board':
+      hiss(a, { d: 0.35, g: 0.22, f0: 400, f1: 3200, q: 0.8 });
+      [392, 587, 784, 1175].forEach((f, i) => tone(a, { f, f2: f * 1.02, type: 'square', t: i * 0.055, d: 0.14, g: 0.05 }));
+      break;
+    case 'letter':
+      // Each letter of the word rings a step higher.
+      [0, 4, 7].forEach((n, i) => tone(a, { f: 523 * 2 ** ((n + k * 2) / 12), type: 'triangle', t: i * 0.06, d: 0.2, g: 0.13 }));
+      break;
+    case 'whistle':
+      // The beekeeper, not pleased.
+      [0, 0.17].forEach((t, i) => { tone(a, { f: 2300, f2: 2450, type: 'square', t, d: i ? 0.32 : 0.12, g: 0.035 }); tone(a, { f: 2360, f2: 2260, type: 'sine', t, d: i ? 0.32 : 0.12, g: 0.07 }); });
+      break;
+    case 'nearmiss':
+      hiss(a, { d: 0.2, g: 0.2, f0: 900, f1: 2600, q: 1.4 });
       break;
     // Prism Break.
     case 'brick': {

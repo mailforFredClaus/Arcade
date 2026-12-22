@@ -21,6 +21,11 @@
 // boots (jump onto roofs, and catch every coin above or below you in your
 // lane), double (twice the score) and bubble (shrugs off one crash).
 //
+// The board is something you own and choose to use: get on it (board()) and
+// for half a minute a crash breaks the board instead of ending the run.
+// Along the line there are also letters to collect, which spell HONEY over
+// as many runs as it takes, and mystery hives, opened when the run is over.
+//
 // Coins show the way past what's in the way: an arch over a fence, the
 // jump onto a hay cart and off again, a low line under a barrier, up a ramp
 // and along the roofs. A plain row of coins never runs into anything.
@@ -58,6 +63,16 @@ export const POWERS = Object.keys(POWER_TIME);
 // What each coin is worth while the magnet runs, at upgrade levels 0 to 5.
 export const MAGNET_COINS = [1, 1, 2, 2, 3, 3];
 
+export const BOARD_TIME = 30; // how long a board lasts
+// Second chances are rare: a run can't be kept going for ever by paying for
+// it out of what it earns.
+export const BOARDS_A_RUN = 2;
+export const REVIVES_A_RUN = 2;
+// What carrying on costs: always half as much again as the whole run has
+// brought in so far, so it eats into the bank; and three times that the second time.
+export const revivePrice = (coins, used) => Math.ceil((Math.max(1000, coins * 1.5) * 3 ** used) / 50) * 50;
+export const WORD_LENGTH = 5, WORD_PRIZE = 250; // the letters of HONEY, and the coins for all five
+
 export class Rand {
   constructor(seed) { this.s = seed >>> 0; }
   next() {
@@ -86,8 +101,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Run {
   // levels: upgrade level of each power-up. mult: the score multiplier
-  // earned from goals. lay: false makes a run with an empty line (tests).
-  constructor({ seed = 1, levels = {}, mult = 1, lay = true } = {}) {
+  // earned from goals. word: how many letters of HONEY are already found.
+  // lay: false makes a run with an empty line (tests).
+  constructor({ seed = 1, levels = {}, mult = 1, word = 0, lay = true } = {}) {
     this.levels = levels;
     this.mult = mult;
     this.lay = lay;
@@ -111,6 +127,12 @@ export class Run {
     this.power = { magnet: 0, fly: 0, boots: 0, double: 0, bubble: 0 };
     this.powerFull = { magnet: 1, fly: 1, boots: 1, double: 1, bubble: 1 };
     this.landing = false; // coming down from the balloons
+    this.boardT = 0; // on the board while this runs down
+    this.boards = 0; // how many boards have been ridden
+    this.revives = 0; // how many times it's been paid to carry on
+    this.spent = 0; // coins from this run that went on that
+    this.word = word;
+    this.hives = 0; // mystery hives picked up, to open later
     this.score = 0;
     this.coins = 0;
     this.stats = { jumps: 0, rolls: 0, powers: 0, roof: 0, dodged: 0, bumps: 0, lanes: 0 };
@@ -120,7 +142,7 @@ export class Run {
     this.events = [];
     this.nextId = 1;
     this.rand = new Rand(seed);
-    this.gen = { s: 46, safe: 0, busy: [0, 0, 0], hold: [0, 0, 0], sincePower: 0, beats: 0 };
+    this.gen = { s: 46, safe: 0, busy: [0, 0, 0], hold: [0, 0, 0], sincePower: 0, sinceFind: 0, beats: 0 };
     // Where the safe lane changes: [from s, lane], oldest first.
     this.safePath = [[0, 0]];
     if (lay) this.layAhead();
@@ -155,6 +177,15 @@ export class Run {
         this.emit('dive');
       }
     }
+  }
+
+  // Gets on the board. Says whether it could.
+  board() {
+    if (this.dead || this.boardT > 0 || this.flying || this.boards >= BOARDS_A_RUN) return false;
+    this.boards++;
+    this.boardT = BOARD_TIME;
+    this.emit('board');
+    return true;
   }
 
   jump() {
@@ -203,6 +234,12 @@ export class Run {
 
   // o: what was run into, if anything.
   crash(cause, o) {
+    if (this.boardT > 0) {
+      this.boardT = 0;
+      this.emit('boardBreak');
+      this.shrug(o, 1.8);
+      return;
+    }
     if (this.power.bubble > 0) {
       this.power.bubble = 0;
       this.emit('pop');
@@ -230,6 +267,19 @@ export class Run {
   }
 
   // Carry on after a crash (bought with coins).
+  // What it would cost to carry on, or 0 if there are no more chances.
+  get price() { return this.revives < REVIVES_A_RUN ? revivePrice(this.coins + this.spent, this.revives) : 0; }
+
+  // Pays to carry on, from this run's coins first. Says how much is still
+  // to come out of the bank.
+  pay() {
+    const cost = this.price, own = Math.min(this.coins, cost);
+    this.coins -= own;
+    this.spent += own;
+    this.revives++;
+    return cost - own;
+  }
+
   revive() {
     if (!this.dead) return;
     this.dead = false;
@@ -297,6 +347,10 @@ export class Run {
     if (this.jumpWait > 0) this.jumpWait -= dt;
     if (this.rollT > 0) this.rollT -= dt;
     if (this.stumbleT > 0) this.stumbleT = Math.max(0, this.stumbleT - dt);
+    if (this.boardT > 0) {
+      this.boardT = Math.max(0, this.boardT - dt);
+      if (!this.boardT) this.emit('boardEnd');
+    }
     for (const k of POWERS) {
       if (this.power[k] <= 0) continue;
       this.power[k] -= dt;
@@ -403,8 +457,28 @@ export class Run {
     for (const p of this.pickups) {
       if (p.taken || Math.abs(p.s - this.s) > 0.9 || p.lane !== this.lane || Math.abs(p.y - cy) > 2.6) continue;
       p.taken = true;
-      this.give(p.kind);
+      if (p.kind === 'letter' || p.kind === 'hive') this.find(p.kind);
+      else this.give(p.kind);
     }
+  }
+
+  // A letter or a mystery hive.
+  find(kind) {
+    if (kind === 'hive') {
+      this.hives++;
+      this.emit('hive');
+      return;
+    }
+    this.word++;
+    if (this.word < WORD_LENGTH) {
+      this.emit('letter', { n: this.word });
+      return;
+    }
+    // The whole word: coins, a hive, and start again.
+    this.word = 0;
+    this.coins += WORD_PRIZE;
+    this.hives++;
+    this.emit('word', { n: WORD_PRIZE });
   }
 
   give(kind) {
@@ -657,6 +731,13 @@ export class Run {
     if (act === 'free' && g.sincePower > v * 15 && p > 120) {
       g.sincePower = 0;
       this.pickups.push({ id: this.nextId++, kind: R.weighted({ magnet: 3, fly: 2, boots: 2, double: 3, bubble: 2 }), lane: safe, s: p + B * 0.6, y: 1.2, taken: false });
+    }
+
+    // Now and then a letter, or (one time in four) a mystery hive.
+    g.sinceFind += next - p;
+    if (act === 'free' && g.sinceFind > v * 13 && g.sincePower > 0 && p > 90) {
+      g.sinceFind = 0;
+      this.pickups.push({ id: this.nextId++, kind: R.next() < 0.26 ? 'hive' : 'letter', lane: safe, s: p + B * 0.6, y: 1.3, taken: false });
     }
 
     this.fill(p, B, safe, d, v);

@@ -4,7 +4,7 @@
 // fair. Also checks the same seed always lays the same line.
 // Usage: node tools/test-honey-run.mjs [runs] [metres]
 
-import { Run, STEP, LANE, ROOF, CART, CART_LEN, RAMP, CAR, JUMP, GRAVITY, POWER_TIME, MAGNET_COINS, speedAt, V0, VMAX, FLY_HEIGHT } from '../games/honey-run/js/engine.js';
+import { Run, STEP, LANE, ROOF, CART, CART_LEN, RAMP, CAR, JUMP, GRAVITY, POWER_TIME, MAGNET_COINS, speedAt, V0, VMAX, FLY_HEIGHT, BOARD_TIME, BOARDS_A_RUN, REVIVES_A_RUN, revivePrice, WORD_LENGTH, WORD_PRIZE } from '../games/honey-run/js/engine.js';
 
 const runs = Number(process.argv[2] || 12), metres = Number(process.argv[3] || 6000);
 let failures = 0;
@@ -352,6 +352,51 @@ function practise(seed, far) {
     }
   }
   return { r, problems: [...problems], moves };
+}
+
+{
+  // The board: one crash each, or half a minute.
+  const r = empty();
+  r.obstacles = [];
+  check(r.board() && r.boardT === BOARD_TIME && !r.board(), 'you can get on a board, but only one at a time');
+  r.events.length = 0;
+  r.crash('low');
+  check(!r.dead && r.boardT === 0 && says(r, 'boardBreak'), 'a crash breaks the board, not the run');
+  r.ghost = 0;
+  r.crash('low');
+  check(r.dead, 'and without one a crash is a crash');
+  check(!r.board(), 'it is too late for a board then');
+  const q = empty();
+  q.board();
+  for (let t = 0; t < BOARD_TIME + 0.1; t += STEP) { q.ghost = 1; q.stumbleT = 0; q.step(); }
+  check(!q.dead && q.boardT === 0 && says(q, 'boardEnd'), 'a board wears out by itself');
+}
+
+{
+  // Second chances run out, and a run can never pay for its own.
+  const r = empty();
+  for (let k = 0; k < BOARDS_A_RUN; k++) { check(r.board(), 'a board can be ridden'); r.boardT = 0; }
+  check(!r.board(), `but only ${BOARDS_A_RUN} in a run`);
+  for (const coins of [0, 50, 700, 3000, 20000]) for (let used = 0; used < REVIVES_A_RUN; used++) check(revivePrice(coins, used) > coins && revivePrice(coins, used) >= 1000, `carrying on costs more than the ${coins} coins the run has made`);
+  const q = empty();
+  q.coins = 2000;
+  check(q.price === 3000 && q.pay() === 1000 && q.coins === 0, 'carrying on takes the coins in hand, then the bank');
+  check(q.price === 9000, 'and what was spent still counts towards the next price');
+  q.pay();
+  check(q.price === 0, `there are only ${REVIVES_A_RUN} chances in a run`);
+}
+
+{
+  // Letters spell the word, over as many runs as it takes; hives are kept for later.
+  const find = (r, kind) => { r.obstacles = []; r.coinList = []; r.pickups = [{ kind, lane: r.lane, s: r.s + 1, y: 1.3 }]; for (let k = 0; k < 40; k++) r.step(); };
+  const a = empty();
+  find(a, 'letter');
+  check(a.word === 1 && says(a, 'letter'), 'a letter is picked up');
+  const b = new Run({ lay: false, word: WORD_LENGTH - 1 });
+  find(b, 'letter');
+  check(b.word === 0 && b.coins === WORD_PRIZE && b.hives === 1 && says(b, 'word'), 'the last one wins the prize and starts the word again');
+  find(b, 'hive');
+  check(b.hives === 2, 'a mystery hive is picked up');
 }
 
 let reached = 0;
