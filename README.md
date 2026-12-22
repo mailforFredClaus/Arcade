@@ -1,6 +1,6 @@
 # Arcade
 
-Ad-free games for your iPhone that keep working with no signal.
+Ad-free games for your iPhone and Android tablet that keep working with no signal.
 
 ## Play on this PC
 
@@ -17,6 +17,14 @@ The arcade is live at **https://mailforfredclaus.github.io/Arcade/** (the capita
 3. Open it once from the Home Screen while you have internet, until it says "Ready to play offline". After that it plays with no signal at all.
 
 Always play from the Home Screen icon: it keeps its own saved progress, separate from Safari's. Deleting the icon deletes that progress.
+
+## Put it on a Samsung tablet
+
+1. Open the same address in Chrome or Samsung Internet on the tablet.
+2. In Chrome tap **⋮**, then **Add to Home screen** and **Install**. In Samsung Internet tap **☰**, then **Add page to**, then **Home screen**.
+3. Open it once from the new icon with internet, and leave it a minute to copy everything over. After that it plays with no signal.
+
+**First Chair** is the game made for the tablet. It has a full-screen button in its top bar, which also holds the screen on its side.
 
 To publish a change: run `node tools/build-sw.mjs`, then commit and push to GitHub. Phones pick up the new version the next time the arcade is opened with internet.
 
@@ -388,6 +396,43 @@ A first-person shooter for the computer: it needs a mouse and a keyboard, so it 
 
 `node tools/test-haywire.mjs` checks that the yard is the same from both ends and that every corner of it can be walked to, checks the rules one at a time (moving, the guns, reloading, mending, grenades, assists, the end of a match, the old arms: blows from each side, holding one back, reach, guarding on the right side and the wrong one, parries, feints, trading blows, shields, kicks, the bow's draw, throwing; lying down, sliding, dropped weapons; a blow with the gun; deathmatch in each arena of the Long Works; and Advance: taking and holding an objective, a sector falling, falling back, straying, battalions, the barrage, and where each side comes in), and then has the bots play a dozen whole matches of each kind in each mode. They must finish every one, with nobody stuck or outside the yard, the two teams must come out about even, hard bots must beat easy ones, and the same match must play out the same way twice. In Advance the attack must get through in some matches and not in others.
 
+## First Chair
+
+Skiing, at 29 real American resorts. Every trail is where it really is, with its real name and its real colour, on the real shape of the mountain, and the lifts run where the lifts run. How you ski them isn't realistic at all.
+
+It's made for a tablet on its side with a keyboard and an S Pen, though thumbs work too, and so does a phone.
+
+**Pick a resort** on the map of the country. Gore Mountain, Arapahoe Basin, Copper Mountain and Eldora are marked in red and come first, because you've skied them. The heart on each resort's card adds or takes away others. The card also shows the weather there right now, if there's internet. Everywhere is open from the start.
+
+**The trail map** is the mountain itself. Drag to move, pinch to zoom, turn two fingers to turn it. Pass the S Pen over a trail to see its name, tap it for how long and steep it is and its medal times, then **Just ski** or **Race it**. Start typing on the keyboard to find a trail by name. Tap open snow to be dropped there, or tap a lift to ride it. **Draw down the mountain with the S Pen** and your line becomes a race, with gates and medal times of its own. *Sky* and *Time* can follow the real weather and clock at the resort, or be whatever you like.
+
+| | Keyboard | S Pen | Thumbs |
+|---|---|---|---|
+| Steer | ← → or A D | Hover left or right of the middle | Left thumb |
+| Tuck, for speed | ↑ or W | Hover near the top | Thumb up |
+| Brake | ↓ or S | Hover near the bottom | Thumb down |
+| Jump | Hold Space, let go | Press, then lift | Hold Jump, let go |
+| Boost | Shift | Side button | Boost |
+| Spin and flip, in the air | ← → and ↑ ↓ | Press and drag | Left thumb |
+| Grab, in the air | Shift | Side button | Jump or Boost |
+
+**M** goes to the map, **R** starts again, **P** pauses, and **E** gets on a lift when you're beside one.
+
+**On the way down.** Tricks fill the boost bar, and so do snowflakes, cocoa and passing close to trees. Tricks one after another build a chain that's worth more each time. In a race, ski between the gates (a missed one adds two seconds); your best run comes along as a ghost. If you stray off a race course you're put back on it. Stop at the foot of a lift to ride it. Go too far out of bounds and something comes after you.
+
+Every resort has seven stamps to earn, and trails, medals and golds unlock things to wear.
+
+**Where the mountains come from**
+- Trails and lifts: [OpenSkiMap](https://openskimap.org), © OpenStreetMap contributors ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)). A few names, colours or lines may be out of date or missing, because the map is.
+- The shape of the ground: [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/), mostly from the US Geological Survey's 3D Elevation Program.
+- Where the trees are: [ESA WorldCover 2021](https://esa-worldcover.org) (© ESA WorldCover project, contains modified Copernicus Sentinel data (2021), CC BY 4.0).
+- Buildings: [Overture Maps Foundation](https://overturemaps.org), © OpenStreetMap contributors and others (ODbL).
+- State outlines: US Census Bureau. Live weather: [Open-Meteo](https://open-meteo.com) (CC BY 4.0); only the resort's position is sent.
+
+The kickers, moguls, gates and yeti are made up. The game has nothing to do with the resorts, and it's no use for finding your way around a real mountain.
+
+`npm run test:first-chair` sends a practice skier down every trail that can be raced at the first four resorts. `node tools/test-first-chair.mjs all` does every resort, about 2,700 races in under a minute. To rebuild the mountains, or add one, see the top of `tools/first-chair/build-data.py`.
+
 ## Files
 
 - `index.html`: the arcade menu
@@ -406,6 +451,7 @@ A first-person shooter for the computer: it needs a mouse and a keyboard, so it 
 - `games/prism-break/`: Prism Break (`engine.js` is the physics and the rules; `levels.js` the fifty maps and the ones built after; `bot.js` the practice player, which also plays behind the title; `art.js` paints the bricks, capsules and backdrops; `game.js` is the screen)
 - `games/new-in-town/`: New in Town (`data.js` lists everything in the town: places, careers, courses, homes, shops, shares, businesses, fish, dreams, trophies and ribbons; `events.js` is the cards that turn up; `engine.js` has the rules of a life, with no screen: time, money, skills, work, study and the turn of the seasons; `living.js` adds the bigger parts: people and love and children, property, a business, fishing; `vice.js` adds the low road: crime, vice, Sal's crew and the law; `inside.js` is prison; `feuds.js` exes and enemies; `pier.js` blackjack, the gull races and the lotto; `fame.js` followers and royalties; `town.js` the economy, the Gazette, the allotment and the curio shop; `legacy.js` gifts to the town, sidelines and the obituary; `kin.js` brothers, sisters and grandchildren; the newer parts each live in a file of their own, listed in `mods.js` (their rules) and `ui-mods.js` (their screens), and plug into the rules through the hooks described at the top of `engine.js`: `hill.js` the plain things to do up the hill, `folk.js` (with `folk-cast.js` and `folk-tales.js`) the townsfolk, `clubs.js` clubs and reading, `coast.js` the coast and the Merrow, `motor.js` driving and the garage, `market.js` the farm and the market, `soul.js` traits, church and the mind, `careers.js` (with `careers-tales.js`) the story of each career, `chapters.js` chapters, old age and the will, `flutter.js` the gambling habit, `wants.js` (with `wants-lib.js`, `wants-partner.js` and `wants-family.js`) what your people want, `heists.js` the low road's plans, the detective and the rival crew, `annals.js` the town's elections and history (drawn on the map as it happens), `midlife.js` the middle years, `gaol2.js` (with `gaol2-tales.js`) life inside, `comfort.js` living well and the yacht, `proceeds.js` what crime money and blaming Sal cost later, `firm.js` (with `firm-lib.js` and `firm-tales.js`) running a business, `moor.js` (with `moor-tales.js`) Starling Moor, `away.js` (with `away-lib.js` and `away-tales.js`) holidays and going away, `street.js` (with `street-lib.js`, `street-cards.js` and `street-tales.js`) the house, the garden and the street; `mini.js` is the fourteen games played at work, and `minilogic.js` makes their puzzles and marks them, and the newer parts' games are in their own `-games.js` files; `art.js` draws the map and the faces; `game.js` is the screen)
 - `games/haywire/`: Haywire (`world.js` is the yard as columns of solid slabs, and answers what a ray hits, where a body can stand and how to walk from one place to another; `map.js` lays Foundry Yard out by hand; `line.js` does the same for the Long Works, whose five arenas are deathmatch maps; `front.js` builds the Iron Front, the map for Advance, from parts: houses, trenches, shell holes, hills and walls; `engine.js` has the rules of a match, with no screen: moving, the guns, grenades, scoring; `bots.js` is how the bots think (in Advance, robots heading for the same objective share one worked-out map of the way there, rather than each searching); `gl.js` is a small WebGL 2 renderer with sun shadows and patterns worked out for each pixel; `mesh.js` turns the map into triangles and works out the soft light on it; `models.js` builds the robots and the guns; `fx.js` is tracers, sparks, smoke and the pieces of a scrapped robot; `game.js` is the screen: mouse and keys, the camera, the radar, the scores and the menus)
+- `games/first-chair/`: First Chair (`resorts/` holds each mountain in one small file; `data.js` unpacks it; `mountain.js` turns it into ground, trails, trees and lifts; `engine.js` is the skiing, stepped 120 times a second, with the races and the practice skier; `gl.js` is the WebGL 2 renderer; `models.js` the skier, lifts and lodges; `map.js` the trail map; `usa.js` the country; `weather.js` and `sound.js` as named; `game.js` is the screen and the controls)
 - `shared/`: sound, haptics, saving and offline support used by every game (`arcade.js`), plus the screen frame, pop-up cards and confetti used by the newer games (`screen.css`, `ui.js`)
 - `sw.js`: the offline file list. Regenerate it after any change with `node tools/build-sw.mjs`
 - `tools/`: the local server, the tests for each game, and the icon maker (`tools/make-icons.ps1`)
