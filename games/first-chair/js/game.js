@@ -11,11 +11,13 @@ import { Stage, M, rgb } from './gl.js';
 import { Mini } from './mini.js';
 import { buildShapes, drawSkier, drawYeti, crowdLook, LOOKS } from './models.js';
 import { Resort, planks, panel as board } from './resort.js';
+import { stance, N as JOINTS } from './ragdoll.js';
+import { buildBones, drawBody, drawGear, chart, rank, worstHit } from './wipeout.js';
 import { TrailMap } from './map.js';
 import { RESORTS } from '../resorts/index.js';
 import { STATES, PINS } from './usa.js';
 import { conditions, skyOf, timeOf, sayWeather } from './weather.js';
-import { rush, hush, music } from './sound.js';
+import { rush, hush, music, thud, crack, voice } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), lerp = (a, b, k) => a + (b - a) * k;
@@ -23,19 +25,20 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const svg = (d, w = 2.6) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const I = {
   map: svg('<path d="M9 4 3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500z"/><path d="M9 4v13.500M15 6.500V20"/>'), pause: svg('<path d="M8 5v14M16 5v14"/>', 4), full: svg('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
-  coat: svg('<path d="M8.500 3.500 4 6.500 3 13l3 .5V20.500h12v-7l3-.5-1-6.500-4.500-3-3.500 3z"/><path d="M12 6.500v14"/>', 2.2), pen: svg('<path d="M4 20l1.200-4.800L16.500 4l3.500 3.500L8.800 18.800z"/>', 2.2),
+  bone: svg('<path d="M8.300 13.200a2.700 2.700 0 1 0-3.600 3.500 2.700 2.700 0 1 0 4.700 2.200l6.300-8.100a2.700 2.700 0 1 0 3.600-3.500 2.700 2.700 0 1 0-4.700-2.200z"/>', 2.2), coat: svg('<path d="M8.500 3.500 4 6.500 3 13l3 .5V20.500h12v-7l3-.5-1-6.500-4.500-3-3.500 3z"/><path d="M12 6.500v14"/>', 2.2), pen: svg('<path d="M4 20l1.200-4.800L16.500 4l3.500 3.500L8.800 18.800z"/>', 2.2),
 };
 const STAMPS = [
   ['trails', 'Local', 'Ski ten trails here', '<path d="M5 20 10 6l4 8 5-10"/>'], ['bottom', 'Top to bottom', 'Race the longest way down', '<path d="M12 3v17M6 14l6 6 6-6"/>'],
   ['gold', 'Gold', 'Win a gold medal here', '<circle cx="12" cy="14" r="6"/><path d="M9 8 6 2M15 8l3-6"/>'], ['lifts', 'Uphill', 'Ride three different lifts', '<path d="M3 7 21 3M12 5v6M7 11h10v7H7z"/>'],
   ['trick', 'Airborne', 'Land one trick for 1,500', '<path d="M4 17a8 8 0 1 1 5 3M9 20l-5-3M9 20l1-5"/>'], ['speed', 'Rocket', 'Reach 70 mph (113 km/h)', '<path d="M4 17a8 8 0 1 1 16 0M12 17l5-6"/>'],
-  ['yeti', 'Yeti', 'Leave the resort, meet him, get away', '<path d="M5 20V10a7 7 0 0 1 14 0v10M9 11h.1M15 11h.1M9 16h6"/>'],
+  ['ouch', 'Yard sale', 'Lose all your gear and break five bones in one fall', '<path d="M4 20 14 6M9 20l3-3M17 20l3-13M15 4l3-1"/><circle cx="6" cy="7" r="2.500"/>'], ['yeti', 'Yeti', 'Leave the resort, meet him, get away', '<path d="M5 20V10a7 7 0 0 1 14 0v10M9 11h.1M15 11h.1M9 16h6"/>'],
 ];
 
 // ---- what's kept ---------------------------------------------------------------------
 
 const S = Object.assign({ res: {}, look: 'classic', been: ['gore', 'abasin', 'copper', 'eldora'], last: 'gore', opt: {} }, store.get('firstchair', {}));
 S.opt = Object.assign({ sky: 'live', time: 'noon', metric: false, music: true, runs: 0 }, S.opt);
+S.falls = Object.assign({ top: [], bones: 0, n: 0 }, S.falls);
 const save = () => store.set('firstchair', S);
 const none = () => ({ trails: [], lifts: [], best: {}, stamps: [], lines: [] });
 const mine = (id) => (S.res[id] ||= none()), seen = (id) => S.res[id] || none();
@@ -43,7 +46,7 @@ const byId = Object.fromEntries(RESORTS.map((r) => [r.id, r]));
 const totals = () => {
   let trails = 0, medalsN = 0, golds = 0, stamps = 0;
   for (const r of Object.values(S.res)) { trails += r.trails.length; stamps += r.stamps.length; for (const b of Object.values(r.best)) { if (b.m) medalsN++; if (b.m === 3) golds++; } }
-  return { trails, medals: medalsN, golds, stamps };
+  return { trails, medals: medalsN, golds, stamps, bones: S.falls.bones };
 };
 const us = () => !S.opt.metric;
 const feet = (m) => (us() ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`);
@@ -57,7 +60,7 @@ const mark = (l) => `<svg class="mark l${l}" viewBox="0 0 ${l === 3 ? 30 : 20} 2
 
 const canvas = $('stage');
 let stage;
-try { stage = new Stage(canvas); buildShapes(stage); } catch (e) { $('waitText').textContent = 'This game needs a browser with WebGL 2.'; throw e; }
+try { stage = new Stage(canvas); buildShapes(stage); buildBones(stage); } catch (e) { $('waitText').textContent = 'This game needs a browser with WebGL 2.'; throw e; }
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); location.reload(); });
 
 let screen = 'home', here = byId[S.last] || RESORTS[0], mtn = null, map = null, run = null, lift = null, paused = false, sky = null, busy = false;
@@ -74,7 +77,7 @@ const ui = cards({
   relift: () => { ui.close(); const l = nearLift(); if (l) ride(l); else toMap(); },
   look: (el) => { S.look = el.dataset.id; save(); looks(); }, credits: () => credits(), settings: () => options(), moves: () => movesCard(), on: () => { ui.close(); paused = false; run.course = null; },
   mini: () => { S.opt.mini = S.opt.mini === false; save(); options(); }, units: () => { S.opt.metric = !S.opt.metric; save(); options(); refresh(); }, music: () => { S.opt.music = !S.opt.music; save(); options(); tune(); },
-  setting: () => tune(),
+  setting: () => tune(), pain: () => pain(), meat: () => { S.opt.meat = S.opt.meat === false; save(); if (run) run.meat = S.opt.meat && !run.course; options(); },
 });
 const tune = () => music(S.opt.music && settings.sound && (screen === 'ride' || screen === 'lift') && !paused);
 const refresh = () => { if (screen === 'home') home(); if (screen === 'map') { panel(); } };
@@ -419,7 +422,7 @@ function begin(opts) {
   leaveMap(); hold = null;
   $('over').getContext('2d').clearRect(0, 0, 9999, 9999);
   run = new Run(mtn, { npcs: opts.course ? 0 : 18, seed: (Math.random() * 1e9) | 0, ...opts });
-  lift = null; paused = false; acc = 0; shownScore = 0; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
+  lift = null; paused = false; acc = 0; shownScore = 0; upright(); spots.length = 0; run.meat = S.opt.meat !== false; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
   S.opt.runs++; save();
   show('ride'); tune();
   document.body.classList.toggle('racing', !!opts.course);
@@ -446,7 +449,7 @@ function nearLift() {
 function ride(l) {
   leaveMap(); hold = null;
   lift = { l, at: 2, t: 0, look: 0 };
-  run = null; paused = false; cam = null; stage.signs = null; stage.track = null;
+  run = null; upright(); paused = false; cam = null; stage.signs = null; stage.track = null;
   show('lift'); tune(); sfx('clank');
   $('toast').classList.remove('show'); $('keys').classList.remove('show'); $('callout').classList.remove('show');
   const my = mine(here.id);
@@ -478,9 +481,9 @@ function stamp(id) {
 // ---- hands: keyboard, S Pen, thumbs -----------------------------------------------------------------
 
 const held = new Set(), ctl = blank();
-const pen = { up: false, on: false, x: 0, y: 0, down: false, sx: 0, sy: 0, side: false, at: 0 }, stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, btn = { jump: false, boost: false };
+const pen = { up: false, on: false, x: 0, y: 0, down: false, sx: 0, sy: 0, side: false, at: 0 }, stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, btn = { jump: false, boost: false, bail: false };
 let hand = 'keys';
-function resetHands() { pen.on = pen.down = pen.side = false; stick.id = null; stick.dx = stick.dy = 0; btn.jump = btn.boost = false; $('stick').style.display = 'none'; }
+function resetHands() { pen.on = pen.down = pen.side = false; stick.id = null; stick.dx = stick.dy = 0; btn.jump = btn.boost = btn.bail = false; $('stick').style.display = 'none'; }
 const tapWord = () => (hand === 'keys' ? '<kbd>Space</kbd>' : 'Tap');
 
 window.addEventListener('keydown', (e) => {
@@ -494,6 +497,7 @@ window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (k === 'KeyP' || k === 'Escape') pause();
     else if (k === 'KeyM') { sfx('tap'); toMap(); }
+    else if (run?.lying && (k === 'Enter' || k === 'KeyR' || k === 'Space')) { if (k === 'KeyR') retry(); else if (run.fallT > run.lying + .6) run.getUp(); }
     else if (k === 'KeyR') again();
     else if (k === 'KeyE' && base) ride(base);
   } else if (screen === 'lift') { if (!e.repeat && (k === 'Space' || k === 'Enter')) offLift(); else if (k === 'KeyM' || k === 'Escape') toMap(); }
@@ -546,7 +550,7 @@ const lift1 = (e) => { if (e.pointerType === 'pen') { pen.down = false; pen.side
 canvas.addEventListener('pointerup', lift1);
 canvas.addEventListener('pointercancel', lift1);
 canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'pen' && !pen.down) pen.on = false; });
-for (const [id, k] of [['jumpBtn', 'jump'], ['boostBtn', 'boost']]) {
+for (const [id, k] of [['jumpBtn', 'jump'], ['boostBtn', 'boost'], ['bailBtn', 'bail']]) {
   const b = $(id), off = () => { btn[k] = false; b.classList.remove('held'); };
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); btn[k] = true; b.classList.add('held'); b.setPointerCapture(e.pointerId); });
   b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off);
@@ -574,7 +578,7 @@ function hands(dt) {
   c.steer = -steer;
   c.tuck = !air && y < 0 ? -y : 0; c.brake = !air && y > 0 ? y : 0;
   c.flip = air ? y : 0;
-  c.jump = jump; c.boost = boost; c.grab = air && boost;
+  c.jump = jump; c.boost = boost; c.grab = air && boost; c.bail = k('KeyB') || btn.bail;
   if (air && pen.down) { /* the press that did the jump mustn't count as a spin */ if (run.airT < .05) { pen.sx = pen.x; pen.sy = pen.y; } }
 }
 
@@ -595,7 +599,7 @@ function keysHelp() {
   clearTimeout(keysHelp.t);
   $('lesson').classList.remove('show');
   if (S.opt.runs > 6) { el.classList.remove('show'); return lesson(); }
-  el.innerHTML = hand === 'keys' ? '<b>← →</b> turn, spin in the air<br><b>↑ ↓</b> tuck and brake, flip in the air<br><b>Space</b> hold and let go to jump, again to grab<br><b>Shift</b> boost<br><b>M</b> trail map<br><b>R</b> start again' : hand === 'pen' ? '<b>Hover</b> to steer, high to tuck, low to brake<br><b>Press</b> to crouch, lift to jump<br><b>In the air</b> press and drag to spin and flip<br><b>Side button</b> boost, grab in the air' : '<b>Left thumb</b> steer; up to tuck, down to brake<br><b>In the air</b> sideways to spin, up or down to flip<br><b>Jump</b> hold and let go; again in the air to grab';
+  el.innerHTML = hand === 'keys' ? '<b>← →</b> turn, spin in the air<br><b>↑ ↓</b> tuck and brake, flip in the air<br><b>Space</b> hold and let go to jump, again to grab<br><b>Shift</b> boost<br><b>B</b> let go and wipe out<br><b>M</b> trail map<br><b>R</b> start again' : hand === 'pen' ? '<b>Hover</b> to steer, high to tuck, low to brake<br><b>Press</b> to crouch, lift to jump<br><b>In the air</b> press and drag to spin and flip<br><b>Side button</b> boost, grab in the air' : '<b>Left thumb</b> steer; up to tuck, down to brake<br><b>In the air</b> sideways to spin, up or down to flip<br><b>Jump</b> hold and let go; again in the air to grab';
   el.classList.add('show');
   keysHelp.t = setTimeout(() => { el.classList.remove('show'); lesson(); }, 9000);
 }
@@ -610,6 +614,7 @@ const MOVES = [
   { id: 'slash', name: 'Slide', say: () => `Tight corner? ${how('Hold <b>↓</b> while you turn', 'Steer with the pen low on the screen', 'Pull the stick down and to one side')}`, why: 'The tails swing round and you keep going', did: (e) => e.type === 'slash' },
   { id: 'pop', name: 'Perfect pop', say: () => `Riding at a kicker, ${how('hold <b>Space</b>, and let go', 'press, and lift', 'hold <b>Jump</b>, and let go')} right on the lip`, why: 'The highest jumps start there', did: (e) => e.type === 'pop' && e.lip },
   { id: 'stomp', name: 'Stomp a trick', say: () => `In the air, ${how('<b>← →</b> spins and <b>↑ ↓</b> flips', 'press and drag to spin or flip', 'the stick spins and flips')}. Let go before you land`, why: 'A clean landing speeds you up', did: (e) => e.type === 'trick' && e.clean && !/^(Big|Huge) air/.test(e.name) && !e.turns },
+  { id: 'bail', name: 'Wipe out', say: () => `${how('Press <b>B</b> in the air', 'Tap <b>Bail</b> in the air', 'Tap <b>Bail</b> in the air')} to let go of everything, then steer yourself into trouble`, why: 'Ski patrol keeps score', did: (e) => e.type === 'crash' && e.chosen },
   { id: 'chain', name: 'Chain three', say: () => 'Carve from one jump to the next to keep a chain going', why: 'Each trick in it is worth more', did: (e) => e.type === 'trick' && e.chain >= 3 && !e.turns },
 ];
 let lessonAt = 0;
@@ -655,13 +660,13 @@ function pause() {
   paused = true; hush(); tune(); sfx('tap');
   ui.show(`<h2>${esc(here.name)}</h2>${run.course ? `<p>${esc(run.course.name)}, ${clock(run.course.clock)} so far</p>` : `<p>${run.score.toLocaleString()} points, top speed ${pace(run.top)} ${us() ? 'mph' : 'km/h'}</p>`}
     <div class="actions"><button class="go wide" data-action="resume">Carry on</button><button class="go second" data-action="again">${run.course ? 'Start again' : 'Back to the top'}</button><button class="go second" data-action="map">Trail map</button>
-    <button class="go plain" data-action="moves">Moves</button><button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
+    <button class="go plain" data-action="moves">Moves</button><button class="go plain" data-action="pain">Worst falls</button><button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
 }
 function resume() { ui.close(); if (!paused) return; paused = false; ease = 0; held.clear(); resetHands(); last = performance.now(); tune(); }
 
 function options() {
   ui.show(`<h2>Settings</h2>${switchRow('Sound', 'sound')}${switchRow('Vibration', 'haptics')}
-    <label class="row">Music <input type="checkbox" class="toggle" data-action="music" ${S.opt.music ? 'checked' : ''}></label><label class="row">Mini map <input type="checkbox" class="toggle" data-action="mini" ${S.opt.mini === false ? '' : 'checked'}></label><label class="row">Metric units <input type="checkbox" class="toggle" data-action="units" ${S.opt.metric ? 'checked' : ''}></label>
+    <label class="row">Music <input type="checkbox" class="toggle" data-action="music" ${S.opt.music ? 'checked' : ''}></label><label class="row">Mini map <input type="checkbox" class="toggle" data-action="mini" ${S.opt.mini === false ? '' : 'checked'}></label><label class="row">Big wipeouts <input type="checkbox" class="toggle" data-action="meat" ${S.opt.meat === false ? '' : 'checked'}></label><label class="row">Metric units <input type="checkbox" class="toggle" data-action="units" ${S.opt.metric ? 'checked' : ''}></label>
     <div class="actions"><button class="go plain" data-action="credits">Where the maps come from</button><button class="go" data-action="${paused ? 'resume' : 'close'}">Done</button></div>`);
 }
 function credits() {
@@ -695,14 +700,15 @@ function portrait(l) {
   return portraits.get(l.id);
 }
 function looks() {
-  const word = { trails: 'trails skied', medals: 'medals', golds: 'gold medals' };
+  const word = { trails: 'trails skied', medals: 'medals', golds: 'gold medals', bones: 'broken bones' };
   ui.show(`<h2>What to wear</h2><div class="looks">${LOOKS.map((l) => `<button data-action="look" data-id="${l.id}" class="${S.look === l.id ? 'on' : ''}" ${has(l) ? '' : 'disabled'}><canvas width="240" height="300"></canvas>${l.name}${has(l) ? '' : `<small>${l.need[1]} ${word[l.need[0]]}</small>`}</button>`).join('')}</div><div class="actions"><button class="go wide" data-action="close">Done</button></div>`);
   $('card').querySelectorAll('.looks canvas').forEach((c, i) => c.getContext('2d').drawImage(portrait(LOOKS[i]), 0, 0));
 }
 
-$('backBtn').innerHTML = $('mapBack').innerHTML = ICON.back; $('setBtn').innerHTML = ICON.gear; $('lookBtn').innerHTML = I.coat; $('fullBtn').innerHTML = I.full; $('mapBtn').innerHTML = I.map; $('pauseBtn').innerHTML = I.pause;
+$('backBtn').innerHTML = $('mapBack').innerHTML = ICON.back; $('setBtn').innerHTML = ICON.gear; $('lookBtn').innerHTML = I.coat; $('painBtn').innerHTML = I.bone; $('fullBtn').innerHTML = I.full; $('mapBtn').innerHTML = I.map; $('pauseBtn').innerHTML = I.pause;
 $('setBtn').onclick = () => { sfx('tap'); options(); };
 $('lookBtn').onclick = () => { sfx('tap'); looks(); };
+$('painBtn').onclick = () => { sfx('tap'); pain(); };
 $('fullBtn').onclick = async () => {
   sfx('tap');
   if (document.fullscreenElement) return document.exitFullscreen();
@@ -726,7 +732,7 @@ function happen(e) {
     case 'slash': sfx('swap'); buzz(18); break;
     case 'land': if (e.air > .35) { sfx('foot'); buzz(e.loose ? [20, 40, 20] : Math.min(40, 8 + e.hard * 2)); shake = Math.min(.5, e.hard / 24) * (e.clean ? .6 : 1); puff(run.x, run.y, run.z, 8 + e.hard * 2, 3); if (e.clean && e.air > .6) { kick = 1; sfx('bump', 0, .5); ring(16); } } break;
     case 'trick': call(e.name + (e.clean ? '!' : ''), `${e.clean ? 'Stomped it  ' : e.loose ? 'Just about  ' : ''}+${e.pts.toLocaleString()}${e.chain > 1 ? `  chain ×${(1 + (e.chain - 1) * .25).toFixed(2).replace(/0$/, '')}` : ''}`); sfx('match', e.chain); if (e.pts >= 1500) stamp('trick'); break;
-    case 'crash': sfx('crash'); buzz([40, 30, 70]); call(e.why); puff(run.x, run.y, run.z, 40, 6); shake = .6; break;
+    case 'crash': case 'hit': case 'bone': case 'flop': case 'lost gear': case 'bowled': case 'ouch': case 'rest': wipeout(e); break;
     case 'close': sfx('nearmiss'); buzz(8); flash('Close one'); break;
     case 'fence': e.p.hit = clockT; sfx('smash'); haptic(); flash('Slow zone!'); puff(e.x, run.y + .6, e.z, 14, 3); break;
     case 'brush': sfx('smash'); haptic(); puff(e.x, run.y + 1.5, e.z, 24, 3); break;
@@ -747,7 +753,10 @@ function happen(e) {
     case 'caught': sfx('pain'); break;
     case 'lost': cam = null; prev = null; track.last = null; notice('Off the course: here you are, back on it'); break;
     case 'sorry': if (run.speed <= 9) notice('Sorry!', 1200); break;
-    case 'up': if (run.home) { run.home = false; const p = nearestTrail(); if (p) run.put(...p); notice('The yeti spat you out on the nearest trail', 3000); cam = null; } break;
+    case 'up':
+      keepFall(e.fall); upright(true);
+      if (run.sent) { run.sent = false; const p = nearestTrail(); if (p) run.put(...p); notice('The yeti threw you back. This is the nearest trail', 3000); cam = null; prev = null; up = null; }
+      break;
     case 'finish': finish(e.time); break;
   }
 }
@@ -789,10 +798,12 @@ function puff(x, y, z, n, v) { for (let i = 0; i < n && bits.length < 420; i++) 
 function spark(t) { for (let i = 0; i < 9; i++) { const a = i * .7; bits.push({ x: t.x, y: t.y, z: t.z, vx: Math.sin(a) * 3 + run.vx * .8, vy: 1.5 + Math.random() * 2, vz: Math.cos(a) * 3 + run.vz * .8, t: 0, life: .5, r: .13, k: 3, c: [1, .85, .3] }); } }
 
 function trail(x, z, h) {
-  if (run.air || run.down > 0) { track.last = null; return; }
+  // On your back you plough a trench, wherever you're touching the snow.
+  const flat = run.down > 0;
+  if (run.air || (flat && (run.lying || run.speed < 1 || run.body.up > 0)) || flat !== track.flat) { track.flat = flat; track.last = null; if (run.air || flat) return; }
   // Side by side across the way you're going, however the skis are pointing,
   // and further apart the wider they get: one track never lies on the other.
-  const d = run.speed > 2 ? Math.atan2(run.vx, run.vz) : h, fx = Math.sin(d), fz = Math.cos(d), wide = .085 + Math.min(.2, run.slide * .04 + Math.abs(run.skew) * .25), gap = Math.max(.17, wide + .03), now = [-1, 1].map((k) => [x + fz * k * gap, z - fx * k * gap]);
+  const d = run.speed > 2 ? Math.atan2(run.vx, run.vz) : h, fx = Math.sin(d), fz = Math.cos(d), wide = flat ? .2 : .085 + Math.min(.2, run.slide * .04 + Math.abs(run.skew) * .25), gap = flat ? .23 : Math.max(.17, wide + .03), now = [-1, 1].map((k) => [x + fz * k * gap, z - fx * k * gap]);
   const L = track.last;
   if (L && Math.hypot(now[0][0] - L.at[0][0], now[0][1] - L.at[0][1]) < .45) return;
   const edge = [];
@@ -938,6 +949,195 @@ function signposts(eye) {
   }
 }
 
+// ---- wiping out ------------------------------------------------------------------------------
+
+const film = [], spots = [], dents = [];
+let slowT = 0, bank = 0, xray = 0, fellAt = 0, shownOuch = 0, up = null, show2 = null, oofAt = 0, hint = 0;
+const heavy = () => run.meat && !run.course;
+
+// Back on your feet (or somewhere else altogether): clear it all away.
+function upright(rise = false) {
+  up = rise && film.length && film[film.length - 1].q ? { q: film[film.length - 1].q, t: 0 } : null;
+  if (rise && run) { puff(run.x, run.y, run.z, 26, 3); sfx('hop'); cam && (cam.v = 0); prev = null; ease = show2 ? 0 : ease; }
+  film.length = dents.length = 0; slowT = 0; xray = 0; show2 = null;
+  document.body.classList.remove('falling', 'lying', 'xray');
+  $('jumpBtn').textContent = 'Jump'; $('boostBtn').textContent = 'Boost';
+}
+
+function wipeout(e) {
+  const big = heavy(), wood = e.what === 'tree' || e.what === 'lodge' || e.what === 'hut';
+  if (e.type === 'crash') {
+    run.why = e.why; fellAt = run.t; bank = 3.4; shownOuch = 0; dents.length = 0; up = null;
+    buzz([40, 30, 70]); call(e.why); puff(run.x, run.y, run.z, 40, 6); shake = .6; thud(.5); if (e.speed > 8) voice('woah', Math.min(1, e.speed / 28));
+    $('keys').classList.remove('show');
+    if (!big) return;
+    document.body.classList.add('falling');
+    $('ouch').innerHTML = `<div class="tot"><b>0</b><span>ouch</span></div><div class="two">${chart([])}<ol></ol></div>`;
+    $('jumpBtn').textContent = 'Flop'; $('boostBtn').textContent = 'Get up';
+    if (hint++ < 3) notice(how('<kbd>Space</kbd> flop  <kbd>← →</kbd> steer  <kbd>Shift</kbd> get up', 'Press to flop, hover to steer, side button to get up', 'Flop to keep going, Get up to stop'), 3600);
+  } else if (e.type === 'hit') {
+    const k = clamp((e.v - 4) / 18, 0, 1);
+    thud(k, wood); buzz(10 + k * 50); shake = Math.max(shake, k * .9); puff(e.x, e.y - .2, e.z, 5 + k * 22, 2 + k * 5);
+    dents.push({ t: run.t, x: e.x, y: e.y, z: e.z, k, what: e.what, top: e.top });
+    if (e.what === 'tree' && e.v > 5) dump(e);
+    if (e.v > 7.5 && run.t > oofAt) { oofAt = run.t + .7; voice(e.v > 14 ? 'ow' : 'oof', k); }
+    if (big && e.v > 13 && bank > 0) { slowT = Math.max(slowT, .3); bank -= .3; }
+  } else if (e.type === 'bone') {
+    crack(); buzz([15, 20, 30]); xray = run.t + (big ? .042 : .1); shake = Math.max(shake, .3);
+    flash(e.name + '!');
+    if (!big) return;
+    if (bank > 0) { slowT = Math.max(slowT, .46); bank -= .46; }
+    $('ouch').querySelectorAll('[data-bone]').forEach((g) => { if (g.dataset.bone.split(' ').includes(e.id)) g.classList.add('broke', 'new'); });
+    const li = document.createElement('li'); li.textContent = e.name; $('ouch').querySelector('ol')?.prepend(li);
+  } else if (e.type === 'lost gear') { sfx('swap'); if (e.n === 7 && big && run.body && run.body.fall.pts > 1200) call('Yard sale!', 'Lost the lot'); }
+  else if (e.type === 'flop') { voice('oof', .2); sfx('hop'); puff(run.x, run.y, run.z, 10, 2); }
+  else if (e.type === 'bowled') { flash('Strike!'); voice('ow'); thud(.6); }
+  else if (e.type === 'ouch') { if (Math.hypot(e.x - run.x, e.z - run.z) < 30) crack(); }
+  else if (e.type === 'rest') verdict(e.fall);
+}
+// Everything the tree was holding comes down on you.
+function dump(e) {
+  const top = Math.min((e.top || e.y + 5) - .5, e.y + 9);
+  for (let i = 0; i < 46 && bits.length < 600; i++) { const a = Math.random() * 6.3, d = .3 + Math.random() * 1.7; bits.push({ x: e.x + Math.sin(a) * d, y: e.y + 1.5 + Math.random() * (top - e.y - 1), z: e.z + Math.cos(a) * d, vx: 0, vy: -Math.random() * 2, vz: 0, t: -Math.random() * .3, life: .9 + Math.random() * .6, r: .16 + Math.random() * .34, k: 0, c: SPRAY }); }
+}
+
+// Keeps the last second and a half of skiing and all of a fall, to watch again,
+// and where you were every so often, to have another go from.
+function remember(r) {
+  if (r.down <= 0) {
+    if (!r.air && r.speed > 4 && (!spots.length || r.t - spots[spots.length - 1].t > .3)) { spots.push({ t: r.t, x: r.x, z: r.z, h: r.h, v: r.speed }); if (spots.length > 40) spots.shift(); }
+    while (film.length && film[0].t < r.t - 1.6) film.shift();
+    if (heavy()) film.push({ t: r.t, pose: { ...pose.last }, on: !!pose.last });
+  } else if (!r.lying && r.body && film.length < 2600) {
+    const b = r.body, k = clamp(acc / DT, 0, 1), q = new Float32Array(JOINTS * 3);
+    for (let i = 0; i < q.length; i++) q[i] = b.o[i] + (b.p[i] - b.o[i]) * k;
+    film.push({ t: r.t - (1 - k) * DT, q, off: { ...b.off }, loose: b.loose.map((l) => ({ what: l.what, x: l.x + l.vx * DT * (k - 1), y: l.y + l.vy * DT * (k - 1), z: l.z + l.vz * DT * (k - 1), m: l.m.slice() })), x: r.t < xray ? b.fall.limbs.slice() : null });
+  }
+}
+function drawYou(r, p, k, dt) {
+  const f = film[film.length - 1];
+  document.body.classList.toggle('xray', r.down > 0 && r.t < xray);
+  if (r.down > 0) {
+    if (f?.q && heavy()) { drawBody(stage, f.q, look(), { off: f.off, xray: f.x }); drawGear(stage, f.loose, look()); }
+    else { drawBody(stage, r.body.p, look(), { off: r.body.off, xray: r.t < xray ? r.body.fall.limbs : null }); drawGear(stage, r.body.loose, look()); }
+    return;
+  }
+  pose.last = p;
+  // Getting up: from wherever the limbs were to standing, in one go.
+  if (up && (up.t += dt * 2.6) < 1 && Math.hypot(up.q[0] - p.x, up.q[2] - p.z) < 4) {
+    const s = stance({ ...p, spin: 0, flip: 0 }), e = up.t * up.t * (3 - 2 * up.t);
+    for (let i = 0; i < s.length; i++) s[i] = up.q[i] + (s[i] - up.q[i]) * e;
+    drawBody(stage, s, look(), { off: { pole0: 1, pole1: 1 } });
+  } else { up = null; drawSkier(stage, p, look()); }
+}
+function strangers(r, eye, t) {
+  for (const n of r.others) {
+    if (n.off || n.x === undefined || Math.hypot(n.x - eye[0], n.z - eye[2]) > 260) continue;
+    if (n.body) { drawBody(stage, n.body.p, crowdLook(n.look), { off: n.body.off, plain: true }); drawGear(stage, n.body.loose, crowdLook(n.look)); continue; }
+    drawSkier(stage, { x: n.x, y: n.y, z: n.z, h: n.h || 0, incl: n.lean, lean: n.lean, crouch: .3, tumble: n.down > 0 ? 1.4 : 0, tip: -Math.atan(Math.sin(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[0] + Math.cos(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[1]), t: t + n.look }, crowdLook(n.look), 1.12, true);
+  }
+}
+
+// The damage, once. The worst falls are kept, wherever they happened.
+function keepFall(f) {
+  if (!f || f.kept) return;
+  f.kept = true;
+  const w = f.worst, under = w && mtn.lines.filter((l) => l.kind !== 'drag').map((l) => { const [ax, az] = l.base, dx = l.topp[0] - ax, dz = l.topp[1] - az, k = clamp(((w.x - ax) * dx + (w.z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1); return [Math.hypot(ax + dx * k - w.x, az + dz * k - w.z), l]; }).sort((a, b) => a[0] - b[0])[0];
+  if (under && under[0] < 60) { f.crowd = under[1].name; f.marks = (Math.round(clamp(4 + f.pts / 3200, 4, 10) * 2) / 2).toFixed(1); f.pts *= 1.2; }
+  f.pts = Math.round(f.pts / 10) * 10;
+  const F = S.falls;
+  F.n++; F.bones += f.bones.length;
+  f.record = f.pts > (F.top[0]?.p || 0) && f.pts > 1500;
+  if (heavy() && f.pts > 1500) { F.top.push({ p: f.pts, r: here.id, t: mtn.trailAt(run.x, run.z)?.name || '', w: run.why, b: f.limbs }); F.top.sort((a, b) => b.p - a.p); F.top.length = Math.min(8, F.top.length); }
+  save();
+  if (f.gear >= 7 && f.bones.length >= 5) stamp('ouch');
+}
+
+function verdict(f) {
+  keepFall(f);
+  const row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`, n = f.bones.length, w = f.worst;
+  $('ouch').innerHTML = `<h2>${rank(f.pts)}</h2><div class="tot"><b>${f.pts.toLocaleString()}</b><span>${f.record ? 'your worst ever' : 'ouch'}</span></div>
+    <div class="two">${chart(f.limbs)}<div><b class="n">${n ? `${n} broken bone${n > 1 ? 's' : ''}` : 'Nothing broken but'}</b><ol>${f.bones.slice(0, 9).map((b) => `<li>${b}</li>`).join('')}${n > 9 ? `<li>and ${n - 9} more</li>` : ''}<li class="p">Your pride</li></ol></div></div>
+    <table>${w ? row(worstHit(w), `${pace(w.v)} ${us() ? 'mph' : 'km/h'}`) : ''}${f.slid > 5 ? row('Slid', miles(f.slid)) : ''}${f.air > .4 ? row('In the air', `${f.air.toFixed(1)} s`) : ''}${row('Gear lost', f.gear >= 7 ? 'All of it' : `${f.gear} of 7`)}${f.people ? row('Strangers flattened', f.people) : ''}${f.crowd ? row(`${esc(f.crowd)} riders gave it`, f.marks) : ''}</table>
+    <div class="actions"><button class="go" id="upBtn">Get up${hand === 'keys' ? ' <kbd>Space</kbd>' : ''}</button><button class="go plain" id="redoBtn">Do it again${hand === 'keys' ? ' <kbd>R</kbd>' : ''}</button></div>`;
+  $('upBtn').onclick = () => run?.lying && run.getUp();
+  $('redoBtn').onclick = () => { sfx('tap'); retry(); };
+  document.body.classList.add('lying');
+  for (const id of ['notice', 'callout', 'flash']) $(id).classList.remove('show');
+  sfx(f.record ? 'anthem' : n ? 'pain' : 'chime');
+}
+// The same again, from a few seconds before it all went wrong.
+function retry() {
+  if (!run?.lying) return;
+  const s = [...spots].reverse().find((q) => q.t < fellAt - 3) || spots[0];
+  if (!s) return run.getUp();
+  run.put(s.x, s.z, s.h);
+  const g = mtn.slope(s.x, s.z, [0, 0]); run.vx = Math.sin(s.h) * s.v; run.vz = Math.cos(s.h) * s.v; run.vy = run.rise = run.vx * g[0] + run.vz * g[1]; run.stale = true;
+  upright(); cam = null; prev = null; track.last = null; spots.length = 0; ease = 0;
+}
+function ouchRead(r) {
+  if (!(r.down > 0) || r.lying || !heavy()) return;
+  shownOuch += (r.body.fall.pts - shownOuch) * .2;
+  const b = $('ouch').querySelector('.tot b'); if (b) put(b, (Math.round(shownOuch / 10) * 10).toLocaleString());
+}
+function pain() {
+  const F = S.falls, best = F.top[0];
+  ui.show(`<h2>Worst falls</h2><p>${F.n ? `${F.n.toLocaleString()} fall${F.n > 1 ? 's' : ''}, ${F.bones.toLocaleString()} broken bone${F.bones === 1 ? '' : 's'}` : 'Nothing yet. Go and hit something.'}</p>${best ? `<div class="pain">${chart(best.b)}<ol>${F.top.map((f) => `<li><b>${f.p.toLocaleString()}</b><span>${esc(f.w || 'Fell over')}</span><small>${esc([f.t, byId[f.r]?.name].filter(Boolean).join(', '))}, ${f.b.length} bone${f.b.length === 1 ? '' : 's'}</small></li>`).join('')}</ol></div>` : ''}
+    <div class="actions"><button class="go wide" data-action="${paused ? 'resume' : 'close'}">${paused ? 'Carry on' : 'Done'}</button></div>`);
+}
+
+// While you lie there: the worst of it again, slowly, from the side.
+function replay(r, dt, t) {
+  const f = r.body.fall, first = film.findIndex((q) => q.q || q.on);
+  if (first < 0 || !f.worst) return false;
+  const T = fellAt + f.worst.t;
+  if (!show2) {
+    const hit = [f.worst.x, f.worst.y, f.worst.z], near = film.findIndex((q) => q.t >= T - .25), a = film[Math.max(first, near)], b = film[Math.min(film.length - 1, near + 12)], P = (q) => (q.q ? [q.q[0], q.q[2]] : [q.pose.x, q.pose.z]), [ax, az] = P(a), [bx, bz] = P(b), way = Math.atan2(bx - ax, bz - az), o = [];
+    let best = null, score = -1e9;
+    for (const d of [5.5, 7.5]) for (let i = 0; i < 12; i++) {
+      const u = way + i * Math.PI / 6 + .26, x = hit[0] + Math.sin(u) * d, z = hit[2] + Math.cos(u) * d, g = mtn.height(x, z), y = Math.max(g + 1.3, hit[1] + .6);
+      let s = Math.abs(Math.sin(u - way)) * 2 - Math.abs(y - hit[1] - 1) * .7 - d * .1;
+      for (let j = 0; j <= 6; j++) {
+        const k = j / 6, X = x + (hit[0] - x) * k * .8, Z = z + (hit[2] - z) * k * .8;
+        if (mtn.height(X, Z) > y + (hit[1] - y) * k * .8 - .2) s -= 2;
+        const ci = Math.floor(X / 5.6), cj = Math.floor(Z / 5.6);
+        for (let m = ci - 1; m <= ci + 1; m++) for (let n = cj - 1; n <= cj + 1; n++) if (mtn.treeIn(m, n, o) && Math.hypot(o[0] - X, o[1] - Z) < (j ? 1.5 : 2.6)) s -= 3;
+      }
+      if (r.inHome(x, z, 1)) s -= 20;
+      if (s > score) { score = s; best = [x, y, z]; }
+    }
+    show2 = { from: Math.max(film[first].t, T - 1.5), to: Math.min(film[film.length - 1].t, T + 1.7), t: 0, i: first, eye: best, at: null };
+    show2.t = show2.from;
+  }
+  const R = show2;
+  if (!paused) {
+    const was = R.t;
+    dt *= Math.abs(R.t - T - .06) < .3 ? .17 : .8;
+    R.t += dt;
+    for (const d of dents) if (d.t > was && d.t <= R.t) { const n = 5 + d.k * 26; for (let i = 0; i < n && bits.length < 420; i++) { const a = Math.random() * 6.3, s = Math.random() * (2 + d.k * 5); bits.push({ x: d.x, y: d.y, z: d.z, vx: Math.sin(a) * s, vy: Math.random() * s * .9, vz: Math.cos(a) * s, t: 0, life: .5 + Math.random() * .6, r: .1 + Math.random() * .3, k: 0 }); } if (d.what === 'tree' && d.k > .1) dump(d); }
+    if (R.t > R.to + .5) { R.t = R.from; R.i = first; R.at = null; }
+  }
+  while (R.i < film.length - 2 && film[R.i + 1].t <= R.t) R.i++;
+  const a = film[R.i], b = film[Math.min(film.length - 1, R.i + 1)], k = clamp((R.t - a.t) / (b.t - a.t || 1), 0, 1);
+  let x, y, z;
+  if (a.q) {
+    const q = new Float32Array(a.q); if (b.q) for (let i = 0; i < q.length; i++) q[i] += (b.q[i] - q[i]) * k;
+    drawBody(stage, q, look(), { off: a.off, xray: a.x }); drawGear(stage, a.loose.map((l, i) => { const m = b.loose?.[i] || l; return { ...l, x: lerp(l.x, m.x, k), y: lerp(l.y, m.y, k), z: lerp(l.z, m.z, k) }; }), look());
+    [x, y, z] = q;
+  } else { const c = b.pose || a.pose, p = { ...a.pose, x: lerp(a.pose.x, c.x, k), y: lerp(a.pose.y, c.y, k), z: lerp(a.pose.z, c.z, k) }; drawSkier(stage, p, look()); x = p.x; y = p.y + .9; z = p.z; }
+  document.body.classList.toggle('xray', !!a.x);
+  if (!R.at) R.at = [x, y, z];
+  const s = 1 - Math.exp(-dt * 20); R.at = [lerp(R.at[0], x, s), lerp(R.at[1], y, s), lerp(R.at[2], z, s)];
+  strangers(r, R.eye, t);
+  stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
+  rush(0, 0, true, false);
+  readout(r, dt);
+  corner({ x: r.x, z: r.z, h: r.h, on: mtn.trailAt(r.x, r.z)?.name, lift: nearLift() });
+  const far = Math.hypot(R.at[0] - R.eye[0], R.at[2] - R.eye[2]), portrait = innerHeight > innerWidth;
+  finishFrame({ eye: R.eye, at: R.at, you: [x, z], down: true, up: [0, 1, 0], fov: clamp((portrait ? 1.35 : .95) * 6 / Math.max(5, far), .3, 1.2), focus: [x, y, z], shift: portrait ? [0, .42] : [.2, 0], lamp: { at: [x, y + 3, z], to: [0, -1, 0] } }, t, dt);
+  return true;
+}
+
 // ---- every frame -------------------------------------------------------------------------------------------------
 
 function skierPose(r, k = 1, t = 0) {
@@ -972,6 +1172,8 @@ function rideFrame(dt, t) {
     // A really big jump hangs there a moment, with time to do something in it.
     float += ((r.air && r.hang > 1.6 && r.hang - r.airT > .5 ? .74 : 1) - float) * (1 - Math.exp(-dt * 7));
     dt *= float;
+    // Time slows down for the good bits.
+    slowT -= dt; if (r.down > 0 && !r.lying) dt *= slowT > 0 ? .2 : 1;
     kick *= Math.exp(-dt * 4);
     hands(dt);
     // Over the line: pull up, whatever the hands are doing.
@@ -989,7 +1191,10 @@ function rideFrame(dt, t) {
     }
     if (r.speed > 31.3) stamp('speed');
   }
+  if (!paused) remember(r);
+  if (r.lying && replay(r, dt, t)) return;
   const k = clamp(acc / DT, 0, 1), p = skierPose(r, k, t);
+  if (r.down > 0) { p.x = r.body.o[0] + (r.body.p[0] - r.body.o[0]) * k; p.y = r.body.o[1] + (r.body.p[1] - r.body.o[1]) * k - .4; p.z = r.body.o[2] + (r.body.p[2] - r.body.o[2]) * k; }
 
   // Snow thrown up by the edges.
   if (!paused && !r.air && r.down <= 0) {
@@ -1003,7 +1208,7 @@ function rideFrame(dt, t) {
   if (r.boosting && Math.random() < .8) bits.push({ x: p.x, y: p.y + .5, z: p.z, vx: r.vx * .5, vy: .5, vz: r.vz * .5, t: 0, life: .4, r: .3, k: 1, c: [1, .7, .2] });
 
   // The camera hangs back up the hill, on the line you're travelling.
-  const v = r.speed, go = v > 2.5 && !(r.down > 0) ? Math.atan2(r.vx, r.vz) : r.h;
+  const v = r.speed, go = v > 2.5 ? Math.atan2(r.vx, r.vz) : r.h;
   if (!cam) cam = { a: r.h, y: null, v: 0, roll: 0, far: 0, dip: 0, side: 0 };
   // It rolls into a carve, drops back for a big jump and sinks with the knees.
   const settle = (k) => 1 - Math.exp(-dt * k);
@@ -1012,16 +1217,18 @@ function rideFrame(dt, t) {
   cam.side += ((r.air ? 0 : -pose.incl * (.7 + v * .035)) - cam.side) * settle(3.2);
   cam.far += ((r.air ? Math.min(3, r.hang) * .8 : 0) - cam.far) * settle(r.air ? 2 : 3.5);
   cam.dip += ((r.air ? 0 : r.knees) - cam.dip) * settle(12);
-  cam.a += wrap(go - cam.a) * (1 - Math.exp(-dt * (r.air ? 1.2 : r.skid > .3 ? 2.6 : 4.2)));
+  cam.a += wrap(go - cam.a) * (1 - Math.exp(-dt * (r.air ? 1.2 : r.down > 0 ? 1.6 : r.skid > .3 ? 2.6 : 4.2)));
   cam.v += (v - cam.v) * (1 - Math.exp(-dt * 3));
   shake *= Math.exp(-dt * 6);
-  const portrait = innerHeight > innerWidth, dist = (portrait ? 9 : 6.6) + cam.v * .055 + (r.boosting ? .8 : 0) + cam.far + kick * .5, sx = Math.sin(cam.a), sz = Math.cos(cam.a), ex = p.x - sx * dist + sz * cam.side, ez = p.z - sz * dist - sx * cam.side, gy = mtn.height(ex, ez);
-  const want = Math.max(gy + 1.7, p.y + 2.9 + Math.max(0, gy - p.y) * .55);
+  // Down in the snow with you, and a little to one side.
+  const low = cam.low = (cam.low || 0) + ((r.down > 0 ? 1 : 0) - (cam.low || 0)) * settle(3);
+  const portrait = innerHeight > innerWidth, dist = ((portrait ? 9 : 6.6) - low * 2.5) + cam.v * .055 + (r.boosting ? .8 : 0) + cam.far + kick * .5, ca = cam.a + low * .5, sx = Math.sin(ca), sz = Math.cos(ca), ex = p.x - sx * dist + sz * cam.side, ez = p.z - sz * dist - sx * cam.side, gy = mtn.height(ex, ez);
+  const want = Math.max(gy + 1.7 - low * .4, p.y + 2.9 - low * .9 + Math.max(0, gy - p.y) * .55);
   cam.y = cam.y === null ? want : cam.y + (want - cam.y) * (1 - Math.exp(-dt * (r.air ? 5 : 9)));
   cam.y = Math.max(cam.y, gy + 1.1);
   // Nothing may come between: over the lip of a kicker, look down past it.
   for (const f of [.25, .45, .65, .85]) { const h = mtn.height(p.x - sx * dist * f, p.z - sz * dist * f) + .35, head = p.y + .8; cam.y = Math.max(cam.y, Math.min(head + (h - head) / f, p.y + 9)); }
-  const ahead = 9, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y - cam.dip * .5 + (Math.random() - .5) * shake * .4, ez];
+  const ahead = 9 - low * 7.5, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y - cam.dip * .5 + (Math.random() - .5) * shake * .4, ez];
   const into = -cam.side * .55, at = [p.x + sx * ahead * .6 + sz * into, lerp(p.y + .9, ay + .9, .42), p.z + sz * ahead * .6 - sx * into];
   // Hard snow comes up through the legs: a fine shake, more of it sideways on.
   const firm = mtn.surface(p.x, p.z, 0), rattle = r.air || paused ? 0 : clamp((v - 13) / 18, 0, 1) * firm * (.25 + r.edge * .5 + r.skid) * .022;
@@ -1032,19 +1239,19 @@ function rideFrame(dt, t) {
   if (r.air && !stage.shadows) { const y = mtn.height(p.x, p.z), gap = p.y - y; if (gap > .5) stage.sprite(p.x, y + .15, p.z, .7 + Math.min(1.2, gap * .12), [.1, .2, .45], .5, 2); }
   // Where a big jump is going to come down.
   if (r.air && r.hang > 1.1 && r.spot) { const [x, z] = r.spot, k = clamp(r.airT / r.hang, 0, 1); stage.sprite(x, mtn.height(x, z) + .3, z, 2.1 - k * .9, [.1, .2, .45], .35 + k * .35, 2); }
-  drawSkier(stage, p, look());
+  drawYou(r, p, k, dt);
   if (ghost && r.course && !r.course.done) {
     const i = r.t * 10, a = ghost[Math.floor(i)], b = ghost[Math.floor(i) + 1];
     if (a && b) { const f = i % 1; drawSkier(stage, { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f), z: lerp(a[2], b[2], f), h: a[3] + wrap(b[3] - a[3]) * f, crouch: .5, t }, GHOST, 1.13, true); }
   }
-  for (const n of r.others) if (!n.off && n.x !== undefined && Math.hypot(n.x - eye[0], n.z - eye[2]) < 260) drawSkier(stage, { x: n.x, y: n.y, z: n.z, h: n.h || 0, incl: n.lean, lean: n.lean, crouch: .3, tumble: n.down > 0 ? 1.4 : 0, tip: -Math.atan(Math.sin(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[0] + Math.cos(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[1]), t: t + n.look }, crowdLook(n.look), 1.12, true);
+  strangers(r, eye, t);
   if (r.yeti) drawYeti(stage, r.yeti, mtn.ground(r.yeti.x, r.yeti.z), t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
 
   rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .3 + r.edge * .25 + r.coil * .3 + Math.abs(r.skew) * .8 + r.slide * .05, 0, 1), r.air || r.down > 0, false, firm, clamp(r.skid + r.slide * .09 + (ctl.brake ? .5 : 0), 0, 1));
   readout(r, dt);
   corner({ x: p.x, z: p.z, h: go, on: mtn.trailAt(p.x, p.z)?.name, course: r.course?.p, lift: r.course ? null : nearLift() });
-  finishFrame({ eye, at, you: [p.x, p.z], up: [-cam.roll * Math.cos(cam.a), 1, cam.roll * Math.sin(cam.a)], fov: (portrait ? 1.2 : .98) + cam.v * .0085 + (r.boosting ? .1 : 0) + kick * .045, focus: [p.x + sx * 28, p.y, p.z + sz * 28], lamp: { at: [p.x, p.y + 2.2, p.z], to: aim(Math.sin(r.h), -.26 - Math.atan(Math.max(0, p.y - ay) / ahead) * .8, Math.cos(r.h)) } }, t, dt);
+  finishFrame({ eye, at, you: [p.x, p.z], down: r.down > 0, up: [-cam.roll * Math.cos(cam.a), 1, cam.roll * Math.sin(cam.a)], fov: (portrait ? 1.2 : .98) + cam.v * .0085 + (r.boosting ? .1 : 0) + kick * .045, focus: [p.x + sx * 28, p.y, p.z + sz * 28], lamp: { at: [p.x, p.y + 2.2, p.z], to: aim(Math.sin(r.h), -.26 - Math.atan(Math.max(0, p.y - ay) / ahead) * .8, Math.cos(r.h)) } }, t, dt);
 }
 const aim = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
 const GHOST = { jacket: '#9fd4ff', pants: '#9fd4ff', hat: '#d9f0ff', kind: 'helmet', ski: '#d9f0ff', lens: '#ffffff' };
@@ -1067,7 +1274,9 @@ function finishFrame(view, t, dt) {
 
 const put = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 function readout(r, dt) {
-  put($('speed'), String(pace(r.speed))); put($('unit'), us() ? 'mph' : 'km/h');
+  put($('speed'), String(pace(r.speed))); ouchRead(r);
+  $('bailBtn').classList.toggle('show', !!r.air && r.hang > .8 && hand !== 'keys' && !r.course);
+  put($('unit'), us() ? 'mph' : 'km/h');
   shownScore += (r.score - shownScore) * Math.min(1, dt * 9);
   $('score').hidden = r.score < 1;
   put($('score'), Math.round(r.score - shownScore < 1 ? r.score : shownScore).toLocaleString());

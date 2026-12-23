@@ -25,6 +25,7 @@
       <a class="round" href="../../index.html" aria-label="Back to the arcade" id="backBtn"></a>
       <h1>First Chair</h1>
       <div class="tally" id="tally"></div>
+      <button class="round" id="painBtn" aria-label="Worst falls"></button>
       <button class="round" id="lookBtn" aria-label="What to wear"></button>
       <button class="round" id="fullBtn" aria-label="Full screen"></button>
       <button class="round" id="setBtn" aria-label="Settings"></button>
@@ -58,6 +59,7 @@
 
   <!-- On the snow. -->
   <section class="hud" id="hud" hidden>
+    <div class="tint" aria-hidden="true"></div>
     <div class="sign" id="sign"><i id="signMark"></i><b id="signName"></b><span id="signSub"></span></div>
     <div class="middle"><div class="clock" id="clock"></div><div class="score" id="score"></div><div class="chain" id="chain"><span></span><i></i></div></div>
     <div class="corner">
@@ -72,6 +74,8 @@
     <button class="lesson" id="lesson" type="button" aria-label="Hide the tips"></button>
     <div class="keys" id="keys"></div>
     <div class="stick" id="stick"><i></i></div>
+    <div class="ouch" id="ouch"></div>
+    <button class="bail" id="bailBtn">Bail</button>
     <div class="thumbs" id="thumbs"><button id="boostBtn">Boost</button><button id="jumpBtn">Jump</button></div>
     <div class="progress" id="progress"><i></i></div>
   </section>

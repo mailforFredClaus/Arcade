@@ -14,6 +14,8 @@ import { Mountain } from '../games/first-chair/js/mountain.js';
 import { Run, blank, makeCourse, trial, medals, raceable } from '../games/first-chair/js/engine.js';
 import { RESORTS } from '../games/first-chair/resorts/index.js';
 
+const PI2 = Math.PI / 2;
+
 const load = (id) => new Mountain(unpack(inflateRawSync(readFileSync(new URL(`../games/first-chair/resorts/${id}.bin`, import.meta.url)))));
 
 function check(id) {
@@ -111,6 +113,40 @@ function moves() {
   // Getting up from a fall is only that, not a hop as well.
   r = fresh(); r.crash('test'); for (let i = 0; i < 400; i++) r.step(blank());
   if (list(r).some((e) => e.type === 'pop')) bad.push('hopped while getting up');
+  // Falling over: the body holds together, comes to rest, breaks something on a
+  // tree but not in a gentle flop, and gets up when told. In a race it's quick.
+  const LIMBS = [[0, 1, .505], [1, 2, .27], [5, 7, .26], [9, 11, .44], [11, 13, .45]];
+  const fall = (speed, set = () => {}, long = true) => {
+    const q = fresh(), o = blank(); q.meat = long; q.vx = Math.sin(q.h) * speed; q.vz = Math.cos(q.h) * speed; q.speed = speed;
+    set(q, o);
+    if (!(q.down > 0)) q.crash('Caught an edge');
+    const f = q.body.fall; let odd = 0, i = 0;
+    for (; i < 120 * 18 && !q.lying && q.down > 0; i++) { q.step(o); if (q.body) for (const [a, b, l] of LIMBS) { const p = q.body.p; odd = Math.max(odd, Math.abs(Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]) / l / 1.13 - 1)); } }
+    return { q, o, f, odd, secs: i / 120 };
+  };
+  const o = []; let tree = null;
+  for (let i = 0; i < 40 && !tree; i++) for (let j = 0; j < 40 && !tree; j++) if (m.treeIn(i, j, o)) tree = [o[0], o[1]];
+  const flop1 = fall(4), quick = fall(22), smack = fall(18, (q) => { q.x = tree[0] - 1.1; q.z = tree[1]; q.y = m.height(q.x, q.z); q.h = PI2; q.vx = 18; q.vz = q.vy = 0; q.crash('Hugged a tree', [18, 0, 0]); }), brief = fall(22, () => {}, false);
+  for (const [n, a] of Object.entries({ flop: flop1, tumble: quick, smack, brief })) {
+    if (!(a.odd < .12)) bad.push(`a ${n} stretches the skier by ${(a.odd * 100).toFixed(0)}%`);
+    if (a.secs > 17 || !Number.isFinite(a.q.x + a.q.y + a.q.z)) bad.push(`a ${n} never ends`);
+  }
+  if (flop1.f.bones.length) bad.push('bones broken in a gentle flop');
+  if (smack.f.bones.length < 3 || !smack.q.lying) bad.push(`a tree at 40 mph broke ${smack.f.bones.length} bones`);
+  if (brief.secs > 1.8) bad.push(`a quick fall took ${brief.secs.toFixed(1)} s`);
+  for (let i = 0; i < 240; i++) smack.q.step(blank());
+  if (!smack.q.lying) bad.push('got up without being told');
+  smack.q.step({ ...blank(), jump: true });
+  if (smack.q.down > 0 || !smack.q.clear(smack.q.x, smack.q.z)) bad.push('still down after getting up');
+  const let1 = fresh(); let1.step(blank()); let1.step({ ...blank(), bail: true });
+  if (!(let1.down > 0) || !let1.events.some((e) => e.type === 'crash' && e.chosen)) bad.push('letting go did nothing');
+  // Knock a line of people over: they go flying, and get up and ski on.
+  const [bx, bz, bh] = at(12), bowl = new Run(m, { x: bx, z: bz, face: bh, npcs: 3 }); { bowl.meat = true; bowl.vx = Math.sin(bh) * 20; bowl.vz = Math.cos(bh) * 20; }
+  bowl.others.forEach((n, i) => Object.assign(n, { off: false, t, at: 12 * 6 + 5 + i * 2, v: 3, wide: 0, side: 0, beat: 1, ph: 0, down: 0 }));
+  const pins = [...bowl.others]; let over = 0;
+  for (let i = 0; i < 120 * 12; i++) { bowl.step(blank()); over = Math.max(over, pins.filter((n) => n.body).length); }
+  if (!(bowl.down > 0) || over < 2) bad.push(`${over} of three people knocked over`);
+  if (pins.some((n) => n.body || n.down || !Number.isFinite(n.x + n.y + n.z))) bad.push('somebody never got back up');
   // Out of bounds, he comes for you. Standing still, he gets you.
   let x = 0, z = 0;
   for (let a = 0; a < 40 && !x; a++) { const u = Math.sin(a) * (m.w - 200), w = Math.cos(a) * (m.d - 200); if (m.outside(u, w) > 260) { x = u; z = w; } }
