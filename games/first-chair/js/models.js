@@ -8,7 +8,8 @@ import { M, Shape, rgb } from './gl.js';
 const SNOW = '#f2f7ff', STEEL = '#9aa6b8', DARK = '#2b3244', WOOD = '#6e452c', LAMP = '#ffe3a1', GLASS = '#1d2c46';
 const shade = (t) => ({ k: '#0a0f1e', t }), tintw = (t) => ({ k: '#ffffff', t });
 
-// What you can wear. `need` is how many medals or skied trails open it.
+// What you can wear. `need` is how many medals, skied trails or
+// broken bones open it.
 export const LOOKS = [
   { id: 'classic', name: 'First Chair', jacket: '#c8372b', pants: '#1f2734', hat: '#20252f', kind: 'helmet', ski: '#e6b325', lens: '#f0962a', yoke: '#2a3140', buff: '#20252f' },
   { id: 'glacier', name: 'Glacier', jacket: '#1f8595', pants: '#cfd5dc', hat: '#e9edf2', kind: 'helmet', ski: '#e0684a', lens: '#7de3ff', yoke: '#17616d', buff: '#e0684a' },
@@ -17,6 +18,7 @@ export const LOOKS = [
   { id: 'bunny', name: 'Snow Bunny', jacket: '#f7c9dc', pants: '#ffffff', hat: '#ffffff', kind: 'bunny', ski: '#f79ac0', lens: '#ff8fbf', scarf: '#ff8fbf', need: ['trails', 25] },
   { id: 'lumber', name: 'Lumberjack', jacket: '#a8322a', pants: '#3f4a5e', hat: '#6b4a2f', kind: 'flaps', ski: '#c98d4b', lens: '#ffd9a0', yoke: '#7c211c', scarf: '#e9d3a8', beard: '#7a4a26', need: ['trails', 50] },
   { id: 'viking', name: 'Viking', jacket: '#4b6a3c', pants: '#6b4a2f', hat: '#b9c2cf', kind: 'horns', ski: '#8c6239', lens: '#e8f3ff', scarf: '#c98d4b', beard: '#d98a2b', need: ['golds', 10] },
+  { id: 'cast', name: 'Body Cast', jacket: '#eeece4', pants: '#e6e3d8', hat: '#f4f2ea', kind: 'helmet', ski: '#c8372b', boot: '#eeece4', glove: '#eeece4', lens: '#8a2f28', yoke: '#d8d4c6', buff: '#eeece4', need: ['bones', 100] },
   { id: 'gold', name: 'Gold Medal', jacket: '#f4b400', pants: '#1d2340', hat: '#ffe28a', kind: 'helmet', ski: '#ffcf3a', lens: '#ffffff', buff: '#1d2340', need: ['golds', 25] },
 ];
 const CROWD = [['#2f5f9e', '#1c2230'], ['#c06a24', '#2c303c'], ['#2c6b4c', '#8f979f'], ['#5b3f86', '#1b1e29'], ['#c9a02c', '#22324c'], ['#a83e5c', '#c9ced6'], ['#39424f', '#7c2a24'], ['#23808f', '#23262f']];
@@ -230,16 +232,17 @@ export function buildShapes(stage) {
 
 // ---- the skier -------------------------------------------------------------------------
 
-const cols = new Map(), col = (h) => cols.get(h) || (cols.set(h, rgb(h)), cols.get(h));
+const cols = new Map();
+export const col = (h) => cols.get(h) || (cols.set(h, rgb(h)), cols.get(h));
 const lerp = (a, b, k) => a + (b - a) * k;
 
 // A rod from a to b (points in the body's own space).
-function rod(st, B, a, b, r, c, name = 'rod', r2 = r) {
+export function rod(st, B, a, b, r, c, name = 'rod', r2 = r, glow = 0) {
   const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || .001, y = d.map((v) => v / l);
   let x = Math.abs(y[1]) > .95 ? [1, 0, 0] : [y[2], 0, -y[0]];
   const xl = Math.hypot(...x); x = x.map((v) => v / xl);
   const z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
-  st.put(name, M.mul(B, new Float32Array([x[0] * r, x[1] * r, x[2] * r, 0, d[0], d[1], d[2], 0, z[0] * r2, z[1] * r2, z[2] * r2, 0, a[0], a[1], a[2], 1])), c);
+  st.put(name, M.mul(B, new Float32Array([x[0] * r, x[1] * r, x[2] * r, 0, d[0], d[1], d[2], 0, z[0] * r2, z[1] * r2, z[2] * r2, 0, a[0], a[1], a[2], 1])), c, glow);
 }
 // Where the knee (or elbow) goes, between a hip and a foot.
 function joint(a, b, l1, l2, way) {

@@ -1,7 +1,7 @@
 // First Chair: the rules of skiing, with no screen. Stepped 120 times a
 // second. Everything the skier does comes in through one small object:
 //   { steer: -1..1, tuck: 0..1, brake: 0..1, jump: held?, boost: held?,
-//     flip: -1..1 (in the air), grab: held? }
+//     flip: -1..1 (in the air), grab: held?, bail: held? }
 // and everything worth showing or hearing goes out through `events`.
 //
 // The heart of it is the carve. Hold a turn and the skis bite, bend and load
@@ -11,6 +11,7 @@
 // instead (`skid`), for corners too tight to carve.
 
 import { even, key, TREE } from './mountain.js';
+import { Body } from './ragdoll.js';
 
 export const DT = 1 / 120;
 const PULL = 1.32;             // the hill pulls harder than a real one: it's an arcade
@@ -19,11 +20,9 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const GRABS = ['Mute', 'Safety', 'Japan', 'Tail'];
-export const blank = () => ({ steer: 0, tuck: 0, brake: 0, jump: false, boost: false, flip: 0, grab: false });
+export const blank = () => ({ steer: 0, tuck: 0, brake: 0, jump: false, boost: false, flip: 0, grab: false, bail: false });
 
 const INTO = { lance: 'Hugged a snow gun', snowgun: 'Hugged a snow gun', cat: 'Met a parked snowcat', rack: 'Into the ski rack', hut: 'Dropped in on ski patrol', board: 'Read the map up close' };
-
-const HIT = { lance: 'Hugged a snow gun', snowgun: 'Hugged a snow gun', cat: 'Met a parked snowcat', rack: 'Into the ski rack', hut: 'Dropped in on ski patrol', board: 'Read the map up close' };
 
 export class Run {
   constructor(m, { x, z, face = null, course = null, npcs = 0, seed = 1 }) {
@@ -42,6 +41,8 @@ export class Run {
     this.top = 0;               // fastest so far, m/s
     this.dist = 0;
     this.fell = 0;
+    this.meat = false;          // fall all the way down, and lie there till told to get up
+    this.body = null; this.lying = false; this.fallT = 0;
     this.airBest = 0;
     this.drop = 0;
     this.skied = new Set();
@@ -72,6 +73,7 @@ export class Run {
     this.links = 0; this.linkT = 0; this.linkSide = 0;
     this.skid = 0; this.skidT = 0; this.skew = 0; this.side = 1;
     this.knees = 0; this.kneeV = 0; this.rise = 0; this.wobble = 0; this.light = 0;
+    this.body = null; this.lying = false; this.fallT = 0;
     this.stale = false; this.hang = 0; this.tricky = false; this.popped = false;
   }
 
@@ -83,9 +85,11 @@ export class Run {
     if (this.linkT > 0 && !this.air && (this.linkT -= DT) <= 0) this.links = 0;
     if (this.light > 0) this.light = Math.max(0, this.light - DT);
     if (this.wobble > 0) this.wobble = Math.max(0, this.wobble - DT);
+    if (c.bail && this.down <= 0 && !this.course && this.speed > 3) this.crash(this.air ? 'Let go on purpose' : 'Threw it all away');
     if (this.down > 0) this.tumble(c);
     else if (this.air) this.fly(c);
     else this.ride(c);
+    for (const n of this.others) if (n.body) { n.body.step(this.m, DT, null, (type, d) => { if (type === 'bone') this.say('ouch', d); }); n.x = n.body.x; n.z = n.body.z; n.y = n.body.y - .35; }
     this.around();
     if (this.course) this.race();
     this.ski();
@@ -384,51 +388,71 @@ export class Run {
     this.say('trick', { name, pts, chain: this.chain, ...more });
   }
 
-  crash(why) {
+  // `into` is how you were moving before whatever it was got in the way.
+  crash(why, into = null) {
     if (this.down > 0) return;
-    const f = Math.min(1, this.speed / 25);
+    if (into) [this.vx, this.vy, this.vz] = into;
+    const v = Math.hypot(this.vx, this.vy, this.vz), f = Math.min(1, v / 25), chosen = /purpose|away/.test(why), was = this.air || Math.abs(this.flip) > .3;
     this.down = .85 + f * .75;
-    this.fell++;
+    this.fell++; this.fallT = 0; this.lying = false; this.held = true;
     this.chain = 0; this.chainT = 0; this.links = 0; this.linkT = 0; this.coil = 0; this.snap = 0; this.wobble = 0;
-    this.air = false; this.grabbing = 0; this.load = 0; this.wasJump = true;
-    this.roll = 0;
-    this.vy = Math.max(this.vy, 0) + 1.5 + 2.5 * f;
-    this.say('crash', { why, speed: this.speed });
+    this.grabbing = 0; this.load = 0; this.wasJump = true;
+    // The skis stop and you don't: over you go, forwards or over the edge that caught.
+    const edge = /edge/.test(why), rnd = () => this.rnd();
+    this.body = new Body({ x: this.x, y: this.y, z: this.z, h: this.h + (this.back ? PI : 0), vx: this.vx, vy: this.vy + (was || into ? 0 : 1 + 2 * f), vz: this.vz, crouch: this.crouch, lean: this.lean, spin: this.spin, flip: this.flip },
+      { roll: was ? -this.vflip : into ? 1 : Math.min(11, 2 + v * .42) * (edge ? .5 : 1), twist: this.vspin + (rnd() - .5) * 3, side: edge ? (rnd() < .5 ? -1 : 1) * Math.min(9, v * .4) : (rnd() - .5) * 2, rnd });
+    if (chosen) this.body.flops++;
+    this.air = false; this.spin = this.flip = this.vspin = this.vflip = 0;
+    this.say('crash', { why, speed: v, chosen });
   }
 
-  // Head over heels, losing speed, then up again pointing downhill. Tapping
-  // jump gets you up sooner.
+  // Loose limbs all the way. In a race, or with quick falls, you're soon up
+  // again (sooner if you tap jump). Otherwise the hill decides when it's over,
+  // and you lie there until you jump up. Boost gets you up at any time.
   tumble(c) {
-    this.down -= DT;
-    if (c.jump && !this.wasJump && this.down > .1) this.down = Math.max(.1, this.down - .3);
-    this.wasJump = c.jump;
-    const m = this.m;
-    this.vx *= 1 - 1.5 * DT; this.vz *= 1 - 1.5 * DT;
-    this.vy -= G * DT;
-    this.x += this.vx * DT; this.z += this.vz * DT; this.y += this.vy * DT;
-    const gy = m.height(this.x, this.z);
-    if (this.y < gy) { this.y = gy; this.vy = Math.abs(this.vy) > 1.4 ? -this.vy * .35 : 0; }
-    this.speed = Math.hypot(this.vx, this.vz);
-    this.roll += (2 + this.speed * .55) * DT;
-    if (this.down <= 0) {
-      let [x, z] = [this.x, this.z];
-      if (!this.clear(x, z)) {
-        find: for (let r = 2; r < 40; r += 2) for (let a = 0; a < 12; a++) {
-          const u = x + Math.sin(a * PI / 6) * r, w = z + Math.cos(a * PI / 6) * r;
-          if (this.clear(u, w)) { x = u; z = w; break find; }
-        }
-      }
-      // In a race, face the way the course goes.
-      let face = null;
-      const co = this.course;
-      if (co) { const p = co.p[Math.min(co.p.length - 1, co.near + 6)]; face = Math.atan2(p[0] - x, p[1] - z); }
-      this.put(x, z, face);
-      // Already moving again.
-      const [fx, fz] = this.forward, g = this.m.slope(this.x, this.z, this.g);
-      this.vx = fx * 4; this.vz = fz * 4; this.vy = this.rise = this.vx * g[0] + this.vz * g[1];
-      this.stale = c.jump;
-      this.say('up');
+    const b = this.body, long = this.meat && !this.course;
+    this.fallT += DT;
+    b.step(this.m, DT, long && !this.lying ? c : null, (type, d) => { if (type === 'bowled') this.fell1(d.who, d.vx, d.vz); this.say(type, d); }, this.others);
+    this.x = b.x; this.z = b.z; this.y = b.y - .35;
+    this.vx = b.v[0]; this.vy = b.v[1]; this.vz = b.v[2]; this.speed = b.speed;
+    const tap = c.jump && !this.wasJump, go = c.boost && !this.held;
+    this.wasJump = c.jump; this.held = c.boost && (this.held || this.fallT > .3);
+    if (!long) {
+      this.down -= DT;
+      if (tap && this.down > .1) this.down = Math.max(.1, this.down - .3);
+      if (this.down <= 0) this.getUp(c);
+    } else if (this.lying) {
+      if ((tap || go) && this.fallT > this.lying + 1) this.getUp(c);
+    } else if (go && this.fallT > .3) this.getUp(c);
+    else if (b.still > .7 || this.fallT > 16) {
+      // A little tumble isn't worth stopping for.
+      if (b.fall.pts < 1200) return this.getUp(c);
+      this.lying = this.fallT;
+      this.say('rest', { fall: b.fall });
     }
+  }
+
+  // Up again, on clear snow, facing downhill and already moving.
+  getUp(c = {}) {
+    const fall = this.body?.fall;
+    let [x, z] = [this.x, this.z];
+    if (!this.clear(x, z)) {
+      find: for (let r = 2; r < 40; r += 2) for (let a = 0; a < 12; a++) {
+        const u = x + Math.sin(a * PI / 6) * r, w = z + Math.cos(a * PI / 6) * r;
+        if (this.clear(u, w)) { x = u; z = w; break find; }
+      }
+    }
+    // In a race, face the way the course goes.
+    let face = null;
+    const co = this.course;
+    if (co) { const p = co.p[Math.min(co.p.length - 1, co.near + 6)]; face = Math.atan2(p[0] - x, p[1] - z); }
+    this.put(x, z, face);
+    const [fx, fz] = this.forward, g = this.m.slope(this.x, this.z, this.g);
+    this.vx = fx * 4; this.vz = fz * 4; this.vy = this.rise = this.vx * g[0] + this.vz * g[1];
+    this.stale = !!c.jump;
+    // What doesn't kill you fills the boost.
+    if (fall && this.meat) this.stoke = Math.min(1, this.stoke + Math.min(.4, fall.pts / 30000));
+    this.say('up', { fall });
   }
 
   clear(x, z) {
@@ -473,14 +497,14 @@ export class Run {
         const [pu, pw] = du < dw ? [Math.sign(u) * du, 0] : [0, Math.sign(w) * dw];
         const px = pu * h.c - pw * h.s, pz = pu * h.s + pw * h.c, l = Math.hypot(px, pz) || 1;
         this.x += px; this.z += pz;
-        const into = (this.vx * px + this.vz * pz) / l;
+        const into = (this.vx * px + this.vz * pz) / l, was = [this.vx, this.vy, this.vz];
         if (into < 0) { this.vx -= 1.2 * into * px / l; this.vz -= 1.2 * into * pz / l; }
-        if (into < -9) this.crash('Straight into the lodge');
+        if (into < -9) this.crash('Straight into the lodge', was);
       }
       for (const n of this.others) if (!n.off && !n.down && Math.hypot(n.x - x, n.z - z) < 1.15 && Math.abs(n.y - this.y) < 1.6) {
-        n.down = 2.5;
+        this.fell1(n, this.vx, this.vz);
         this.say('sorry', { who: n });
-        if (this.speed > 9) this.crash('Wiped out a stranger'); else { this.vx *= .4; this.vz *= .4; }
+        if (this.speed > 9) this.crash('Wiped out a stranger', [this.vx * .8, this.vy, this.vz * .8]); else { this.vx *= .4; this.vz *= .4; }
       }
     }
     for (const t of m.treatsNear.get(k) || []) {
@@ -494,11 +518,11 @@ export class Run {
   bump(d, r, tx, tz, id, why) {
     if (d < r) {
       const v = Math.hypot(this.vx, this.vz) || 1e-6, nx = (this.x - tx) / (d || 1), nz = (this.z - tz) / (d || 1);
-      const into = -(this.vx * nx + this.vz * nz);
+      const into = -(this.vx * nx + this.vz * nz), was = [this.vx, this.vy, this.vz];
       this.x = tx + nx * (r + .02); this.z = tz + nz * (r + .02);
       if (into > 0) { this.vx += nx * into * 1.15; this.vz += nz * into * 1.15; }
       // Square on is a crash; a brush past only costs some speed.
-      if (into > 5.5 && into / v > .5) this.crash(why);
+      if (into > 5.5 && into / v > .5) this.crash(why, was);
       else if (v > 3 && this.brushed !== id) { this.brushed = id; this.vx *= .85; this.vz *= .85; this.wobble = .45; this.say('brush', { x: tx, z: tz }); }
     } else if (d < r + 1.15 && this.speed > 11 && this.missed !== id && this.brushed !== id) {
       // Only counts once you're past it.
@@ -555,14 +579,23 @@ export class Run {
         if (d < 2.6 && this.y - m.height(yt.x, yt.z) < 3.4) {
           this.say('caught');
           this.yeti = null; this.out = 0;
-          this.crash('Eaten by the yeti');
-          this.home = true;
+          // He doesn't eat you. He throws you, and he's good at it.
+          const a = Math.atan2(dx, dz) + (this.rnd() - .5);
+          this.crash('Thrown by the yeti', [Math.sin(a) * 15, 13, Math.cos(a) * 15]);
+          this.sent = true;
         }
       }
       yt.h = Math.atan2(dx, dz);
       yt.x += Math.sin(yt.h) * yt.v * dt; yt.z += Math.cos(yt.h) * yt.v * dt;
     }
     this.crowd(dt);
+  }
+
+  // Somebody else goes over, with whatever you were doing added to it.
+  fell1(n, vx, vz) {
+    const v = Math.hypot(vx, vz);
+    n.down = 2.4 + this.rnd() * 1.2;
+    n.body = new Body({ x: n.x, y: n.y, z: n.z, h: n.h || 0, vx: Math.sin(n.h || 0) * n.v * .5 + vx * .7, vy: 1.5 + v * .12, vz: Math.cos(n.h || 0) * n.v * .5 + vz * .7 }, { roll: Math.min(9, v * .4), twist: (this.rnd() - .5) * 8, side: (this.rnd() - .5) * 6, rnd: () => this.rnd() });
   }
 
   // Other people on the trails: set down ahead of you, taking their time.
@@ -579,7 +612,17 @@ export class Run {
         if (i > t.p.length - 12) continue;
         Object.assign(n, { off: false, t, at: i * 6, v: 6 + this.rnd() * 6, wide: 3 + this.rnd() * (t.half * .5), beat: .5 + this.rnd() * .5, ph: this.rnd() * 6, side: (this.rnd() - .5) * t.half * .6, down: 0, born: this.t });
       }
-      if (n.down > 0) { n.down = Math.max(0, n.down - dt); continue; }
+      if (n.down > 0) {
+        n.down = Math.max(0, n.down - dt);
+        if (n.down || !n.body) continue;
+        // Up again, and on down the trail from where they ended up.
+        const p = n.t.p; let i = 0, b = 1e9;
+        p.forEach(([x, z], k) => { const d = Math.hypot(x - n.body.x, z - n.body.z); if (d < b) { b = d; i = k; } });
+        i = Math.min(i, p.length - 3); n.at = i * 6;
+        const [ax, az] = p[i], [bx, bz] = p[i + 1], d = Math.hypot(bx - ax, bz - az) || 1;
+        n.side = ((n.body.x - ax) * (bz - az) - (n.body.z - az) * (bx - ax)) / d - Math.sin(this.t * n.beat * 2 + n.ph) * n.wide;
+        n.body = null; n.x = undefined;
+      }
       n.at += n.v * dt;
       const k = n.at / 6, i = Math.floor(k), p = n.t.p;
       if (i >= p.length - 2) { n.off = true; continue; }

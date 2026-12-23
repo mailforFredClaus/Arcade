@@ -143,7 +143,8 @@ const YOU = `
 float thin(vec2 at) {        // one that's between you and the camera goes thin enough to see through
   vec2 way = uYou.xy - uHide.xz, off = at - uHide.xz;
   float along = dot(off, way) / max(dot(way, way), .01);
-  return uYou.z * step(0., along) * (1. - smoothstep(.93, 1.05, along)) * (1. - smoothstep(1.5, 3.4, distance(off, way * along)));
+  // (and while you're down, half of the one you've just hit)
+  return min(uYou.z, 1.) * step(0., along) * (1. - smoothstep(.93, 1.05, along) * (uYou.z > 1.5 ? .35 + .65 * smoothstep(1.2, 1.6, along) : 1.)) * (1. - smoothstep(1.5, 3.4, distance(off, way * along)));
 }`;
 
 const SRC = {

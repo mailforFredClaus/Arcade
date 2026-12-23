@@ -216,6 +216,8 @@ export class Stage {
     if (!this.plain) for (const k of Object.keys(POST)) this.need(k);
     this.shapes = {};
     this.queue = new Map();
+    this.above = [new Map(), new Map()];     // drawn over everything else: an X-ray, the bones over the body
+    this.xray = null;
     this.sprites = [];
     this.ribbons = [];
     this.scale = 1;
@@ -356,8 +358,9 @@ export class Stage {
 
   // Put a model on the stage for this frame.
   put(name, m, tint = null, glow = 0) {
-    let q = this.queue.get(name);
-    if (!q) this.queue.set(name, q = []);
+    const list = this.xray === null ? this.queue : this.above[this.xray];
+    let q = list.get(name);
+    if (!q) list.set(name, q = []);
     const c = tint || [1, 1, 1];
     q.push(m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13], m[2], m[6], m[10], m[14], c[0], c[1], c[2], glow);
   }
@@ -576,9 +579,9 @@ export class Stage {
     return u;
   }
 
-  flushQueue(depth) {
+  flushQueue(depth, queue = this.queue) {
     const gl = this.gl;
-    for (const [name, q] of this.queue) {
+    for (const [name, q] of queue) {
       const s = this.shapes[name];
       if (!s || !q.length) continue;
       gl.bindVertexArray(s.vao);
@@ -635,7 +638,7 @@ export class Stage {
       for (const [n, k, t] of [[0, 'uShot', this.shots[0]], [1, 'uShotN', this.shots[1]], [2, 'uBough', this.bough]]) if (u[k]) { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[k], n); }
       if (u.uSnowy) gl.uniform1f(u.uSnowy, this.snowy);
       if (u.uHide) gl.uniform4f(u.uHide, view.eye[0], view.map || view.still ? 0 : 1, view.eye[2], 0);
-      if (u.uYou) gl.uniform3f(u.uYou, view.you?.[0] || 0, view.you?.[1] || 0, view.you ? 1 : 0);
+      if (u.uYou) gl.uniform3f(u.uYou, view.you?.[0] || 0, view.you?.[1] || 0, view.you ? (view.down ? 2 : 1) : 0);
       return u;
     };
 
@@ -763,6 +766,11 @@ export class Stage {
     gl.disable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(null);
+    if (this.above[1].size) {
+      this.use('mesh');
+      this.above.forEach((q, i) => { gl.depthRange(.02 - i * .02, .04 - i * .02); this.flushQueue(false, q); q.clear(); });
+      gl.depthRange(0, 1); gl.bindVertexArray(null);
+    }
     if (!this.plain) this.finish(w, h, view);
     this.queue.clear();
     this.sprites.length = 0;

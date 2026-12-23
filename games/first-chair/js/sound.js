@@ -84,3 +84,39 @@ export function music(play) {
     }
   }, 60);
 }
+
+// ---- falling over: thuds, cracks, and what you have to say about it ---------------
+
+const thump = (a, out, t, f, d, vol) => { const o = a.createOscillator(), g = a.createGain(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * .3, t + d); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d + .02); };
+const burst = (a, out, t, d, vol, type, f, q = 1) => { const n = a.createBuffer(1, Math.ceil(a.sampleRate * d), a.sampleRate), c = n.getChannelData(0), s = a.createBufferSource(), b = a.createBiquadFilter(), g = a.createGain(); for (let i = 0; i < c.length; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / c.length) ** 3; s.buffer = n; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = vol; s.connect(b).connect(g).connect(out); s.start(t); };
+
+// A body meeting something: k from a flop (0) to a full stop (1).
+export function thud(k, wood = false) {
+  const card = settings.sound && soundCard(); if (!card) return;
+  const { a, out } = card, t = a.currentTime;
+  thump(a, out, t, 120 + 60 * Math.random(), .16 + k * .2, .25 + k * .6);
+  burst(a, out, t, .1 + k * .16, .2 + k * .5, 'lowpass', 500 + k * 900);
+  if (wood) { thump(a, out, t, 420, .12, .3 + k * .3); burst(a, out, t + .05, .5, .12, 'highpass', 2600); }
+}
+// A stick of celery, close to the microphone.
+export function crack() {
+  const card = settings.sound && soundCard(); if (!card) return;
+  const { a, out } = card, t = a.currentTime, n = 3 + Math.random() * 3;
+  for (let i = 0; i < n; i++) burst(a, out, t + i * (.012 + Math.random() * .02), .035, .9 - i * .12, 'bandpass', 1300 + Math.random() * 2200, 1.8);
+  thump(a, out, t, 240, .07, .4);
+}
+// A voice made of a buzz and two filters: 'oof' when you land, 'woah' on the way.
+let yell = null;
+export function voice(kind, k = .5) {
+  const card = settings.sound && soundCard(); if (!card) return;
+  const { a, out } = card, t = a.currentTime, base = 128 + Math.random() * 34;
+  if (yell) { try { yell.gain.cancelScheduledValues(t); yell.gain.setTargetAtTime(0, t, .02); } catch { /* it had finished */ } yell = null; }
+  const o = a.createOscillator(), g = a.createGain(), f1 = a.createBiquadFilter(), f2 = a.createBiquadFilter(), m = a.createGain(), wob = a.createOscillator(), wg = a.createGain(), [d, p, v1, v2, vol] = kind === 'woah' ? [1.5 + k * .8, [1.5, 2.6, 1.9], [420, 860, 700], [900, 1250, 1100], .34] : kind === 'ow' ? [.4, [2.1, 2.5, 1.3], [850, 700, 420], [1400, 1100, 800], .42] : [.2 + k * .1, [1.5, 1.25, .8], [520, 430, 320], [950, 820, 700], .5];
+  o.type = 'sawtooth'; [.0, .3, 1].forEach((u, i) => { const at = t + d * u; if (i) { o.frequency.linearRampToValueAtTime(base * p[i], at); f1.frequency.linearRampToValueAtTime(v1[i], at); f2.frequency.linearRampToValueAtTime(v2[i], at); } else { o.frequency.setValueAtTime(base * p[0], at); f1.frequency.setValueAtTime(v1[0], at); f2.frequency.setValueAtTime(v2[0], at); } });
+  wob.frequency.value = kind === 'woah' ? 6.5 : 11; wg.gain.value = kind === 'woah' ? 13 : 4; wob.connect(wg).connect(o.frequency);
+  f1.type = f2.type = 'bandpass'; f1.Q.value = 5; f2.Q.value = 8; m.gain.value = .6;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .03); g.gain.setValueAtTime(vol, t + d * .6); g.gain.linearRampToValueAtTime(0, t + d);
+  o.connect(f1).connect(g); o.connect(f2).connect(m).connect(g); g.connect(out);
+  o.start(t); wob.start(t); o.stop(t + d + .02); wob.stop(t + d + .02);
+  if (kind === 'woah') yell = g;
+}
