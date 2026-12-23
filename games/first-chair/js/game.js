@@ -10,6 +10,7 @@ import { Run, DT, blank, makeCourse, medals, medalFor, raceable } from './engine
 import { Stage, M, rgb } from './gl.js';
 import { Mini } from './mini.js';
 import { buildShapes, drawSkier, drawYeti, crowdLook, LOOKS } from './models.js';
+import { Resort, planks, panel as board } from './resort.js';
 import { TrailMap } from './map.js';
 import { RESORTS } from '../resorts/index.js';
 import { STATES, PINS } from './usa.js';
@@ -213,7 +214,8 @@ async function enter(r) {
       mtn = new Mountain(data);
       stage.setMountain(mtn);
       mtn.courses = new Map();
-      signs = new Map();
+      for (const s of signs.values()) if (s.tex) stage.gl.deleteTexture(s.tex);
+      signs = new Map(); resort?.free(); resort = new Resort(stage, mtn, LEVELS);
       mini.ground(mtn);
       mtn.woodsReady = false;
     }
@@ -416,7 +418,7 @@ let start = null, ghost = null, trace = null, shownScore = 0, acc = 0, prev = nu
 function begin(opts) {
   leaveMap(); hold = null;
   $('over').getContext('2d').clearRect(0, 0, 9999, 9999);
-  run = new Run(mtn, { npcs: opts.course ? 0 : 12, seed: (Math.random() * 1e9) | 0, ...opts });
+  run = new Run(mtn, { npcs: opts.course ? 0 : 18, seed: (Math.random() * 1e9) | 0, ...opts });
   lift = null; paused = false; acc = 0; shownScore = 0; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
   S.opt.runs++; save();
   show('ride'); tune();
@@ -720,12 +722,13 @@ function happen(e) {
     case 'air': kick = 0; break;
     case 'pop': sfx('hop'); buzz(e.lip ? 22 : 10); if (e.lip) { flash('Perfect pop'); sfx('pop', 0, .7); kick = 1; } break;
     case 'loaded': sfx('write', 0, .7); buzz(6); break;
-    case 'carve': sfx('whoosh', 0, .3 + e.k * .45, e.side * .5); buzz(8 + e.k * 14); kick = Math.max(kick, e.k); fling(e.side, 8 + e.k * 16, e.k >= 1); break;
+    case 'carve': sfx('whoosh', 0, .3 + e.k * .45, e.side * .5); buzz(8 + e.k * 14); kick = Math.max(kick, e.k); fling(e.side, 8 + e.k * 16, e.k >= 1); pose.up = .5 + e.k * .5; pose.plant = -e.side; break;
     case 'slash': sfx('swap'); buzz(18); break;
     case 'land': if (e.air > .35) { sfx('foot'); buzz(e.loose ? [20, 40, 20] : Math.min(40, 8 + e.hard * 2)); shake = Math.min(.5, e.hard / 24) * (e.clean ? .6 : 1); puff(run.x, run.y, run.z, 8 + e.hard * 2, 3); if (e.clean && e.air > .6) { kick = 1; sfx('bump', 0, .5); ring(16); } } break;
     case 'trick': call(e.name + (e.clean ? '!' : ''), `${e.clean ? 'Stomped it  ' : e.loose ? 'Just about  ' : ''}+${e.pts.toLocaleString()}${e.chain > 1 ? `  chain ×${(1 + (e.chain - 1) * .25).toFixed(2).replace(/0$/, '')}` : ''}`); sfx('match', e.chain); if (e.pts >= 1500) stamp('trick'); break;
     case 'crash': sfx('crash'); buzz([40, 30, 70]); call(e.why); puff(run.x, run.y, run.z, 40, 6); shake = .6; break;
     case 'close': sfx('nearmiss'); buzz(8); flash('Close one'); break;
+    case 'fence': e.p.hit = clockT; sfx('smash'); haptic(); flash('Slow zone!'); puff(e.x, run.y + .6, e.z, 14, 3); break;
     case 'brush': sfx('smash'); haptic(); puff(e.x, run.y + 1.5, e.z, 24, 3); break;
     case 'flake': sfx('coin', (run.flakes || 0) % 6); spark(e.t); break;
     case 'cocoa': sfx('power'); call('Hot cocoa', 'Boost filled up'); spark(e.t); break;
@@ -774,7 +777,7 @@ function finish(t) {
 
 // ---- snow in the air, tracks on the ground ------------------------------------------------------------------
 
-const bits = [], WHITE = [1, 1, 1], SPRAY = [.8, .885, 1], SPARK = [1, .7, 0], track = { v: new Float32Array(42 * 1400), n: 0, last: null };
+const bits = [], WHITE = [1, 1, 1], GRAIN = [.98, .99, 1], SPRAY = [.86, .92, 1], SPARK = [1, .7, 0], track = { v: new Float32Array(42 * 1400), n: 0, last: null };
 let shake = 0, kick = 0, float = 1;
 // Snow flung off the edges at the end of a turn, gold when the skis were fully loaded.
 function fling(side, n, gold) {
@@ -787,7 +790,9 @@ function spark(t) { for (let i = 0; i < 9; i++) { const a = i * .7; bits.push({ 
 
 function trail(x, z, h) {
   if (run.air || run.down > 0) { track.last = null; return; }
-  const [fx, fz] = [Math.sin(h), Math.cos(h)], wide = .13 + Math.min(.2, run.slide * .05) + Math.min(.2, Math.abs(run.skew) * .2), now = [-1, 1].map((k) => [x + fz * k * .24, z - fx * k * .24]);
+  // Side by side across the way you're going, however the skis are pointing,
+  // and further apart the wider they get: one track never lies on the other.
+  const d = run.speed > 2 ? Math.atan2(run.vx, run.vz) : h, fx = Math.sin(d), fz = Math.cos(d), wide = .085 + Math.min(.2, run.slide * .04 + Math.abs(run.skew) * .25), gap = Math.max(.17, wide + .03), now = [-1, 1].map((k) => [x + fz * k * gap, z - fx * k * gap]);
   const L = track.last;
   if (L && Math.hypot(now[0][0] - L.at[0][0], now[0][1] - L.at[0][1]) < .45) return;
   const edge = [];
@@ -802,6 +807,19 @@ function trail(x, z, h) {
   track.last = { at: now, edge };
 }
 
+// Loose snow blowing along the ground: hardly there when you're dawdling, and
+// streaming past your ears when you're not.
+const grains = Array.from({ length: 90 }, () => [Math.random() * 26, Math.random() * 3.2, Math.random() * 26]);
+function drift(eye, r, v) {
+  const k = clamp((v - 11) / 18, 0, 1);
+  if (k <= 0) return;
+  const s = .012 + k * .016;
+  for (let i = 0; i < grains.length * (.35 + .65 * k); i++) {
+    const g = grains[i], w = (a, c) => ((a - c) % 26 + 26) % 26 - 13, x = eye[0] + w(g[0], eye[0]), z = eye[2] + w(g[2], eye[2]), y = mtn.height(x, z) + .1 + g[1] * g[1] * .55, d = Math.hypot(x - eye[0], z - eye[2]);
+    if (d < 1.5) continue;
+    stage.line([x, y, z], [x + r.vx * s, y + r.vy * s, z + r.vz * s], -.012, WHITE, k * .5 * Math.min(1, (13 - d) / 5));
+  }
+}
 const flakes = Array.from({ length: 420 }, () => [Math.random() * 40, Math.random() * 24, Math.random() * 40]);
 function snowfall(eye, t, dt) {
   if (weather !== 'snow') return;
@@ -813,8 +831,8 @@ function snowfall(eye, t, dt) {
 
 // ---- what's standing on the mountain ---------------------------------------------------------------------------
 
-let signs = new Map();
-const HOUSE = ['#b5703f', '#8f5b3e', '#c98f5c', '#7f8a94', '#a94f3e', '#d9bd94'].map(rgb), LIFTC = ['#e5372c', '#1f6fd6', '#f0a92b', '#2f9e6b'].map(rgb), REDG = rgb('#ef3b2d'), BLUG = rgb('#1f6fe0'), GREY = rgb('#9fb0c4'), GOLD = rgb('#ffc928'), ICE = rgb('#6cc8ff');
+let signs = new Map(), resort = null;
+const HOUSE = ['#8a5b3c', '#6a4a38', '#9c7450', '#6f7780', '#7d4437', '#b3a084'].map(rgb), LIFTC = ['#e5372c', '#1f6fd6', '#f0a92b', '#2f9e6b'].map(rgb), REDG = rgb('#ef3b2d'), BLUG = rgb('#1f6fe0'), GREY = rgb('#9fb0c4'), GOLD = rgb('#ffc928'), ICE = rgb('#6cc8ff');
 
 function scenery(eye, dir, t) {
   const seen = (x, z, far, near = 30) => { const dx = x - eye[0], dz = z - eye[2], d = Math.hypot(dx, dz); return d < far && (d < near || (dx * dir[0] + dz * dir[2]) / d > .3) ? d + .01 : 0; };
@@ -866,7 +884,7 @@ function scenery(eye, dir, t) {
   if (run) {
     const near = new Set();
     for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) for (const w of mtn.treatsNear.get((Math.floor(run.x / 48) + i) * 65536 + Math.floor(run.z / 48) + j) || []) near.add(w);
-    for (const w of near) if (!run.taken.has(w) && seen(w.x, w.z, 130, 6)) stage.put(w.kind ? 'cocoa' : 'flake', M.place(w.x, w.y + .2 + .1 * Math.sin(t * 3 + w.x), w.z, t * 2 + w.x, 0, w.kind ? .15 : 0, w.kind ? 1.5 : .72), w.kind ? null : ICE, w.kind ? .15 : .55);
+    for (const w of near) if (!run.taken.has(w) && seen(w.x, w.z, 130, 6)) stage.put(w.kind ? 'cocoa' : 'flake', M.place(w.x, w.y + .2 + .1 * Math.sin(t * 3 + w.x), w.z, t * 2 + w.x, 0, w.kind ? .15 : 0, w.kind ? .95 : .8), w.kind ? null : ICE, w.kind ? .12 : .6);
     const co = run.course;
     if (co) {
       co.gates.forEach((g, i) => {
@@ -886,33 +904,38 @@ function kickerPlace(k) {
   return k.m;
 }
 
-// A wooden sign where each trail starts.
+// A wooden sign where each trail starts, and at the top of each lift a post
+// that says which way they all go.
 function signposts(eye) {
-  const out = [];
+  const out = stage.signs = [];
   for (const n of mtn.named.values()) {
     const p = n.main.p, i = Math.min(2, p.length - 2), d = Math.hypot(p[i][0] - eye[0], p[i][1] - eye[2]);
     if (d > 190) continue;
     let s = signs.get(n.name);
     if (!s) {
       const ry = Math.atan2(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]), side = n.main.half * .62 + 1.5, x = p[i][0] + Math.cos(ry) * side, z = p[i][1] - Math.sin(ry) * side, y = mtn.ground(x, z);
-      const tex = stage.picture(512, 192, (g, w, h) => {
-        g.fillStyle = '#14213d'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
-        g.fillStyle = '#fff'; g.fillRect(28, 40, 112, 112); g.fillStyle = LEVELS[n.level].color; g.font = '800 86px "Barlow Condensed"'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        const r = 30, cx = 84, cy = 96; g.beginPath();
-        if (n.level === 0) g.arc(cx, cy, 34, 0, 7); else if (n.level === 1) g.rect(cx - 31, cy - 31, 62, 62); else for (const o of n.level === 3 ? [-24, 24] : [0]) { const q = n.level === 3 ? 22 : 32; g.moveTo(cx + o, cy - q * 1.4); g.lineTo(cx + o + q, cy); g.lineTo(cx + o, cy + q * 1.4); g.lineTo(cx + o - q, cy); g.closePath(); }
-        g.fill();
-        g.fillStyle = '#fff'; g.textAlign = 'left';
-        let size = 82; do { g.font = `800 ${size}px "Barlow Condensed"`; size -= 4; } while (g.measureText(n.name).width > 340 && size > 30);
-        g.fillText(n.name, 160, 100);
-      });
-      const c = Math.cos(ry), q = Math.sin(ry), at = (u, v, o) => [x - c * u + -q * o, y + v, z + q * u - c * o], a = at(-1.55, .95, .14), b = at(1.55, .95, .14), e = at(1.55, 2.1, .14), f = at(-1.55, 2.1, .14);
-      s = { tex, x, z, m: M.place(x, y - .2, z, ry), v: new Float32Array([...a, 0, 1, ...b, 1, 1, ...e, 1, 0, ...a, 0, 1, ...e, 1, 0, ...f, 0, 0]) };
+      s = { tex: planks(stage, mtn, [n], LEVELS), m: M.place(x, y - .2, z, ry + Math.PI, 0, 0, 1, 1.05, 1), v: board(x, y, z, ry + Math.PI, -1.55, 1.55, 1.25, 2.02, .09) };
       signs.set(n.name, s);
     }
     stage.put('post', s.m, null);
     out.push(s);
   }
-  stage.signs = out;
+  for (const l of mtn.lines) {
+    const [x0, z0] = l.topp, d = Math.hypot(x0 - eye[0], z0 - eye[2]);
+    if (d > 140) continue;
+    let s = signs.get(l);
+    if (!s) {
+      const [fx, fz] = l.dir, x = x0 + fx * 17, z = z0 + fz * 17, y = mtn.ground(x, z), ry = Math.atan2(-fx, -fz), rows = [];
+      for (const n of mtn.named.values()) { const [px, pz] = n.main.p[0], u = Math.hypot(px - x, pz - z); if (u < 130) { const a = wrap(Math.atan2(px - x0, pz - z0) - Math.atan2(fx, fz)); rows.push({ name: n.name, level: n.level, u, way: Math.abs(a) < .5 ? 'u' : a > 0 ? 'l' : 'r' }); } }
+      rows.sort((a, b) => a.u - b.u); rows.length = Math.min(4, rows.length);
+      const h = rows.length * .62;
+      s = rows.length ? { tex: planks(stage, mtn, rows, LEVELS), m: M.place(x, y - .2, z, ry, 0, 0, .86, (h + 1.35) / 2.1, 1), v: board(x, y, z, ry, -1.3, 1.3, 1.05, 1.05 + h, .09) } : { none: true };
+      signs.set(l, s);
+    }
+    if (s.none) continue;
+    stage.put('post', s.m, null);
+    out.push(s);
+  }
 }
 
 // ---- every frame -------------------------------------------------------------------------------------------------
@@ -928,9 +951,18 @@ function skierPose(r, k = 1, t = 0) {
   const p = pose, air = r.air ? 1 : 0, soft = air ? .06 : .35;
   p.tip += ((air ? clamp(-Math.atan2(r.vy, Math.hypot(r.vx, r.vz)) * .55, -.5, .8) : -Math.atan(fwd)) - p.tip) * soft;
   p.bank += ((air ? 0 : Math.atan(side)) - p.bank) * soft;
-  return { x, y: y - .02, z, h: r.h + r.skew, skew: r.skew, skate: p.skate, sway, v: r.speed, tip: p.tip, bank: p.bank * (1 - Math.min(.7, Math.abs(r.lean))), lean: clamp(r.lean * (1 + .3 * r.edge) + r.skew * .3, -1.3, 1.3), crouch: r.crouch + r.knees * .75 + r.edge * .12, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 4 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
+  // Lean comes from how hard the turn is really pulling: speed times how fast
+  // it's coming round. Between turns the legs stretch and the weight comes off.
+  const now = performance.now(), gap = Math.min(.1, (now - (p.at || now)) / 1000), turned = p.at && gap > 0 ? wrap(r.h - p.was) / gap : 0;
+  p.at = now;
+  if (gap > .002) { p.was = r.h; p.rate += (clamp(turned, -3, 3) - p.rate) * (1 - Math.exp(-gap * 14)); }
+  const want = air ? r.lean * .3 : clamp(Math.atan(r.speed * p.rate / 13) * .86 * (1 - r.skid * .5) + r.lean * .1 + r.skid * Math.sign(r.lean) * .42 * clamp(r.speed / 9, 0, 1), -1, 1);
+  p.incl += (want - p.incl) * (1 - Math.exp(-gap * 11));
+  p.up *= Math.exp(-gap * 5); p.plant *= Math.exp(-gap * 6.5);
+  const flex = air ? 0 : .16 + Math.abs(p.incl) * .30 + r.edge * .1 - p.up * .34;
+  return { x, y: y - .02, z, incl: p.incl, plant: p.plant, h: r.h + r.skew, skew: r.skew, skate: p.skate, sway, v: r.speed, tip: p.tip, bank: p.bank * (1 - Math.min(.7, Math.abs(r.lean))), lean: clamp(r.lean * (1 + .3 * r.edge) + r.skew * .3, -1.3, 1.3), crouch: Math.max(r.crouch, flex * (1 - r.crouch) + r.crouch) + r.knees * .7, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 4 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
 }
-const pose = { tip: 0, bank: 0, skate: 0 };
+const pose = { tip: 0, bank: 0, skate: 0, incl: 0, rate: 0, was: 0, up: 0, plant: 0 };
 
 function rideFrame(dt, t) {
   // After a stop, time picks up gently, so you can see where you were.
@@ -961,32 +993,40 @@ function rideFrame(dt, t) {
 
   // Snow thrown up by the edges.
   if (!paused && !r.air && r.down <= 0) {
-    const soft = 1 - mtn.surface(r.x, r.z, 0), beat = Math.min(6, dt * 60), n = beat * Math.min(6, r.slide * .4 + r.edge * r.speed * .13 + soft * r.speed * .06 * (1 + Math.abs(r.lean) * 2) + Math.abs(r.skew) * r.speed * .22);
+    const soft = 1 - mtn.surface(r.x, r.z, 0), beat = Math.min(6, dt * 60), n = beat * Math.min(9, r.slide * .4 + r.edge * r.speed * .13 + soft * r.speed * .06 * (1 + Math.abs(r.lean) * 2) + Math.abs(r.skew) * r.speed * .5), wall = r.skid > .4 || ctl.brake > .3 ? 1 : 0;
     // Fully loaded, the edges spark: now's the time to let go.
     if (r.coil >= 1) for (let i = Math.random(); i < 2.5 * beat && bits.length < 420; i++) bits.push({ x: p.x + (Math.random() - .5) * .5, y: p.y + .08, z: p.z + (Math.random() - .5) * .5, vx: r.vx * .7 + (Math.random() - .5) * 3, vy: .8 + Math.random() * 2, vz: r.vz * .7 + (Math.random() - .5) * 3, t: 0, life: .3 + Math.random() * .25, r: .07 + Math.random() * .06, k: 4, c: SPARK });
-    for (let i = Math.random(); i < n && bits.length < 420; i++) { const o = r.lean >= 0 ? -1 : 1, s = 1 + r.speed * .1; bits.push({ x: p.x + (Math.random() - .5) * .6, y: p.y + .1, z: p.z + (Math.random() - .5) * .6, vx: r.vx * .45 + Math.cos(r.h) * o * s * Math.random() * 2, vy: .6 + Math.random() * (1 + r.speed * .07) * (1 + soft * .6 + Math.abs(r.skew)), vz: r.vz * .45 - Math.sin(r.h) * o * s * Math.random() * 2, t: 0, life: .35 + Math.random() * .6, r: .12 + Math.random() * .3, k: 0, c: SPRAY }); }
+    // Fine bright grains flung off the edges, and the cloud they leave behind.
+    for (let i = Math.random(); i < n * 1.4 && bits.length < 620; i++) { const o = r.lean >= 0 ? -1 : 1, s = (.6 + Math.random()) * (1 + r.speed * .13), f = .12 + Math.random() * .3; bits.push({ x: p.x + (Math.random() - .5) * .7, y: p.y + .06, z: p.z + (Math.random() - .5) * .7, vx: r.vx * f + Math.cos(r.h) * o * s * 1.7, vy: .8 + Math.random() * (1.3 + r.speed * .1) * (1 + wall * .7), vz: r.vz * f - Math.sin(r.h) * o * s * 1.7, t: 0, life: .3 + Math.random() * .45, r: .022 + Math.random() * .035, k: 1, c: GRAIN }); }
+    for (let i = Math.random(); i < n && bits.length < 560; i++) { const o = r.lean >= 0 ? -1 : 1, s = 1 + r.speed * .1; bits.push({ x: p.x + (Math.random() - .5) * .6, y: p.y + .1, z: p.z + (Math.random() - .5) * .6, vx: r.vx * .45 + Math.cos(r.h) * o * s * Math.random() * 2, vy: .6 + Math.random() * (1 + r.speed * .07) * (1 + soft * .6 + Math.abs(r.skew)), vz: r.vz * .45 - Math.sin(r.h) * o * s * Math.random() * 2, t: 0, life: .35 + Math.random() * .6, r: .12 + Math.random() * .3, k: 0, c: SPRAY }); }
   }
   if (r.boosting && Math.random() < .8) bits.push({ x: p.x, y: p.y + .5, z: p.z, vx: r.vx * .5, vy: .5, vz: r.vz * .5, t: 0, life: .4, r: .3, k: 1, c: [1, .7, .2] });
 
   // The camera hangs back up the hill, on the line you're travelling.
   const v = r.speed, go = v > 2.5 && !(r.down > 0) ? Math.atan2(r.vx, r.vz) : r.h;
-  if (!cam) cam = { a: r.h, y: null, v: 0, roll: 0, far: 0, dip: 0 };
+  if (!cam) cam = { a: r.h, y: null, v: 0, roll: 0, far: 0, dip: 0, side: 0 };
   // It rolls into a carve, drops back for a big jump and sinks with the knees.
   const settle = (k) => 1 - Math.exp(-dt * k);
-  cam.roll += ((r.air ? 0 : clamp(r.lean, -1, 1) * (.045 + .075 * r.edge)) - cam.roll) * settle(6);
+  cam.roll += ((r.air ? 0 : clamp(pose.incl, -1, 1) * .17) - cam.roll) * settle(5);
+  // It swings wide of the turn, so you look across the skier and into it.
+  cam.side += ((r.air ? 0 : -pose.incl * (.7 + v * .035)) - cam.side) * settle(3.2);
   cam.far += ((r.air ? Math.min(3, r.hang) * .8 : 0) - cam.far) * settle(r.air ? 2 : 3.5);
   cam.dip += ((r.air ? 0 : r.knees) - cam.dip) * settle(12);
   cam.a += wrap(go - cam.a) * (1 - Math.exp(-dt * (r.air ? 1.2 : r.skid > .3 ? 2.6 : 4.2)));
   cam.v += (v - cam.v) * (1 - Math.exp(-dt * 3));
   shake *= Math.exp(-dt * 6);
-  const portrait = innerHeight > innerWidth, dist = (portrait ? 9 : 6.6) + cam.v * .055 + (r.boosting ? .8 : 0) + cam.far + kick * .5, sx = Math.sin(cam.a), sz = Math.cos(cam.a), ex = p.x - sx * dist, ez = p.z - sz * dist, gy = mtn.height(ex, ez);
+  const portrait = innerHeight > innerWidth, dist = (portrait ? 9 : 6.6) + cam.v * .055 + (r.boosting ? .8 : 0) + cam.far + kick * .5, sx = Math.sin(cam.a), sz = Math.cos(cam.a), ex = p.x - sx * dist + sz * cam.side, ez = p.z - sz * dist - sx * cam.side, gy = mtn.height(ex, ez);
   const want = Math.max(gy + 1.7, p.y + 2.9 + Math.max(0, gy - p.y) * .55);
   cam.y = cam.y === null ? want : cam.y + (want - cam.y) * (1 - Math.exp(-dt * (r.air ? 5 : 9)));
   cam.y = Math.max(cam.y, gy + 1.1);
   // Nothing may come between: over the lip of a kicker, look down past it.
   for (const f of [.25, .45, .65, .85]) { const h = mtn.height(p.x - sx * dist * f, p.z - sz * dist * f) + .35, head = p.y + .8; cam.y = Math.max(cam.y, Math.min(head + (h - head) / f, p.y + 9)); }
   const ahead = 9, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y - cam.dip * .5 + (Math.random() - .5) * shake * .4, ez];
-  const at = [p.x + sx * ahead * .6, lerp(p.y + .9, ay + .9, .42), p.z + sz * ahead * .6];
+  const into = -cam.side * .55, at = [p.x + sx * ahead * .6 + sz * into, lerp(p.y + .9, ay + .9, .42), p.z + sz * ahead * .6 - sx * into];
+  // Hard snow comes up through the legs: a fine shake, more of it sideways on.
+  const firm = mtn.surface(p.x, p.z, 0), rattle = r.air || paused ? 0 : clamp((v - 13) / 18, 0, 1) * firm * (.25 + r.edge * .5 + r.skid) * .022;
+  eye[1] += Math.sin(t * 71) * rattle; at[1] += Math.sin(t * 83 + 1) * rattle * 1.4;
+  if (!r.air || v > 12) drift(eye, r, v);
 
   // Without shadows, a ring on the snow shows where you're over.
   if (r.air && !stage.shadows) { const y = mtn.height(p.x, p.z), gap = p.y - y; if (gap > .5) stage.sprite(p.x, y + .15, p.z, .7 + Math.min(1.2, gap * .12), [.1, .2, .45], .5, 2); }
@@ -995,13 +1035,13 @@ function rideFrame(dt, t) {
   drawSkier(stage, p, look());
   if (ghost && r.course && !r.course.done) {
     const i = r.t * 10, a = ghost[Math.floor(i)], b = ghost[Math.floor(i) + 1];
-    if (a && b) { const f = i % 1; drawSkier(stage, { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f), z: lerp(a[2], b[2], f), h: a[3] + wrap(b[3] - a[3]) * f, crouch: .5, t }, GHOST, 1.2, true); }
+    if (a && b) { const f = i % 1; drawSkier(stage, { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f), z: lerp(a[2], b[2], f), h: a[3] + wrap(b[3] - a[3]) * f, crouch: .5, t }, GHOST, 1.13, true); }
   }
-  for (const n of r.others) if (!n.off && n.x !== undefined && Math.hypot(n.x - eye[0], n.z - eye[2]) < 260) drawSkier(stage, { x: n.x, y: n.y, z: n.z, h: n.h || 0, lean: n.lean, crouch: .35, tumble: n.down > 0 ? 1.4 : 0, tip: -Math.atan(Math.sin(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[0] + Math.cos(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[1]), t: t + n.look }, crowdLook(n.look), 1.22, true);
+  for (const n of r.others) if (!n.off && n.x !== undefined && Math.hypot(n.x - eye[0], n.z - eye[2]) < 260) drawSkier(stage, { x: n.x, y: n.y, z: n.z, h: n.h || 0, incl: n.lean, lean: n.lean, crouch: .3, tumble: n.down > 0 ? 1.4 : 0, tip: -Math.atan(Math.sin(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[0] + Math.cos(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[1]), t: t + n.look }, crowdLook(n.look), 1.12, true);
   if (r.yeti) drawYeti(stage, r.yeti, mtn.ground(r.yeti.x, r.yeti.z), t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
 
-  rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .3 + r.edge * .25 + r.coil * .3 + Math.abs(r.skew) * .8 + r.slide * .05, 0, 1), r.air || r.down > 0, false);
+  rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .3 + r.edge * .25 + r.coil * .3 + Math.abs(r.skew) * .8 + r.slide * .05, 0, 1), r.air || r.down > 0, false, firm, clamp(r.skid + r.slide * .09 + (ctl.brake ? .5 : 0), 0, 1));
   readout(r, dt);
   corner({ x: p.x, z: p.z, h: go, on: mtn.trailAt(p.x, p.z)?.name, course: r.course?.p, lift: r.course ? null : nearLift() });
   finishFrame({ eye, at, you: [p.x, p.z], up: [-cam.roll * Math.cos(cam.a), 1, cam.roll * Math.sin(cam.a)], fov: (portrait ? 1.2 : .98) + cam.v * .0085 + (r.boosting ? .1 : 0) + kick * .045, focus: [p.x + sx * 28, p.y, p.z + sz * 28], lamp: { at: [p.x, p.y + 2.2, p.z], to: aim(Math.sin(r.h), -.26 - Math.atan(Math.max(0, p.y - ay) / ahead) * .8, Math.cos(r.h)) } }, t, dt);
@@ -1013,6 +1053,7 @@ function finishFrame(view, t, dt) {
   const d = [view.at[0] - view.eye[0], view.at[1] - view.eye[1], view.at[2] - view.eye[2]], l = Math.hypot(d[0], d[2]) || 1;
   scenery(view.eye, [d[0] / l, 0, d[2] / l], t);
   signposts(view.eye);
+  resort?.draw((x, z, far, near) => { const dx = x - view.eye[0], dz = z - view.eye[2], q = Math.hypot(dx, dz); return q < far && (q < (near || 30) || (dx * d[0] + dz * d[2]) / l / q > .3) ? q + .01 : 0; }, t, stage.signs, stage.light.night || stage.time0 === 'morning', S.opt.crowd !== false);
   for (let i = bits.length - 1; i >= 0; i--) {
     const b = bits[i];
     if (!paused) { b.t += dt; b.vy -= 5 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }

@@ -6,6 +6,8 @@
 // The ground shader in gl.js works out the same heights from the same numbers.
 // If ground() or bumps() changes here, change it there too.
 
+import { furnish } from './furnish.js';
+
 export const LEVELS = [
   { name: 'Green', mark: '●', color: '#1f9d57', half: 19 },
   { name: 'Blue', mark: '■', color: '#1f6fd6', half: 18 },
@@ -57,7 +59,7 @@ export const lengthOf = (p) => {
 };
 
 const CELL = 48;          // the squares used to look up what's nearby
-export const TREE = 7;    // one tree at most in each square this wide
+export const TREE = 5.6;  // one tree at most in each square this wide
 
 export class Mountain {
   constructor(data) {
@@ -79,6 +81,7 @@ export class Mountain {
       return { x, z, a: a / 2, b: b / 2, c: Math.cos(t), s: Math.sin(t), tall, turn: t, y: this.ground(x, z) };
     }), (h) => [h.x, h.z], 60);
     this.homesAll = [...new Set([...this.homesNear.values()].flat())];
+    furnish(this);
   }
 
   // ---- the ground ----
@@ -305,7 +308,7 @@ export class Mountain {
         const on = smooth((half + 5 - d) / 7);
         if (on <= 0) return;
         if (t.glade) {
-          S[k + 2] = Math.min(S[k + 2], 255 * (1 - on) + 62 * on);
+          S[k + 2] = Math.min(S[k + 2], 255 * (1 - on) + 26 * on);
           return;
         }
         S[k + 2] = Math.min(S[k + 2], 255 * (1 - on));
@@ -341,6 +344,8 @@ export class Mountain {
       const dx = x - h.x, dz = z - h.z;
       if (Math.abs(dx * h.c + dz * h.s) < h.a && Math.abs(-dx * h.s + dz * h.c) < h.b) gone.add(h.x + ',' + h.z);
     }
+    // Nor a real lift building with one of the game's own lifts inside it.
+    for (const l of this.lifts) for (const [x, z] of [[l.p[0], l.p[1]], l.p.slice(-2)]) for (const h of near.get(key(x, z)) || []) { const dx = x - h.x, dz = z - h.z; if (Math.abs(dx * h.c + dz * h.s) < h.a + 4 && Math.abs(-dx * h.s + dz * h.c) < h.b + 4) gone.add(h.x + ',' + h.z); }
     this.homes = this.homes.filter(([x, z]) => !gone.has(x + ',' + z));
   }
 
@@ -378,14 +383,17 @@ export class Mountain {
     const x = (i + .15 + .7 * hash(i, j, 2)) * TREE, z = (j + .15 + .7 * hash(i, j, 3)) * TREE;
     if (Math.abs(x) > this.w - 12 || Math.abs(z) > this.d - 12) return null;
     const t = this.surface(x, z, 2);
-    if (t < .12 || r > t * .8) return null;
+    if (t < .09 || r > t * .88) return null;
     const y = this.land(x, z), up = clamp((this.top - this.base - y) / 260, 0, 1);
     // Firs shrink towards the top of the mountain; bare trees keep low down.
     const low = clamp((y - (this.low - this.base)) / Math.max(150, this.top - this.low), 0, 1);
     const bare = hash(i >> 2, j >> 2, 5) * .6 + hash(i, j, 6) * .4 < (this.east ? .55 - low * .5 : .3 - low * .38) ? 1 : 0;
     out[0] = x; out[1] = z;
-    out[2] = (6 + 7.5 * hash(i, j, 4)) * (.5 + .5 * up) * (bare ? .85 : 1);
+    // (a few youngsters among them)
+    const big = hash(i, j, 4);
+    out[2] = (big < .16 ? 3.5 + big * 16 : 8.5 + 10.5 * (big - .16) / .84) * (.42 + .58 * up) * (bare ? .72 : 1);
     out[3] = bare;
+    out[4] = hash(i >> 1, j >> 1, 8) * .5 + hash(i, j, 9) * .5 + (1 - up) * .15 > .5 ? 1 : 0;
     return out;
   }
 

@@ -21,6 +21,10 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const GRABS = ['Mute', 'Safety', 'Japan', 'Tail'];
 export const blank = () => ({ steer: 0, tuck: 0, brake: 0, jump: false, boost: false, flip: 0, grab: false });
 
+const INTO = { lance: 'Hugged a snow gun', snowgun: 'Hugged a snow gun', cat: 'Met a parked snowcat', rack: 'Into the ski rack', hut: 'Dropped in on ski patrol', board: 'Read the map up close' };
+
+const HIT = { lance: 'Hugged a snow gun', snowgun: 'Hugged a snow gun', cat: 'Met a parked snowcat', rack: 'Into the ski rack', hut: 'Dropped in on ski patrol', board: 'Read the map up close' };
+
 export class Run {
   constructor(m, { x, z, face = null, course = null, npcs = 0, seed = 1 }) {
     this.m = m;
@@ -29,6 +33,7 @@ export class Run {
     this.g = [0, 0];
     this.seed = seed;
     this.taken = new Set();
+    this.flat = new Map();
     this.course = course;
     this.score = 0;
     this.chain = 0;             // tricks in a row, each worth more than the last
@@ -66,7 +71,7 @@ export class Run {
     this.edge = 0; this.coil = 0; this.coilSide = 0; this.over = 0; this.snap = 0;       // the carve
     this.links = 0; this.linkT = 0; this.linkSide = 0;
     this.skid = 0; this.skidT = 0; this.skew = 0; this.side = 1;
-    this.knees = 0; this.kneeV = 0; this.rise = 0; this.wobble = 0;
+    this.knees = 0; this.kneeV = 0; this.rise = 0; this.wobble = 0; this.light = 0;
     this.stale = false; this.hang = 0; this.tricky = false; this.popped = false;
   }
 
@@ -76,6 +81,7 @@ export class Run {
     this.t += DT;
     if (this.chainT > 0 && !this.air && (this.chainT -= DT) <= 0) this.chain = 0;
     if (this.linkT > 0 && !this.air && (this.linkT -= DT) <= 0) this.links = 0;
+    if (this.light > 0) this.light = Math.max(0, this.light - DT);
     if (this.wobble > 0) this.wobble = Math.max(0, this.wobble - DT);
     if (this.down > 0) this.tumble(c);
     else if (this.air) this.fly(c);
@@ -95,7 +101,7 @@ export class Run {
 
     // Swinging from one turn to the other is quicker than starting one.
     const steer = c.steer * (this.wobble > 0 ? .55 : 1), turn = Math.abs(steer);
-    this.lean += (steer - this.lean) * Math.min(1, DT * (steer * this.lean < 0 ? 13 : 8.5));
+    this.lean += (steer - this.lean) * Math.min(1, DT * (steer * this.lean < 0 ? 12 + 5 * Math.min(1, this.light * 6) : 8));
     const lean = Math.abs(this.lean);
     // Brake into a turn and the tails break away.
     const sliding = c.brake > .25 && turn > .3 && v > 6;
@@ -107,7 +113,7 @@ export class Run {
 
     // The skis turn quicker the slower you go.
     const quick = 2.5 / (1 + v / 15) + .42;
-    this.h += this.lean * quick * (1 + .16 * this.edge + .85 * this.skid + .2 * c.brake) * DT;
+    this.h += this.lean * quick * (.92 + .30 * this.edge + .85 * this.skid + .2 * c.brake) * DT;
     // Let go, and the tips drift round towards the bottom of the hill.
     const steep = Math.hypot(g[0], g[1]);
     if (Math.abs(c.steer) < .08 && steep > .04) {
@@ -127,7 +133,7 @@ export class Run {
     const vn = this.vx * nx + this.vy * ny + this.vz * nz;
     // Edges: sideways speed is mostly turned into forward speed.
     const was = vr;
-    const grip = (3.6 + 3.2 * groom + 6.5 * this.edge) * (1 - .72 * this.skid) - 1.4 * c.brake * (1 - this.skid);
+    const grip = (3.6 + 3.2 * groom + 6.5 * this.edge) * (1 - .72 * this.skid) - 1.4 * c.brake * (1 - this.skid) - 2.4 * Math.min(1, this.light * 6) * groom;
     vr *= Math.exp(-grip * DT);
     const back = was * was - vr * vr, keep = (.8 + .19 * this.edge) * (1 - c.brake * (.9 - .45 * this.skid));
     vf = Math.sign(vf || 1) * Math.sqrt(vf * vf + back * keep);
@@ -203,6 +209,8 @@ export class Run {
     if (this.coil > .3 && steer * this.coilSide < .25) {
       const k = this.coil, dir = this.coilSide;
       this.coil = 0; this.over = 0;
+      // For a moment there's no weight on the skis, and they swing round freely.
+      this.light = .1 + .12 * k; this.kneeV -= k * (groom < .4 ? 5 : 3.2);
       this.snap += k * 3 * clamp(1.25 - v / 32, .12, 1);
       // Straight on from a turn the other way: that's linking them.
       this.links = this.linkT > 0 && this.linkSide !== dir ? this.links + 1 : 1;
@@ -451,6 +459,14 @@ export class Run {
         if (this.down > 0) return;
       }
       for (const t of m.masts.get(k) || []) { this.bump(Math.hypot(t.x - x, t.z - z), .95, t.x, t.z, 'm' + t.x, 'Met a lift tower'); if (this.down > 0) return; }
+      for (const p of m.solidNear.get(k) || []) { this.bump(Math.hypot(p.x - x, p.z - z), p.r + .4, p.x, p.z, 'p' + p.x, INTO[p.kind]); if (this.down > 0) return; }
+      // A SLOW fence goes over, and takes the hint with it.
+      for (const p of m.propsNear.get(k) || []) {
+        const dx = x - p.x, dz = z - p.z, s = Math.sin(p.h), c = Math.cos(p.h);
+        if (this.flat.get(p) > this.t || this.air || Math.abs(dx * s + dz * c) > .5 || Math.abs(dx * c - dz * s) > p.wide + .2) continue;
+        this.flat.set(p, this.t + 14); this.vx *= .72; this.vz *= .72; this.wobble = .6;
+        this.say('fence', { p, x: p.x, z: p.z });
+      }
       const hit = this.inHome(x, z, .5);
       if (hit && this.y < hit.h.y + hit.h.tall) {
         const { h, u, w } = hit, du = h.a + .5 - Math.abs(u), dw = h.b + .5 - Math.abs(w);

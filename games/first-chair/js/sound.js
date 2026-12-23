@@ -3,7 +3,7 @@
 
 import { soundCard, settings } from '../../../shared/arcade.js';
 
-let wind, skis, hum, on = false;
+let wind, skis, scrape, hum, on = false;
 
 function start() {
   const card = soundCard();
@@ -19,6 +19,7 @@ function start() {
   };
   wind = noise('bandpass', 400, .6);
   skis = noise('highpass', 2600, .4);
+  scrape = noise('bandpass', 1150, 1.4);
   const o = a.createOscillator(), g = a.createGain();
   o.type = 'triangle'; o.frequency.value = 74; g.gain.value = 0; o.connect(g).connect(out); o.start();
   hum = { g };
@@ -28,15 +29,19 @@ function start() {
 
 // speed in m/s, how hard the edges are biting 0..1, in the air?, on a lift?
 export function hush() { rush(0, 0, true, false); }
-export function rush(speed, edge, air, lift) {
-  if (!settings.sound) { if (!on) return; speed = 0; edge = 0; air = true; lift = false; }
+// `hard`: how firm the snow is, `slip`: how much the skis are going sideways.
+export function rush(speed, edge, air, lift, hard = 1, slip = 0) {
+  if (!settings.sound) { if (!on) return; speed = 0; edge = 0; air = true; lift = false; slip = 0; }
   const card = start();
   if (!card) return;
   const t = card.a.currentTime, k = Math.min(1, speed / 34);
   wind.g.gain.setTargetAtTime(k * k * .5 + (air ? k * .12 : 0) + (lift ? .035 : 0), t, .12);
   wind.b.frequency.setTargetAtTime(260 + k * 900, t, .15);
-  skis.g.gain.setTargetAtTime(air ? 0 : k * .07 + edge * Math.min(1, speed / 8) * .3, t, .05);
-  skis.b.frequency.setTargetAtTime(3400 - edge * 1500, t, .08);
+  // Firm snow hisses, and rasps when you slide on it; powder only breathes.
+  skis.g.gain.setTargetAtTime(air ? 0 : (k * .07 + edge * Math.min(1, speed / 8) * .3) * (.45 + .55 * hard), t, .05);
+  skis.b.frequency.setTargetAtTime((3400 - edge * 1500) * (.42 + .58 * hard), t, .08);
+  scrape.g.gain.setTargetAtTime(air ? 0 : slip * hard * Math.min(1, speed / 10) * .34 * (.7 + Math.random() * .6), t, .03);
+  scrape.b.frequency.setTargetAtTime(850 + k * 700 + Math.random() * 260, t, .04);
   hum.g.gain.setTargetAtTime(lift ? .09 : 0, t, .3);
 }
 

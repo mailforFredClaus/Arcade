@@ -73,7 +73,7 @@ function moves() {
   c.steer = 0;
   // Carving pays: linked turns keep up with standing still on an easy slope,
   // fill the boost, and count up. A slide gets round a corner a carve can't.
-  const hill = (grade) => { const y = (x, z) => -z * grade, none = new Map(); return { height: y, ground: y, land: y, slope: (x, z, o) => { o[0] = 0; o[1] = -grade; return o; }, surface: (x, z, ch) => (ch ? 0 : 1), treeIn: () => false, trailAt: () => null, outside: () => 0, masts: none, homesNear: none, treatsNear: none, named: none }; };
+  const hill = (grade) => { const y = (x, z) => -z * grade, none = new Map(); return { height: y, ground: y, land: y, slope: (x, z, o) => { o[0] = 0; o[1] = -grade; return o; }, surface: (x, z, ch) => (ch ? 0 : 1), treeIn: () => false, trailAt: () => null, outside: () => 0, masts: none, solidNear: none, propsNear: none, homesNear: none, treatsNear: none, named: none }; };
   const down = (steer, secs = 20) => { const q = new Run(hill(.15), { x: 0, z: 0 }), k = blank(); q.vz = 8; q.vy = -1.2; for (let i = 0; i < 120 * secs; i++) { steer(q, k); q.step(k); } return q; };
   let side = 1;
   const plain = down(() => {}), turns = down((q, k) => { if (q.h * side > .62) side = -side; k.steer = side; });
@@ -92,6 +92,17 @@ function moves() {
     if (/flip/.test(tricks(jump(k, (q, o) => { if (q.air) o.flip = -1; else o.tuck = 1; })))) flips++;
     if (jump(k, (q, o) => { o.jump = !q.air || q.airT < .1; }).events.some((e) => e.type === 'pop' && e.lip)) late++;
     if (/360/.test(tricks(jump(k, (q, o) => { o.steer = q.air && q.airT > .1 && Math.abs(q.spin) < 4.2 ? 1 : 0; })))) spun++;
+  }
+  // Nothing solid stands in the middle of a run, every lift has its queue, and
+  // a SLOW fence goes over once and costs some speed.
+  for (const p of m.props) if (p.r) for (const t of m.trails) if (t.p.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < p.r + 4.5)) { bad.push(`a ${p.kind} in the way on ${t.name}`); break; }
+  if (m.props.filter((p) => p.kind === 'maze').length !== m.lines.filter((l) => l.kind !== 'drag').length) bad.push('a lift with no queue');
+  const fence = m.props.find((p) => p.kind === 'slow');
+  if (fence) {
+    const s = Math.sin(fence.h), c = Math.cos(fence.h), q = new Run(m, { x: fence.x - s * 5, z: fence.z - c * 5, face: fence.h }), o = blank();
+    q.vx = s * 15; q.vz = c * 15; q.vy = q.vx * m.slope(q.x, q.z, [0, 0])[0] + q.vz * m.slope(q.x, q.z, [0, 0])[1];
+    for (let i = 0; i < 90; i++) q.step(o);
+    if (q.events.filter((e) => e.type === 'fence').length !== 1) bad.push('a SLOW fence that stays up');
   }
   const n = m.kickers.length;
   if (flips) bad.push(`${flips} accidental flips from a tuck`);

@@ -15,7 +15,8 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // ---- matrices (4x4, column-major) ---------------------------------------------
 
 import { PRE, SRC, POST, PLACE } from './shaders.js';
-import { shadowOver, hollows, pack, grain } from './shade.js';
+import { buildTrees, TREES } from './woods.js';
+import { shadowOver, hollows, pack, grain, skied } from './shade.js';
 
 export const M = {
   mul(a, b, out = new Float32Array(16)) {
@@ -71,7 +72,7 @@ export const rgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16
 // Builds a model out of simple solids. A colour of null takes the tint given
 // each time the model is put on the stage.
 export class Shape {
-  constructor() { this.v = []; this.i = []; this.m = null; }
+  constructor() { this.v = []; this.i = []; this.m = null; this.coarse = 1; }
   at(m) { this.m = m; return this; }
   vert(p, n, c) {
     const m = this.m;
@@ -146,6 +147,7 @@ export class Shape {
   }
   // The same, but round: [height, radius, colour], flattened by `flat` in z.
   turn(rings, n = 12, col = null, flat = 1) {
+    n = Math.max(5, Math.round(n * this.coarse));
     const P = rings.map(([y, r]) => [y, r]), nn = P.map((_, j) => { let a = 0, b = 0; for (const [p, q] of [[P[j - 1], P[j]], [P[j], P[j + 1]]]) if (p && q) { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > 1e-5) { a += (q[0] - p[0]) / l; b += (p[1] - q[1]) / l; } } const l = Math.hypot(a, b) || 1; return [a / l, b / l]; });
     for (let j = 0; j < P.length - 1; j++) {
       if (P[j][0] === P[j + 1][0] && P[j][1] === P[j + 1][1]) continue;
@@ -165,6 +167,7 @@ export class Shape {
     return this;
   }
   ball(x, y, z, rx, ry, rz, col, n = 12, from = 0, to = 1) {
+    n = Math.max(6, Math.round(n * this.coarse));
     const rows = Math.max(3, Math.round(n / 2)), g = [];
     for (let j = 0; j <= rows; j++) {
       const t = (from + (to - from) * j / rows) * Math.PI, st = Math.sin(t), ct = Math.cos(t);
@@ -188,9 +191,9 @@ export class Shape {
 // Low, as it is in winter. `sun`, `sky` and `snow` (what comes back up off the
 // ground) are amounts of light; the rest are colours as you'd see them.
 export const LIGHTS = {
-  morning: { to: [.80, .40, .46], sun: [3.35, 2.42, 1.45], sky: [.29, .40, .78], snow: [.36, .35, .44], top: '#3a7fd0', mid: '#83bdee', fog: '#cfe0f0', glow: [2.3, 1.55, .85], mist: 1.1 },
-  noon: { to: [-.42, .62, .66], sun: [2.84, 2.46, 1.92], sky: [.27, .43, .84], snow: [.30, .35, .48], top: '#2367c4', mid: '#74b6f0', fog: '#c6dff4', glow: [1.9, 1.7, 1.4], mist: .45 },
-  sunset: { to: [-.88, .27, .38], sun: [3.7, 1.75, .80], sky: [.40, .39, .74], snow: [.46, .30, .40], top: '#3f4c9c', mid: '#c98fb0', fog: '#f6bd97', glow: [3.2, 1.35, .5], mist: 1.0 },
+  morning: { to: [.80, .36, .46], sun: [2.85, 2.16, 1.38], sky: [.26, .36, .66], snow: [.32, .32, .40], top: '#336fb8', mid: '#86b4dc', fog: '#cfe0f0', glow: [2.3, 1.55, .85], mist: 1.1 },
+  noon: { to: [-.42, .52, .66], sun: [2.62, 2.3, 1.86], sky: [.235, .36, .66], snow: [.26, .30, .40], top: '#1f5cad', mid: '#6fa8dc', fog: '#c3d6e8', glow: [1.9, 1.7, 1.4], mist: .45 },
+  sunset: { to: [-.88, .27, .38], sun: [3.9, 1.95, .92], sky: [.40, .47, .64], snow: [.44, .39, .42], top: '#3f5596', mid: '#c79bb0', fog: '#eebb9b', glow: [3.2, 1.35, .5], mist: 1.0 },
   night: { to: [-.45, .62, -.55], sun: [.27, .37, .66], sky: [.060, .098, .235], snow: [.06, .085, .16], top: '#060b26', mid: '#142457', fog: '#263f78', glow: [.10, .14, .28], mist: 1.4, night: 1 },
 };
 const lin = (c) => c.map((v) => (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4));
@@ -198,7 +201,7 @@ const paint = (h) => lin(rgb(h)).map((v) => -Math.log(1 - Math.min(v, .985)));  
 
 // ---- the stage ----------------------------------------------------------------------
 
-const NEAR = 98, WIDE = NEAR * 4;      // patches of forest: fourteen trees a side, and four of those a side
+const NEAR = TREE * 16, WIDE = NEAR * 4;      // patches of forest: sixteen trees a side, and four of those a side
 const K = 2.3;
 
 export class Stage {
@@ -242,6 +245,9 @@ export class Stage {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
     gl.bindVertexArray(null);
+    this.skied = this.texture(null, 1024, 1024, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, skied(), true);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     this.noise = this.texture(null, 256, 256, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, grain(), true);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -317,7 +323,7 @@ export class Stage {
 
   // ---- models ----
 
-  addShape(name, s, line = false) {
+  addShape(name, s) {
     const gl = this.gl, n = s.v.length, buf = new ArrayBuffer(n * 20), f = new Float32Array(buf), b = new Int8Array(buf), u = new Uint8Array(buf);
     s.v.forEach((v, i) => {
       f.set(v.p, i * 5);
@@ -327,8 +333,8 @@ export class Stage {
     const vb = gl.createBuffer(), ib = gl.createBuffer(), inst = gl.createBuffer();
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(line ? s.i.concat(s.i.map((_, k) => s.i[k - k % 3 + 2 - k % 3])) : s.i), gl.STATIC_DRAW);     // outlined: the same again, inside out
-    const shape = { vb, ib, inst, n: s.i.length, line };
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(s.i), gl.STATIC_DRAW);
+    const shape = { vb, ib, inst, n: s.i.length };
     shape.vao = gl.createVertexArray();
     this.bindShape(shape);
     gl.bindBuffer(gl.ARRAY_BUFFER, inst);
@@ -396,6 +402,7 @@ export class Stage {
     this.open = hollows(m.H, m.nx, m.nz, 5, .045);
     this.fopen = hollows(m.FH, fn, fn, 2, .0042);
     this.lowest = m.low - m.base;
+    buildTrees(this, m.east);
     this.shone = null;
     this.shine();
     for (const c of this.woods?.values() || []) if (c.buf) gl.deleteBuffer(c.buf), c.vaos.forEach((v) => gl.deleteVertexArray(v));
@@ -404,6 +411,7 @@ export class Stage {
   }
 
   setLight(time, sky = 'clear') {
+    this.time0 = time;
     const L = LIGHTS[time], n = Math.hypot(...L.to), grey = sky === 'snow' ? 1 : sky === 'cloudy' ? .55 : 0, mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
     const much = L.night ? .22 : time === 'sunset' ? .72 : 1, dull = (h) => paint(h).map((v) => v * much);
     this.light = {
@@ -412,6 +420,7 @@ export class Stage {
       top: mix(paint(L.top), dull('#b9c6d6'), grey * .8), mid: mix(paint(L.mid), dull('#d3dce6'), grey * .9), fog: mix(paint(L.fog), dull('#dde4ec'), grey), glow: mix(L.glow, dull('#e8ecf0'), grey),
       mist: L.mist * (1 - grey * .5), density: sky === 'snow' ? 1 / 1000 : sky === 'cloudy' ? 1 / 13000 : 1 / 27000, cloud: sky === 'snow' ? 1 : sky === 'cloudy' ? .8 : .2,
     };
+    this.snowy = sky === 'snow' ? .85 : sky === 'cloudy' ? .45 : .27;
     if (this.m) this.shine();
   }
 
@@ -440,7 +449,7 @@ export class Stage {
     if (c) return c;
     if (this.budget <= 0) return null;
     this.budget -= wide ? 3 : 1;
-    const gl = this.gl, m = this.m, n = (wide ? WIDE : NEAR) / TREE, a = [[], []], o = [];
+    const gl = this.gl, m = this.m, n = wide ? 64 : 16, a = Array.from({ length: TREES }, () => []), o = [];
     let lo = 1e9, hi = -1e9;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const u = ci * n + i, v = cj * n + j;
@@ -448,15 +457,16 @@ export class Stage {
       const t = m.treeIn(u, v, o);
       if (!t) continue;
       const y = m.ground(o[0], o[1]);
-      lo = Math.min(lo, y); hi = Math.max(hi, y + 14);
-      a[o[3]].push(o[0], y - .25, o[1], o[2] * (wide ? 1.22 : 1));
+      lo = Math.min(lo, y); hi = Math.max(hi, y + 24);
+      // Slim firs and full ones, in groups.
+      a[o[3] ? 2 : o[4]].push(o[0], y - .3, o[1], o[2] * (wide ? 1.2 : 1));
     }
     c = { n: a.map((q) => q.length / 4), lo, hi, x: ci * n * TREE, z: cj * n * TREE, s: n * TREE, vaos: [], buf: null, ground: 0 };
-    if (c.n[0] + c.n[1]) {
+    if (c.n.some((n) => n)) {
       c.buf = gl.createBuffer();
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, c.buf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a[0].concat(a[1])), gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a.flat()), gl.STATIC_DRAW);
     }
     this.woods.set(k, c);
     if (this.woods.size > 2600) this.trim();
@@ -472,20 +482,23 @@ export class Stage {
     }
   }
 
-  drawWood(c, lod) {
+  // Close by (lod 0) every bough, otherwise one picture a tree.
+  drawWood(c, lod, u) {
     const gl = this.gl;
-    for (let t = 0; t < 2; t++) {
+    for (let t = 0, from = 0; t < TREES; from += c.n[t++]) {
       if (!c.n[t]) continue;
-      const s = this.shapes[(t ? 'bare' : 'fir') + lod], at = t * 3 + lod;
+      const s = this.shapes['tree' + t], at = lod ? 9 + t : t;
       if (!c.vaos[at]) {
         const vao = c.vaos[at] = gl.createVertexArray();
-        this.bindShape({ ...s, vao });
+        if (lod) gl.bindVertexArray(vao); else this.bindShape({ ...s, vao });
         gl.bindBuffer(gl.ARRAY_BUFFER, c.buf);
-        gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, t * c.n[0] * 16); gl.vertexAttribDivisor(3, 1);
+        gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 16, from * 16); gl.vertexAttribDivisor(3, 1);
       }
       gl.bindVertexArray(c.vaos[at]);
-      gl.drawElementsInstanced(gl.TRIANGLES, s.n, gl.UNSIGNED_SHORT, 0, c.n[t]);
-      this.stats.tris += s.n / 3 * c.n[t]; this.stats.draws++;
+      if (u.uBark) gl.uniform3fv(u.uBark, t < 2 ? [.055, .042, .034] : this.m.east ? [.22, .19, .165] : [.34, .325, .27]);
+      if (lod) { gl.uniform2f(u.uCells, t * 3, t < 2 ? 3 : 2); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, c.n[t]); }
+      else gl.drawElementsInstanced(gl.TRIANGLES, s.n, gl.UNSIGNED_SHORT, 0, c.n[t]);
+      this.stats.tris += (lod ? 2 : s.n / 3) * c.n[t]; this.stats.draws++;
     }
   }
 
@@ -604,16 +617,27 @@ export class Stage {
       for (const [d, i, j] of big) {
         if (d > 330) {
           const c = this.wood(i, j, true);
-          if (c?.buf && this.seen(c.x, c.lo, c.z, c.x + c.s, c.hi, c.z + c.s)) near.push([d, c, 2]);
+          if (c?.buf && this.seen(c.x, c.lo, c.z, c.x + c.s, c.hi, c.z + c.s)) near.push([d, c, 1]);
         } else for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
           const c = this.wood(i * 4 + a, j * 4 + b, false);
           if (!c?.buf) continue;
           const e = Math.hypot(Math.max(c.x - ex, 0, ex - c.x - c.s), Math.max(c.z - ez, 0, ez - c.z - c.s), this.alt * .5);
-          near.push([e, c, e < 48 ? 0 : e < 330 ? 1 : 2, this.seen(c.x - 6, c.lo, c.z - 6, c.x + c.s + 6, c.hi, c.z + c.s + 6)]);
+          near.push([e, c, e < (this.farTrees > 1000 ? 16 : 6) && !view.map ? 0 : 1, this.seen(c.x - 6, c.lo, c.z - 6, c.x + c.s + 6, c.hi, c.z + c.s + 6)]);
         }
       }
       near.sort((a, b) => a[0] - b[0]);
     }
+
+    // Trees are pictures that face whoever's looking.
+    const woods = (name, vp, sun) => {
+      const u = this.use(name, vp);
+      if (u.uFrom) sun ? gl.uniform4f(u.uFrom, sun[0], 0, sun[2], 1) : gl.uniform4f(u.uFrom, view.eye[0], 0, view.eye[2], 0);
+      for (const [n, k, t] of [[0, 'uShot', this.shots[0]], [1, 'uShotN', this.shots[1]], [2, 'uBough', this.bough]]) if (u[k]) { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(u[k], n); }
+      if (u.uSnowy) gl.uniform1f(u.uSnowy, this.snowy);
+      if (u.uHide) gl.uniform4f(u.uHide, view.eye[0], view.map || view.still ? 0 : 1, view.eye[2], 0);
+      if (u.uYou) gl.uniform3f(u.uYou, view.you?.[0] || 0, view.you?.[1] || 0, view.you ? 1 : 0);
+      return u;
+    };
 
     // Shadows: of everything close to the skier, and of the woods for a good
     // way round.
@@ -635,15 +659,15 @@ export class Stage {
       gl.disable(gl.CULL_FACE);
       gl.polygonOffset(2, 4);
       cast(this.close, f, 78, 700, (m) => {
-        this.use('depthTree', m);
-        for (const [d, c] of near) if (d < 150 && c.s < WIDE && Math.hypot(c.x + c.s / 2 - f[0], c.z + c.s / 2 - f[2]) < 190) this.drawWood(c, 1);
+        const u = woods('depthTree', m, L);
+        for (const [d, c] of near) if (d < 130 && c.s < WIDE && Math.hypot(c.x + c.s / 2 - f[0], c.z + c.s / 2 - f[2]) < 145) this.drawWood(c, 1, u);
         this.use('depthMesh', m);
         this.flushQueue(true);
       });
       const some = near.filter(([, c]) => c.s < WIDE && Math.hypot(c.x + c.s / 2 - f[0], c.z + c.s / 2 - f[2]) < 420);
       if (!W.at || Math.hypot(W.at[0] - f[0], W.at[2] - f[2]) > 45 || (some.length > W.n && time - W.t > .4)) {
         W.at = [...f]; W.n = some.length; W.t = time;
-        cast(W, f, 290, 1500, (m) => { this.use('depthTree', m); for (const [, c] of some) this.drawWood(c, 2); });
+        cast(W, f, 290, 1500, (m) => { const u = woods('depthTree', m, L); for (const [, c] of some) this.drawWood(c, 1, u); });
       }
       gl.enable(gl.CULL_FACE);
       gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -657,33 +681,27 @@ export class Stage {
     // Skier, lifts and so on; then trees; then the ground; then the sky, so
     // nothing is painted twice that doesn't have to be.
     let u = this.use('mesh');
-    gl.uniform1f(u.uFat, 0);
     this.flushQueue();
-    gl.uniform1f(u.uFat, .0095);
-    for (const [name, q] of this.queue) if (this.shapes[name]?.line && q.length) {
-      const s = this.shapes[name];
-      gl.bindVertexArray(s.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, s.n, gl.UNSIGNED_SHORT, s.n * 2, q.length / 16);
-    }
 
-    u = this.use('tree');
-    gl.uniform3f(u.uYou, view.you?.[0] || 0, view.you?.[1] || 0, view.you ? 1 : 0);
     gl.disable(gl.CULL_FACE);
-    let kind = -1;
-    for (const [, c, lod, ok = true] of near) if (ok) {
-      const k = lod < 2 ? 1 : 0;
-      if (k !== kind) gl.uniform4f(u.uHide, view.eye[0], view.map ? 0 : 1, view.eye[2], kind = k);
-      this.drawWood(c, lod);
+    if (!this.plain) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    for (const lod of [0, 1]) {
+      const some = near.filter(([, , l, ok = true]) => ok && l === lod);
+      if (!some.length) continue;
+      u = woods(lod ? 'card' : 'tree', this.vp);
+      for (const [, c] of some) this.drawWood(c, lod, u);
     }
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.enable(gl.CULL_FACE);
 
     u = this.use('ground');
     const T = this.tex, bind = (n, t, loc) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc, n); };
-    bind(0, T.H, u.uH); bind(1, T.FH, u.uFH); bind(2, T.surf, u.uSurf); bind(3, T.slope, u.uSlope); bind(4, T.fslope, u.uFSlope); bind(5, T.fsurf, u.uFSurf);
+    bind(0, T.H, u.uH); bind(1, T.FH, u.uFH); bind(2, T.surf, u.uSurf); bind(3, T.slope, u.uSlope); bind(4, T.fslope, u.uFSlope); bind(5, T.fsurf, u.uFSurf); bind(15, this.skied, u.uSkied);
     gl.uniform1i(u.uMid, 11);
     gl.uniform3fv(u.uEye, this.eye);
     gl.uniform1f(u.uAlt, this.alt); gl.uniform1f(u.uK, K);
-    gl.uniform1f(u.uRock, m.east ? 1.05 : .84);
+    gl.uniform1f(u.uSnowy, this.snowy);
+    gl.uniform1f(u.uRock, m.east ? 1.0 : .70);
     gl.uniform3fv(u.uWater, ['heavenly', 'palisades', 'lutsen', 'alyeska'].includes(m.id) ? [.02, .12, .28] : [.46, .62, .78]);
     const nodes = this.squares();
     gl.bindVertexArray(this.groundVAO);
@@ -705,7 +723,8 @@ export class Stage {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     if (this.track?.length) {
-      this.use('track');
+      u = this.use('track');
+      bind(3, T.slope, u.uSlope);
       gl.bindVertexArray(this.trackVAO);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.trackBuf);
       gl.bufferData(gl.ARRAY_BUFFER, this.track, gl.DYNAMIC_DRAW);
@@ -722,6 +741,7 @@ export class Stage {
     if (this.signs?.length) {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);         // the back of a sign is just boards
       u = this.use('sign');
       gl.uniform1i(u.uTex, 0);
       gl.activeTexture(gl.TEXTURE0);
@@ -730,6 +750,7 @@ export class Stage {
       for (const s of this.signs) { gl.bindTexture(gl.TEXTURE_2D, s.tex); gl.bufferData(gl.ARRAY_BUFFER, s.v, gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, 6); }
       gl.enable(gl.BLEND);
       gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
     }
     if (this.sprites.length) {
       this.use('sprite');
