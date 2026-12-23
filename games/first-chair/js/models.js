@@ -1,119 +1,88 @@
 // First Chair: everything on the mountain that isn't ground, built out of
-// simple solids: trees in three degrees of detail, the skiers (jointed
+// simple solids: the skiers (jointed
 // puppets), lifts, lodges, gates, kickers and the yeti.
 
+import { buildResort } from './resort.js';
 import { M, Shape, rgb } from './gl.js';
 
-const FIR = ['#173f38', '#2c6b4f', '#44875c'], BARK = '#5b4334', SNOW = '#f2f7ff', STEEL = '#9aa6b8', DARK = '#2b3244', WOOD = '#6e452c', LAMP = '#ffe3a1', GLASS = '#1d2c46';
+const SNOW = '#f2f7ff', STEEL = '#9aa6b8', DARK = '#2b3244', WOOD = '#6e452c', LAMP = '#ffe3a1', GLASS = '#1d2c46';
 const shade = (t) => ({ k: '#0a0f1e', t }), tintw = (t) => ({ k: '#ffffff', t });
 
 // What you can wear. `need` is how many medals or skied trails open it.
 export const LOOKS = [
-  { id: 'classic', name: 'First Chair', jacket: '#ef4d3c', pants: '#22314f', hat: '#ffd23f', kind: 'pom', ski: '#ffd23f', lens: '#ffb02e', scarf: '#ffd23f' },
-  { id: 'glacier', name: 'Glacier', jacket: '#1fa7b8', pants: '#f0f3f7', hat: '#ffffff', kind: 'helmet', ski: '#ff7a59', lens: '#7de3ff', yoke: '#f0f3f7', scarf: '#ff7a59' },
+  { id: 'classic', name: 'First Chair', jacket: '#c8372b', pants: '#1f2734', hat: '#20252f', kind: 'helmet', ski: '#e6b325', lens: '#f0962a', yoke: '#2a3140', buff: '#20252f' },
+  { id: 'glacier', name: 'Glacier', jacket: '#1f8595', pants: '#cfd5dc', hat: '#e9edf2', kind: 'helmet', ski: '#e0684a', lens: '#7de3ff', yoke: '#17616d', buff: '#e0684a' },
   { id: 'neon', name: '1987', jacket: '#ff3fa4', pants: '#27d3c3', hat: '#fff04a', kind: 'band', ski: '#8a4dff', lens: '#27d3c3', scarf: '#fff04a', need: ['trails', 10] },
-  { id: 'patrol', name: 'Ski Patrol', jacket: '#c81e2b', pants: '#1b1e28', hat: '#1b1e28', kind: 'helmet', ski: '#ffffff', lens: '#ffcf3a', scarf: '#ffffff', cross: true, need: ['medals', 5] },
+  { id: 'patrol', name: 'Ski Patrol', jacket: '#c81e2b', pants: '#1b1e28', hat: '#1b1e28', kind: 'helmet', ski: '#ffffff', lens: '#ffcf3a', cross: true, buff: '#1b1e28', need: ['medals', 5] },
   { id: 'bunny', name: 'Snow Bunny', jacket: '#f7c9dc', pants: '#ffffff', hat: '#ffffff', kind: 'bunny', ski: '#f79ac0', lens: '#ff8fbf', scarf: '#ff8fbf', need: ['trails', 25] },
   { id: 'lumber', name: 'Lumberjack', jacket: '#a8322a', pants: '#3f4a5e', hat: '#6b4a2f', kind: 'flaps', ski: '#c98d4b', lens: '#ffd9a0', yoke: '#7c211c', scarf: '#e9d3a8', beard: '#7a4a26', need: ['trails', 50] },
   { id: 'viking', name: 'Viking', jacket: '#4b6a3c', pants: '#6b4a2f', hat: '#b9c2cf', kind: 'horns', ski: '#8c6239', lens: '#e8f3ff', scarf: '#c98d4b', beard: '#d98a2b', need: ['golds', 10] },
-  { id: 'gold', name: 'Gold Medal', jacket: '#f4b400', pants: '#1d2340', hat: '#ffe28a', kind: 'helmet', ski: '#ffcf3a', lens: '#ffffff', scarf: '#ef3b2d', need: ['golds', 25] },
+  { id: 'gold', name: 'Gold Medal', jacket: '#f4b400', pants: '#1d2340', hat: '#ffe28a', kind: 'helmet', ski: '#ffcf3a', lens: '#ffffff', buff: '#1d2340', need: ['golds', 25] },
 ];
-const CROWD = [['#3c7dd9', '#1d2740'], ['#e2872c', '#3b3f55'], ['#2f9e6b', '#e8edf3'], ['#8a55c9', '#20243a'], ['#e8c22e', '#2a4674'], ['#d94f7a', '#e9edf5'], ['#4a5568', '#b7352d'], ['#33b1c4', '#2b2f45']];
+const CROWD = [['#2f5f9e', '#1c2230'], ['#c06a24', '#2c303c'], ['#2c6b4c', '#8f979f'], ['#5b3f86', '#1b1e29'], ['#c9a02c', '#22324c'], ['#a83e5c', '#c9ced6'], ['#39424f', '#7c2a24'], ['#23808f', '#23262f']];
 
 export function buildShapes(stage) {
-  const add = (n, f, line) => { const s = new Shape(); f(s); stage.addShape(n, s, line); };
+  // Other people are made with half as many facets: you never see them as close.
+  const add = (n, f) => { const s = new Shape(); f(s); stage.addShape(n, s); }, both = (n, f) => { add(n, f); const s = new Shape(); s.coarse = .55; f(s); stage.addShape(n + '~', s); };
 
-  // Firs stand one metre tall and are stretched to size. Each is a stack of
-  // ragged skirts, dark inside and lighter at the tips, with snow lying on top
-  // in lobes; no two points of it are quite alike.
-  const mixc = (a, b, k) => { const p = rgb(a), q = rgb(b); return p.map((v, i) => v + (q[i] - v) * k); };
-  const dab = (s, a, b, c, ca, cb, cc) => {            // one facet, lit half as itself and half as the cone it's on
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
-    s.i.push(...[[a, ca], [b, cb], [c, cc]].map(([p, col]) => { const q = Math.hypot(p[0], p[2]) || 1, m = [n[0] / l * .6 + p[0] / q * .5, n[1] / l * .6 + .22, n[2] / l * .6 + p[2] / q * .5], k = Math.hypot(...m) || 1; return s.vert(p, m.map((v) => v / k), col); }));
-  };
-  const skirt = (s, y0, y1, r, n, seed, snow) => {
-    const R = (i) => { const v = Math.sin(seed * 12.9 + (i % (n * 2)) * 78.2) * 43758.5; return v - Math.floor(v); }, h = y1 - y0, top = [0, y1, 0], cap = [0, y1 + .006, 0];
-    const rim = (i, f, up) => { const odd = i & 1, a = seed + i / (n * 2) * Math.PI * 2, q = r * (odd ? .74 : .94 + .14 * R(i)) * f; return [Math.sin(a) * q, y1 - h * f * (odd ? .84 : 1 + .06 * R(i + 3)) + up, Math.cos(a) * q]; };
-    for (let i = 0; i < n * 2; i++) {
-      dab(s, rim(i, 1, 0), rim(i + 1, 1, 0), top, i & 1 ? FIR[1] : FIR[2], i & 1 ? FIR[2] : FIR[1], FIR[0]);
-      if (snow) { const f = (k) => snow * (k & 1 ? .62 + .2 * R(k + 9) : .8 + .26 * R(k + 5)); dab(s, rim(i, f(i), .007), rim(i + 1, f(i + 1), .007), cap, SNOW, SNOW, SNOW); }
-    }
-  };
-  add('fir0', (s) => {
-    s.cone(0, 0, 0, .2, .032, .026, 6, BARK, false);
-    for (const [a, b, r, n, k] of [[.1, .4, .27, 8, .74], [.25, .55, .235, 8, .78], [.41, .69, .19, 7, .8], [.57, .84, .142, 6, .82], [.72, 1, .096, 5, .86]]) skirt(s, a, b, r, n, a * 31, k);
+  // Bodies: a shell jacket with darker shoulders, sleeves with a cuff, and
+  // trousers with some room in them, all dressed by tint.
+  both('rod', (s) => s.turn([[-.1, .4], [-.06, .8], [.04, 1.02], [.22, 1.06], [.55, .92], [.9, .8], [1.02, .7], [1.08, .3]], 12));
+  both('shin', (s) => s.turn([[-.1, .4], [-.04, .82], [.1, .98], [.4, .96], [.66, 1.02], [.92, 1.2], [.97, 1.22], [.975, 1.14, shade(.5)], [.98, .4]], 12));
+  both('sleeve', (s) => s.turn([[-.18, .3], [-.12, .8], [0, 1.08], [.18, 1.1], [.45, .98], [.75, .9], [1, .86], [1.08, .7], [1.12, .2]], 12));
+  both('cuffed', (s) => s.turn([[-.1, .4], [-.04, .88], [.1, .98], [.4, .94], [.78, .84], [.79, .9, shade(.45)], [.95, .9, shade(.45)], [.96, .3]], 12));
+  both('ball', (s) => s.ball(0, 0, 0, 1, 1, 1, null, 14));
+  both('mitt', (s) => s.ball(0, 0, 0, 1, 1.05, 1.2, null, 12).ball(-.5, .5, .5, .38, .4, .62, null, 8).turn([[-1.2, .7], [-1.18, .95], [-.6, .98], [-.4, .8]], 10));
+  both('torso', (s) => {
+    s.turn([[-.17, .13, shade(.6)], [-.168, .186, shade(.3)], [-.13, .192, shade(.3)], [-.126, .186], [-.06, .178], [.03, .170], [.12, .176], [.22, .190], [.32, .197], [.40, .190], [.46, .162], [.50, .115], [.53, .085]], 20, null, .74);
+    s.turn([[.47, .088, shade(.35)], [.52, .094, shade(.35)], [.585, .088, shade(.35)], [.59, .074, shade(.7)], [.55, .05, shade(.7)]], 14, null, .98);                   // the collar
+    s.box(0, .14, .1405, .011, .56, .012, shade(.65));                                                            // the zip
+    for (const k of [-1, 1]) s.at(M.place(k * .1, .02, .128, k * .35, 0, k * .28)).box(0, 0, 0, .008, .12, .012, shade(.6)).at(null);
+    s.ball(0, .475, -.085, .098, .062, .06, shade(.22), 12);                                                       // the hood, folded back
   });
-  add('fir1', (s) => { s.cone(0, 0, 0, .16, .03, .03, 4, BARK, false); for (const [a, b, r, n, k] of [[.09, .5, .262, 5, .76], [.32, .74, .2, 5, .8], [.58, 1, .13, 4, .84]]) skirt(s, a, b, r, n, a * 31, k); });
-  add('fir2', (s) => { const c = mixc(FIR[1], FIR[2], .5); for (const [a, b, r, n] of [[.04, .66, .25, 5], [.42, 1, .155, 4]]) for (let i = 0; i < n; i++) { const p = (k, f, u = 0) => [Math.sin(k / n * 6.2832 + a) * r * f, b - (b - a) * f + u, Math.cos(k / n * 6.2832 + a) * r * f]; dab(s, p(i, 1), p(i + 1, 1), [0, b, 0], c, c, FIR[0]); dab(s, p(i, .62, .012), p(i + 1, .5, .012), [0, b + .012, 0], SNOW, SNOW, SNOW); } });
-  const bare = (s, n) => {
-    const c = '#8d7f76', t = '#a4968c';
-    s.cone(0, 0, 0, .95, .022, .004, n > 1 ? 5 : 3, c, false);
-    const k = n > 1 ? 9 : 5;
-    for (let i = 0; i < k; i++) {
-      const a = i * 2.4, y = .28 + i / k * .55, l = .3 * (1 - i / k * .55), p = [Math.sin(a) * l * .62, y + l * .8, Math.cos(a) * l * .62], w = .011;
-      s.tri([Math.cos(a) * w, y, -Math.sin(a) * w], p, [-Math.cos(a) * w, y, Math.sin(a) * w], t);
-      if (n > 1) { const q = [p[0] * .55, y + l * .45, p[2] * .55]; s.tri([q[0], q[1] - .012, q[2]], [q[0] + Math.sin(a + 1.2) * l * .4, q[1] + l * .45, q[2] + Math.cos(a + 1.2) * l * .4], [q[0], q[1] + .012, q[2]], t); }
-    }
-  };
-  add('bare0', (s) => bare(s, 2));
-  add('bare1', (s) => bare(s, 1));
-  add('bare2', (s) => { s.tri([-.02, 0, 0], [0, .95, 0], [.02, 0, 0], '#8d7f76'); for (const a of [0, 1.6]) s.tri([0, .25, 0], [Math.sin(a) * .2, .85, Math.cos(a) * .2], [-Math.sin(a) * .2, .8, -Math.cos(a) * .2], '#b3a69d'); });
-
-  // Bodies: a quilted jacket with a yoke, sleeves to match, soft trousers, all
-  // dressed by tint.
-  add('rod', (s) => s.turn([[-.13, .3], [-.1, .75], [-.02, 1], [.5, .95], [1, .86], [1.08, .66], [1.12, .2]], 10), true);
-  add('shin', (s) => s.turn([[-.12, .3], [-.09, .75], [0, 1], [.45, .98], [.8, 1.06], [1, 1.2], [1.05, 1.16, shade(.5)], [1.05, .3]], 10), true);
-  add('sleeve', (s) => s.turn([[-.16, .3], [-.1, .8], [.02, 1.06], [.2, 1.08], [.33, .93], [.36, .93], [.5, 1.05], [.66, 1.0], [.78, .88], [.82, .88], [.95, .95], [1.08, .72], [1.12, .2]], 10), true);
-  add('cuffed', (s) => s.turn([[-.12, .3], [-.08, .8], [.06, 1.04], [.22, 1.04], [.36, .9], [.4, .9], [.54, 1], [.7, .96], [.76, .86], [.77, .98, shade(.55)], [.92, .96, shade(.55)], [.93, .3]], 10), true);
-  add('ball', (s) => s.ball(0, 0, 0, 1, 1, 1, null, 14), true);
-  add('mitt', (s) => s.ball(0, 0, 0, 1, 1, 1.12, null, 12).ball(-.55, .55, .5, .42, .42, .6, null, 8), true);
-  const body = [[-.1, .17, shade(.6)], [-.095, .24, shade(.35)], [-.05, .25, shade(.35)], [-.045, .243], [.0, .266], [.05, .268], [.1, .243], [.115, .243], [.16, .266], [.21, .264], [.26, .238], [.275, .238], [.32, .258], [.37, .25], [.42, .224], [.47, .2], [.52, .15], [.57, .11]];
-  add('torso', (s) => {
-    s.turn(body, 16, null, .82).turn([[.52, .12, shade(.3)], [.56, .135, shade(.3)], [.63, .13, shade(.3)], [.635, .1, shade(.6)], [.6, .05, shade(.6)]], 12, null, .95);
-    s.box(0, .16, .222, .018, .5, .02, tintw(.85));
-    for (const k of [-1, 1]) s.box(k * .13, .06, .203, .085, .014, .02, shade(.5));
-  }, true);
-  add('yoke', (s) => s.turn([[.295, .249, tintw(.9)], [.3, .262, tintw(.9)], [.318, .264, tintw(.9)], [.319, .264], [.37, .258], [.42, .233], [.47, .208], [.525, .158], [.56, .12]], 16, null, .83));
-  add('scarf', (s) => s.turn([[.49, .1], [.5, .155], [.535, .176], [.575, .172], [.6, .14], [.6, .09]], 14, null, .95), true);
-  add('cross', (s) => { for (const z of [-.225]) s.box(0, .2, z, .19, .06, .03, '#ffffff').box(0, .2, z, .06, .19, .032, '#ffffff'); });
-  add('head', (s) => {
-    s.ball(0, .17, 0, .188, .2, .188, '#f4c09a', 16);
-    s.ball(0, .085, .188, .034, .03, .034, '#e99c78', 8);
-    for (const k of [-1, 1]) s.ball(k * .1, .055, .145, .035, .022, .02, '#ef9f86', 8);
-    s.ball(0, .13, -.035, .198, .19, .172, '#6b4226', 16).ball(0, .02, -.09, .15, .09, .1, '#5d3820', 12);
-    s.turn([[.115, .196], [.12, .205], [.2, .207], [.205, .198]], 18, '#20263a', .98);
-    s.ball(0, .165, .06, .19, .088, .165, '#f4f7fb', 16, .1, .9);
-  }, true);
-  add('lens', (s) => s.ball(0, .165, .085, .168, .068, .155, null, 14, .08, .92).box(-.07, .19, .236, .05, .02, .01, '#ffffff'));
-  add('beard', (s) => s.ball(0, .05, .07, .165, .15, .145, null, 10).ball(0, -.06, .1, .1, .1, .09, null, 8));
+  both('yoke', (s) => s.turn([[.28, .199], [.285, .202], [.33, .2015], [.40, .1945], [.462, .166], [.503, .118]], 20, null, .745));
+  both('scarf', (s) => s.turn([[.47, .07], [.48, .108], [.51, .122], [.545, .118], [.57, .095], [.57, .06]], 14, null, .95));
+  both('cross', (s) => { s.box(0, .2, -.147, .15, .045, .012, '#ffffff').box(0, .2, -.147, .045, .15, .0125, '#ffffff'); });
+  // Heads and hats are drawn large and then brought down to size.
+  both('head', (s) => {
+    s.ball(0, .17, 0, .186, .205, .19, '#c98f6b', 18).ball(0, .10, .185, .03, .036, .036, '#b97d5b', 8);
+    s.ball(0, .14, -.035, .197, .19, .172, '#4a3222', 16).ball(0, .02, -.09, .15, .09, .1, '#40291b', 12);
+    s.turn([[.115, .196], [.12, .207], [.2, .209], [.205, .198]], 20, '#1a1f2b', .99);
+    s.ball(0, .165, .062, .19, .09, .167, '#171b25', 18, .1, .9);
+  });
+  both('buff', (s) => s.turn([[-.16, .12], [-.1, .165], [-.02, .188], [.05, .2], [.095, .203], [.1, .19]], 18, null, 1.02));       // pulled up over the chin
+  both('lens', (s) => s.ball(0, .165, .085, .168, .069, .156, null, 18, .08, .92));
+  both('beard', (s) => s.ball(0, .05, .07, .165, .15, .145, null, 10).ball(0, -.06, .1, .1, .1, .09, null, 8));
   const cuff = (y, r, c) => [[y, r - .02, c], [y - .005, r + .008, c], [y + .035, r + .022, c], [y + .07, r + .014, c], [y + .08, r - .02, c]];
-  add('h-pom', (s) => {
+  both('h-pom', (s) => {
     s.turn([[.24, .208], [.3, .203], [.36, .175], [.41, .125], [.435, .06], [.44, 0]], 16).turn(cuff(.175, .206, '#ffffff'), 16);
     s.turn([[.3, .206, tintw(.8)], [.302, .211, tintw(.8)], [.33, .2, tintw(.8)], [.332, .19]], 16);
     s.ball(0, .48, 0, .072, .068, .072, '#ffffff', 10); for (let i = 0; i < 9; i++) { const a = i * 2.4, y = 1 - (i + .5) / 4.5, q = Math.sqrt(1 - y * y); s.ball(Math.sin(a) * q * .05, .48 + y * .05, Math.cos(a) * q * .05, .034, .034, .034, '#ffffff', 5); }
-  }, true);
-  add('h-helmet', (s) => {
-    s.ball(0, .2, -.02, .232, .24, .235, null, 16, 0, .5).turn([[.18, .225, shade(.5)], [.182, .24, shade(.5)], [.215, .24, shade(.5)], [.217, .22]], 16);
-    for (const x of [-.07, 0, .07]) s.box(x, .432 - Math.abs(x) * .12, -.04, .024, .02, .16, shade(.7));
-    for (const k of [-1, 1]) s.ball(k * .208, .13, -.01, .042, .075, .075, DARK, 10);
-  }, true);
-  add('h-band', (s) => { s.turn([[.235, .2], [.24, .214], [.31, .211], [.315, .195]], 16).ball(0, .27, -.02, .2, .17, .2, '#7a4a28', 14, 0, .5).ball(0, .22, -.17, .15, .19, .1, '#7a4a28', 10).ball(0, .02, -.24, .07, .17, .07, '#7a4a28', 8); s.turn([[.262, .216, tintw(.9)], [.264, .2175, tintw(.9)], [.284, .2165, tintw(.9)], [.286, .21]], 16); }, true);
-  add('h-bunny', (s) => {
+  });
+  both('h-helmet', (s) => {
+    s.ball(0, .2, -.02, .228, .235, .245, null, 22, 0, .54).turn([[.165, .222, shade(.45)], [.168, .232, shade(.45)], [.2, .234, shade(.45)], [.203, .222]], 20, null, 1.04);
+    for (const x of [-.075, 0, .075]) for (const z of [-.1, .06]) s.box(x, .43 - Math.abs(x) * .16 - (z < 0 ? .022 : .012), z, .022, .014, .1, shade(.75));
+    for (const k of [-1, 1]) s.ball(k * .2, .11, -.02, .045, .1, .085, shade(.35), 12);
+    // The goggle strap, and its clip at the back.
+    s.turn([[.135, .226], [.136, .238, '#e9edf2'], [.186, .239, '#e9edf2'], [.187, .226]], 22, '#e9edf2', 1.05).box(0, .165, -.262, .05, .075, .02, DARK);
+  });
+  both('h-band', (s) => { s.turn([[.235, .2], [.24, .214], [.31, .211], [.315, .195]], 16).ball(0, .27, -.02, .2, .17, .2, '#7a4a28', 14, 0, .5).ball(0, .22, -.17, .15, .19, .1, '#7a4a28', 10).ball(0, .02, -.24, .07, .17, .07, '#7a4a28', 8); s.turn([[.262, .216, tintw(.9)], [.264, .2175, tintw(.9)], [.284, .2165, tintw(.9)], [.286, .21]], 16); });
+  both('h-bunny', (s) => {
     s.ball(0, .2, -.02, .232, .24, .235, null, 16, 0, .48).turn(cuff(.175, .216, '#ffffff'), 16);
     for (const k of [-1, 1]) s.at(M.place(k * .1, .4, -.03, 0, -.12, -k * .16)).ball(0, .17, 0, .055, .2, .035, null, 10).ball(0, .16, .022, .03, .15, .02, '#f79ac0', 8).at(null);
-  }, true);
-  add('h-flaps', (s) => { s.ball(0, .24, -.01, .215, .17, .215, null, 14, 0, .5).ball(0, .27, .17, .15, .07, .05, '#d9b48a', 10).turn(cuff(.185, .206, '#d9b48a'), 14); for (const k of [-1, 1]) s.ball(k * .205, .11, -.01, .035, .13, .085, '#d9b48a', 9); }, true);
-  add('h-horns', (s) => {
+  });
+  both('h-flaps', (s) => { s.ball(0, .24, -.01, .215, .17, .215, null, 14, 0, .5).ball(0, .27, .17, .15, .07, .05, '#d9b48a', 10).turn(cuff(.185, .206, '#d9b48a'), 14); for (const k of [-1, 1]) s.ball(k * .205, .11, -.01, .035, .13, .085, '#d9b48a', 9); });
+  both('h-horns', (s) => {
     s.ball(0, .22, -.01, .222, .22, .222, null, 14, 0, .5).turn(cuff(.185, .212, '#c98d4b'), 14).box(0, .38, .02, .05, .1, .36, '#c98d4b');
     for (const k of [-1, 1]) s.at(M.place(k * .2, .3, 0, 0, 0, -k * 1.0)).cone(0, 0, 0, .16, .055, .04, 8, '#f7efdc').at(M.place(k * .325, .385, 0, 0, 0, -k * .15)).cone(0, 0, 0, .17, .04, 0, 8, '#f7efdc').at(null);
-  }, true);
-  add('boot', (s) => {
-    s.at(M.place(0, 0, .03)).loft([[.022, .06, .15, .055, '#232a3a'], [.045, .064, .156, .06, '#232a3a'], [.046, .066, .158, .06, '#eef2f8'], [.1, .066, .152, .06, '#eef2f8'], [.135, .055, .12, .05, '#eef2f8'], [.15, .03, .08, .03, '#eef2f8']], 4);
-    s.at(M.place(0, .1, -.02, 0, .16)).loft([[0, .062, .09, .055, '#d5dde9'], [.1, .066, .084, .06, '#d5dde9'], [.19, .076, .088, .07, '#d5dde9'], [.2, .06, .07, .055, '#232a3a']], 4);
+  });
+  both('boot', (s) => {
+    s.at(M.place(0, 0, .03)).loft([[.022, .06, .15, .055, '#232a3a'], [.045, .064, .156, .06, '#232a3a'], [.046, .066, .158, .06, '#2e3440'], [.1, .066, .152, .06, '#2e3440'], [.135, .055, .12, .05, '#2e3440'], [.15, .03, .08, .03, '#2e3440']], 4);
+    s.at(M.place(0, .1, -.02, 0, .16)).loft([[0, .062, .09, .055, '#39404e'], [.1, .066, .084, .06, '#39404e'], [.19, .076, .088, .07, '#39404e'], [.2, .06, .07, .055, '#232a3a']], 4);
     for (const [y, z] of [[.05, .085], [.13, .088]]) s.box(0, y, z, .1, .022, .02, null);
     s.at(null);
-  }, true);
-  add('ski', (s) => {
+  });
+  both('ski', (s) => {
     const z = [-.92, -.86, -.7, -.35, 0, .3, .55, .72, .84, .93, 1.0, 1.045], y = [.05, .018, 0, 0, 0, 0, .004, .02, .058, .11, .165, .205], w = [.04, .058, .06, .053, .049, .053, .062, .068, .064, .05, .03, .008], t = .02, W = '#ffffff';
     for (let i = 0; i < z.length - 1; i++) {
       const [a, b, p, q, m, n] = [z[i], z[i + 1], y[i], y[i + 1], w[i], w[i + 1]], u = m * .62, v = n * .62;
@@ -122,14 +91,14 @@ export function buildShapes(stage) {
       s.quad([-m, p, a], [-n, q, b], [-n, q + t, b], [-m, p + t, a], null).quad([m, p, a], [m, p + t, a], [n, q + t, b], [n, q, b], null);
     }
     s.box(0, .035, .17, .08, .035, .09, DARK).box(0, .035, -.15, .08, .045, .09, DARK);
-  }, true);
-  add('pole', (s) => { s.cone(0, 0, 0, 1.05, .009, .012, 6, '#dfe6ef', false).cone(0, 0, .8, .98, .0125, .0125, 6, null, false).cone(0, 0, .085, .1, .05, .044, 9, DARK).cone(0, 0, .95, 1.1, .022, .024, 7, DARK); });
+  });
+  both('pole', (s) => { s.cone(0, 0, 0, 1.05, .009, .012, 6, '#dfe6ef', false).cone(0, 0, .8, .98, .0125, .0125, 6, null, false).cone(0, 0, .085, .1, .05, .044, 9, DARK).cone(0, 0, .95, 1.1, .022, .024, 7, DARK); });
 
   // The yeti.
   add('fur', (s) => {
     s.ball(0, 0, 0, 1, 1, 1, '#eef4fb', 12);
     for (let i = 0; i < 26; i++) { const a = i * 2.4, y = 1 - (i + .5) / 13, r = Math.sqrt(1 - y * y), p = [Math.sin(a) * r, y, Math.cos(a) * r]; s.tri([p[0] * .9 - p[2] * .16, p[1] * .9, p[2] * .9 + p[0] * .16], [p[0] * 1.13, p[1] * 1.13 - .3, p[2] * 1.13], [p[0] * .9 + p[2] * .16, p[1] * .9, p[2] * .9 - p[0] * .16], '#dbe7f5'); }
-  }, true);
+  });
   add('yface', (s) => {
     s.ball(0, 0, .1, .3, .27, .24, '#8fb7d9', 12).ball(-.11, .08, .32, .07, .085, .04, '#ffffff', 8).ball(.11, .08, .32, .07, .085, .04, '#ffffff', 8).ball(-.1, .07, .36, .03, .04, .02, '#101522', 6).ball(.1, .07, .36, .03, .04, .02, '#101522', 6);
     s.box(0, -.12, .31, .3, .12, .05, '#3a1420');
@@ -154,8 +123,8 @@ export function buildShapes(stage) {
     }
     for (let i = 0; i < seats; i++) {
       const x = (i - (seats - 1) / 2) * .56;
-      s.at(M.place(x, y + .27, -.02)).loft([[-.05, .23, .24, .08, shade(.45)], [.0, .265, .27, .1], [.045, .25, .255, .1], [.06, .2, .2, .08]], 3);
-      s.at(M.place(x, y + .3, -.31, 0, -Math.PI / 2 - .12)).loft([[-.06, .2, .0, .0], [-.06, .2, .3, .08, shade(.45)], [-.03, .26, .33, .12, shade(.45)], [.03, .26, .33, .12], [.06, .2, .27, .1]].slice(1), 3);
+      s.at(M.place(x, y + .27, -.02)).loft([[-.05, .23, .24, .08, '#20242d'], [.0, .265, .27, .1, '#2b303b'], [.045, .25, .255, .1, '#2b303b'], [.06, .2, .2, .08, '#2b303b']], 3);
+      s.at(M.place(x, y + .3, -.31, 0, -Math.PI / 2 - .12)).loft([[-.06, .2, .0, .0], [-.06, .2, .3, .08, null], [-.03, .26, .33, .12, null], [.03, .26, .33, .12, '#2b303b'], [.06, .2, .27, .1, '#2b303b']].slice(1), 3);
       s.at(null);
     }
     s.bar([-h, y + .6, .4], [h, y + .6, .4], .03, PALE).bar([-h * .85, y - .2, .36], [h * .85, y - .2, .36], .024, PALE);
@@ -231,29 +200,32 @@ export function buildShapes(stage) {
   add('block5', tall(5, 7)); add('block9', tall(9, 7));
 
   // Racing, jumping and treats.
-  add('gate', (s) => { s.cone(0, 0, -.6, 2, .035, .03, 6, null).quad([0, 1.95, 0], [0, 1.2, 0], [.78, 1.2, 0], [.78, 1.95, 0], null).quad([.78, 1.95, 0], [.78, 1.2, 0], [0, 1.2, 0], [0, 1.95, 0], null); }, true);
+  add('gate', (s) => { s.cone(0, 0, -.6, 2, .035, .03, 6, null).quad([0, 1.95, 0], [0, 1.2, 0], [.78, 1.2, 0], [.78, 1.95, 0], null).quad([.78, 1.95, 0], [.78, 1.2, 0], [0, 1.2, 0], [0, 1.95, 0], null); });
   add('arch', (s) => {
     for (const k of [-1, 1]) s.cone(k * 7, 0, -1, 6, .42, .42, 10, null).box(k * 7, .5, 0, 1.4, 1, 1.4, '#ffffff');
     s.box(0, 6.1, 0, 15.2, 1.7, .5, null);
     for (let i = 0; i < 20; i++) for (let j = 0; j < 2; j++) for (const z of [-.26, .26]) s.box(-6.65 + i * .7, 5.5 + j * .35, z, .7, .35, .02, (i + j) % 2 ? '#ffffff' : '#1d2340');
-  }, true);
-  add('kicker', (s) => {
-    const n = 8, up = (t) => t * t;
-    for (let i = 0; i < n; i++) {
-      const a = i / n, b = (i + 1) / n, ya = up(a) + .012, yb = up(b) + .012;
-      s.quad([-1, ya, a], [-1, yb, b], [1, yb, b], [1, ya, a], '#e3efff').quad([-1, -.6, a], [-1, -.6, b], [-1, yb, b], [-1, ya, a], '#bcd3f2').quad([1, -.6, b], [1, -.6, a], [1, ya, a], [1, yb, b], '#bcd3f2');
-    }
-    // Blue dye along the edges and across the take-off, so you can judge it.
-    const dye = '#4b93e8', on = (a, b, x0, x1) => s.quad([x0, up(a) + .02, a], [x0, up(b) + .02, b], [x1, up(b) + .02, b], [x1, up(a) + .02, a], dye);
-    for (let i = 0; i < n; i++) for (const k of [-1, 1]) on(i / n, (i + 1) / n, k > 0 ? .9 : -.94, k > 0 ? .94 : -.9);
-    for (const a of [.3, .55, .8]) on(a, a + .035, -.9, .9);
-    s.quad([-1, -.6, 1], [1, -.6, 1], [1, 1.012, 1], [-1, 1.012, 1], '#a9c4ea').quad([-1, .93, .955], [-1, 1.03, 1.0], [1, 1.03, 1.0], [1, .93, .955], '#2f7de0');
-    for (const k of [-1, 1]) s.box(k, 1.25, 1, .06, .8, .012, '#ff7a2f');
   });
-  add('flake', (s) => { for (let i = 0; i < 3; i++) { const m = M.place(0, 0, 0, 0, 0, i * Math.PI / 3); s.at(m).box(0, 0, 0, .1, .86, .1, null); for (const k of [-1, 1]) s.at(M.mul(m, M.place(0, k * .26, 0, 0, 0, .8))).box(0, 0, 0, .3, .07, .09, null).at(M.mul(m, M.place(0, k * .26, 0, 0, 0, -.8))).box(0, 0, 0, .3, .07, .09, null); } s.at(null); }, true);
-  add('cocoa', (s) => { s.cone(0, 0, -.35, .3, .3, .36, 14, '#e8443a').cone(0, 0, .28, .305, .32, .32, 14, '#5b3220').ball(.1, .33, .05, .12, .09, .12, '#ffffff', 8).ball(-.1, .33, -.05, .13, .1, .13, '#fff4ec', 8).ball(-.02, .33, .15, .1, .08, .1, '#ffffff', 8); s.box(.45, .08, 0, .1, .1, .1, '#e8443a').box(.52, -.03, 0, .09, .3, .1, '#e8443a').box(.42, -.15, 0, .16, .09, .1, '#e8443a').box(0, 0, .335, .24, .22, .03, '#ffffff'); }, true);
-  add('post', (s) => { s.box(-1.25, .9, 0, .13, 2.4, .13, WOOD).box(1.25, .9, 0, .13, 2.4, .13, WOOD).box(0, 2.12, 0, 2.9, .12, .3, SNOW); });
-  add('snowgun', (s) => { s.cone(0, 0, 0, 1.6, .06, .06, 6, STEEL).at(M.place(0, 1.9, 0, 0, Math.PI / 2 - .5)).cone(0, 0, -.6, .6, .42, .5, 14, '#ffb01f').cone(0, 0, .58, .62, .42, .42, 14, DARK).at(null); });
+  // A kicker is a heap of snow pushed up by the cat, with a raked run-up and
+  // thin lines of blue dye so you can judge it.
+  add('kicker', (s) => {
+    const n = 12, up = (t) => t * t + .012, top = '#eaeef4', bank = '#dde4ee', out = (t) => 1.03 + t * .34, foot = (t) => up(t) - .1 - t * 1.05;
+    for (let i = 0; i < n; i++) {
+      const a = i / n, b = (i + 1) / n;
+      s.quad([-1, up(a), a], [-1, up(b), b], [1, up(b), b], [1, up(a), a], top);
+      s.quad([-out(a), foot(a), a], [-out(b), foot(b), b], [-1, up(b), b], [-1, up(a), a], bank).quad([out(b), foot(b), b], [out(a), foot(a), a], [1, up(a), a], [1, up(b), b], bank);
+    }
+    s.quad([-out(1), foot(1), 1], [out(1), foot(1), 1], [1, up(1), 1], [-1, up(1), 1], '#cfd9e6');
+    const dye = '#6f9fd6', on = (a, b, x0, x1) => s.quad([x0, up(a) + .008, a], [x0, up(b) + .008, b], [x1, up(b) + .008, b], [x1, up(a) + .008, a], dye);
+    for (let i = 0; i < n; i++) for (const k of [-1, 1]) on(i / n, (i + 1) / n, k > 0 ? .955 : -.975, k > 0 ? .975 : -.955);
+    on(.965, .998, -.955, .955);
+    for (const k of [-1, 1]) s.cone(k * 1.03, .97, up(1) - .5, up(1) + .62, .012, .008, 5, '#e8641e');
+  });
+  // Snowflakes: six thin arms of ice.
+  add('flake', (s) => { for (let i = 0; i < 6; i++) { const q = M.place(0, 0, 0, 0, 0, i * Math.PI / 3); s.at(q).box(0, .24, 0, .035, .46, .05, null); for (const [y, l] of [[.2, .17], [.34, .13]]) for (const k of [-1, 1]) s.at(M.mul(q, M.mul(M.place(0, y, 0, 0, 0, k * -.95), M.place(0, l / 2, 0)))).box(0, 0, 0, .028, l, .04, null); } s.at(null).cone(0, 0, -.03, .03, .07, .07, 6, null); });
+  add('cocoa', (s) => { s.cone(0, 0, -.35, .3, .3, .36, 14, '#e8443a').cone(0, 0, .28, .305, .32, .32, 14, '#5b3220').ball(.1, .33, .05, .12, .09, .12, '#ffffff', 8).ball(-.1, .33, -.05, .13, .1, .13, '#fff4ec', 8).ball(-.02, .33, .15, .1, .08, .1, '#ffffff', 8); s.box(.45, .08, 0, .1, .1, .1, '#e8443a').box(.52, -.03, 0, .09, .3, .1, '#e8443a').box(.42, -.15, 0, .16, .09, .1, '#e8443a').box(0, 0, .335, .24, .22, .03, '#ffffff'); });
+  add('post', (s) => { s.box(-1.25, .9, 0, .13, 2.4, .13, WOOD).box(1.25, .9, 0, .13, 2.4, .13, WOOD).box(0, 2.12, 0, 2.9, .1, .26, SNOW).box(0, 1.55, 0, 3.12, .98, .1, '#4a3426'); });
+  buildResort(add);
 }
 
 // ---- the skier -------------------------------------------------------------------------
@@ -279,77 +251,80 @@ function joint(a, b, l1, l2, way) {
 
 // p: { x y z h tip (nose down) bank lean crouch spin flip grab wedge back
 //      tumble (radians, when down) sit t }
-export function drawSkier(st, p, look, size = 1.28, plain = false) {
-  const jacket = col(look.jacket), pants = col(look.pants), hat = col(look.hat), ski = col(look.ski || '#dfe7f2'), t = p.t || 0;
-  const cr = Math.max(-.25, Math.min(1.15, p.crouch || 0)), sk = p.skate || 0, push = sk * Math.sin(t * 5.2), lean = (p.lean || 0) + push * .3, grab = p.grab || 0, wedge = p.wedge || 0, sit = p.sit || 0;
+export function drawSkier(st, p, look, size = 1.13, plain = false) {
+  const Z = plain ? '~' : '', jacket = col(look.jacket), pants = col(look.pants), hat = col(look.hat), ski = col(look.ski || '#dfe7f2'), t = p.t || 0;
+  const cr = Math.max(-.2, Math.min(1.15, p.crouch || 0)), sk = p.skate || 0, push = sk * Math.sin(t * 5.2), grab = p.grab || 0, wedge = p.wedge || 0, sit = p.sit || 0;
+  // How far over the legs are, towards the inside of the turn. The hips go in,
+  // the outside leg reaches, the inside one folds, and the shoulders stay level.
+  const over = (p.incl ?? (p.lean || 0) * .5) + push * .16, lean = Math.max(-1, Math.min(1, p.lean || 0)), far = Math.abs(over);
   let B = M.place(p.x, p.y, p.z, p.h, p.tip || 0, p.bank || 0, size);
   if (p.tumble) B = M.mul(B, M.mul(M.place(0, .55, 0, p.tumble * .37, p.tumble, p.tumble * .2), M.place(0, -.75, 0)));
   else if (p.spin || p.flip) B = M.mul(B, M.mul(M.place(0, .85, 0, p.spin, -p.flip), M.place(0, -.85, 0)));
   if (p.back) B = M.mul(B, M.place(0, 0, 0, Math.PI));
 
-  // Hips drop and swing to the inside of the turn; the chest faces the hill.
-  const hipY = sit ? .52 : lerp(.86, .5, cr) - Math.abs(lean) * .1, hipX = lean * .34, hipZ = sit ? -.12 : lerp(-.04, -.2, cr);
-  const bend = sit ? -.06 : lerp(.28, 1.0, cr) + (p.brake || 0) * -.1, tuck = grab * .3, stag = lean * .16;
-  const hips = [hipX, hipY + tuck, hipZ];
-  const T = M.mul(M.place(hips[0], hips[1], hips[2], -lean * .3 - (p.skew || 0) * .75, bend, lean * .34 + (p.sway || 0)), M.place(0, .02, 0));
-  const feet = [-1, 1].map((k) => sit ? [k * .13, .02, .42] : [k * (lerp(.17, .24, wedge) + Math.max(0, -k * push) * .3), grab * .34 + Math.max(0, -k * push) * .1, k * -stag + grab * .02 - Math.max(0, -k * push) * .22]);
+  const H = sit ? .52 : lerp(.90, .52, cr) - far * .04, tuck = grab * .3, bend = sit ? -.06 : lerp(.40, 1.28, Math.max(0, cr)) + grab * .5 - (p.brake || 0) * .12;
+  const hips = [Math.sin(over) * H, sit ? H : Math.cos(over) * H + tuck, sit ? -.12 : lerp(-.10, -.30, Math.max(0, cr))];
+  const T = M.mul(M.place(hips[0], hips[1], hips[2], -lean * .22 - (p.skew || 0) * .75, bend, -over * .38 + (p.sway || 0)), M.place(0, .12, 0));
+  const feet = [-1, 1].map((k) => sit ? [k * .12, .02, .42] : [k * (lerp(.15, .22, wedge) + Math.max(0, -k * push) * .3), grab * .34 + Math.max(0, -k * push) * .1, k * Math.sign(over) * Math.min(.16, far * .2) + grab * .02 - Math.max(0, -k * push) * .22]);
   [-1, 1].forEach((k, i) => {
-    const f = feet[i], edge = lean * .55 + k * wedge * -.25, yaw = -k * wedge * .32 + k * sk * .3, cross = grab * k * .16;
+    const f = feet[i], edge = -over * .95 - k * wedge * .25, yaw = -k * wedge * .32 + k * sk * .3, cross = grab * k * .16;
     const F = M.mul(B, M.place(f[0], f[1] + .03, f[2], yaw + cross, sit ? .15 : grab * -.25, edge));
-    if (!p.bare) st.put('ski', F, ski);
-    st.put('boot', F, ski);
-    const ankle = [f[0] + Math.sin(edge) * -.2, f[1] + .27, f[2] - .01], hip = [hips[0] + k * .1, hips[1], hips[2]];
-    const knee = joint(hip, ankle, .4, .4, sit ? [0, 1, 1] : [k * -.12 + lean * .3, .1, 1]);
-    rod(st, B, hip, knee, .108, pants);
-    rod(st, B, knee, ankle, .09, pants, 'shin');
+    if (!p.bare) st.put('ski' + Z, F, ski);
+    st.put('boot' + Z, F, look.boot ? col(look.boot) : ski);
+    const ankle = [f[0] - Math.sin(edge) * .17, f[1] + .03 + Math.cos(edge) * .17, f[2] + .015], hip = [hips[0] + Math.cos(over) * k * .085, hips[1] - Math.sin(over) * k * .085, hips[2]];
+    const knee = joint(hip, ankle, .44, .45, sit ? [0, 1, 1] : [k * -.05 + Math.sin(over) * .5, .1, 1]);
+    rod(st, B, hip, knee, .088, pants, 'rod' + Z);
+    rod(st, B, knee, ankle, .064, pants, 'shin' + Z);
   });
-  st.put('ball', M.mul(B, M.place(hips[0], hips[1], hips[2], 0, 0, 0, .19, .16, .18)), pants);
+  st.put('ball' + Z, M.mul(B, M.place(hips[0], hips[1], hips[2], 0, bend * .4, -over * .7, .165, .15, .135)), pants);
   const C = M.mul(B, T);
-  st.put('torso', C, jacket);
-  st.put('yoke', C, look.yoke ? col(look.yoke) : pants);
-  if (look.cross) st.put('cross', C, null);
+  st.put('torso' + Z, C, jacket);
+  if (look.yoke || plain) st.put('yoke' + Z, C, look.yoke ? col(look.yoke) : pants);
+  if (look.cross) st.put('cross' + Z, C, null);
 
-  // Arms: forward and wide to balance, tucked under in a crouch, reaching for
-  // a ski in a grab, thrown about in a fall.
-  const inT = (q) => M.point(T, ...q).slice(0, 3);
+  // Hands out in front where you can see them; under the chin in a tuck; one on
+  // a ski in a grab; anywhere at all in a fall.
+  const inT = (q) => M.point(T, ...q).slice(0, 3), low = Math.max(0, Math.min(1, (cr - .45) / .4));
   [-1, 1].forEach((k, i) => {
-    const sh = inT([k * .235, .43, .0]);
+    const sh = inT([k * .178, .385, .0]), plant = Math.max(0, k * (p.plant || 0));
     let hand;
-    if (sit) hand = [k * .2, hips[1] + .22, .32];
-    else if (p.tumble) hand = [k * (.5 + .15 * Math.sin(t * 13 + k)), .95 + .3 * Math.sin(t * 11 + i * 2), .2 * Math.cos(t * 9)];
+    if (sit) hand = [k * .18, hips[1] + .2, .32];
+    else if (p.tumble) hand = [k * (.42 + .15 * Math.sin(t * 13 + k)), .95 + .3 * Math.sin(t * 11 + i * 2), .2 * Math.cos(t * 9)];
     else {
-      const wide = lerp(.5, .2, cr) + (p.air ? .22 : 0) + Math.max(0, k * lean) * .12, up = lerp(.98, .74, cr) + (p.air ? .2 : 0) - k * lean * .2 + k * (p.sway || 0) * 1.3;
-      hand = [hips[0] * .7 + k * wide, up + .03 * Math.sin(t * 5 + i * 3), lerp(.4, .56, cr)];
+      const wide = lerp(.36, .11, low) + (p.air ? .2 : 0), drop = lerp(-.21, -.12, low) + (p.air ? .16 : 0) + .012 * Math.sin(t * 5 + i * 3) + k * (p.sway || 0) * .9;
+      // Reckoned from the shoulders, but always out ahead of the boots.
+      hand = [sh[0] * .55 + hips[0] * .45 + k * (wide - .17), sh[1] + drop + (k * over > 0 ? -far * .16 : far * .05), sh[2] + lerp(.30, .42, low) + plant * .16];
       if (grab && i === (p.grabSide || 0)) hand = [feet[1 - i][0] * .8, feet[1 - i][1] + .1, .38];
-      else if (grab) hand = [k * .72, 1.25, -.1];
+      else if (grab) hand = [k * .62, 1.2, -.1];
     }
-    const el = joint(sh, hand, .3, .3, sit ? [k, -.6, -.3] : [k * .8, -.7, -.5]);
-    rod(st, B, sh, el, .083, jacket, 'sleeve');
-    rod(st, B, el, hand, .072, jacket, 'cuffed');
-    st.put('mitt', M.mul(B, M.place(hand[0], hand[1], hand[2], k > 0 ? 0 : Math.PI, 0, 0, .078)), col(plain ? '#2b3244' : look.hat === '#ffffff' ? '#2b3244' : look.hat));
-    if (!p.bare && !p.tumble) st.put('pole', M.mul(B, M.mul(M.place(hand[0], hand[1], hand[2], k * .12, sit ? .2 : lerp(.95, 1.45, cr) + (p.air ? .35 : 0), k * .1), M.place(0, -.98, 0))), ski);
+    const el = joint(sh, hand, .27, .26, sit ? [k, -.6, -.3] : [k * .9, -.6, -.5]);
+    rod(st, B, sh, el, .056, jacket, 'sleeve' + Z);
+    rod(st, B, el, hand, .047, jacket, 'cuffed' + Z);
+    st.put('mitt' + Z, M.mul(B, M.place(hand[0], hand[1], hand[2], k > 0 ? 0 : Math.PI, 0, 0, .05)), col(look.glove || '#1c212b'));
+    if (!p.bare && !p.tumble) st.put('pole' + Z, M.mul(B, M.mul(M.place(hand[0], hand[1], hand[2], k * .1, sit ? .2 : lerp(lerp(.86, 1.42, low) + (p.air ? .35 : 0), -.22, plant), k * .1), M.place(0, -.98, 0))), ski);
   });
   // A scarf, with its ends out behind in the wind.
-  if (!plain) {
-    const sc = col(look.scarf || look.hat), go = Math.min(1, (p.v || 0) / 14);
-    st.put('scarf', C, sc);
+  if (!plain && look.scarf) {
+    const sc = col(look.scarf), go = Math.min(1, (p.v || 0) / 14);
+    st.put('scarf' + Z, C, sc);
     [-1, 1].forEach((k) => {
-      let a = inT([k * .05, .53, -.13]);
+      let a = inT([k * .04, .51, -.1]);
       for (let i = 0; i < 3; i++) {
         const w = Math.sin(t * (6 + go * 9) - i * 1.1 + k) * (.02 + .035 * go) * (i + 1), l = k > 0 ? .15 : .12, b = [a[0] + w + k * .02 - lean * .05, a[1] + lerp(-l * .9, -l * .15, go) + w * .5, a[2] - lerp(.05, l, go)];
-        rod(st, B, a, b, .05 + i * .006, sc, 'rod', .016);
+        rod(st, B, a, b, .05 + i * .006, sc, 'rod' + Z, .016);
         a = b;
       }
     });
   }
-  const H = M.mul(C, M.place(0, .57, .0, lean * -.35 + (p.look || 0), -bend * .82, -lean * .28));
-  st.put('head', H, null);
-  st.put('lens', H, col(look.lens || '#ffb02e'), .25);
-  if (look.beard) st.put('beard', H, col(look.beard));
-  st.put('h-' + look.kind, H, hat);
+  const hd = M.mul(C, M.place(0, .575, .02, lean * .3 + (p.skew || 0) * .3 + (p.look || 0), -bend * .86, over * .34 - (p.sway || 0) * .6, .63));
+  st.put('head' + Z, hd, null);
+  st.put('lens' + Z, hd, col(look.lens || '#ffb02e'), .12);
+  if (!look.beard) st.put('buff' + Z, hd, col(look.buff || look.scarf || look.pants));
+  if (look.beard) st.put('beard' + Z, hd, col(look.beard));
+  st.put('h-' + look.kind + Z, hd, hat);
 }
 
-export const crowdLook = (i) => ({ jacket: CROWD[i % 8][0], pants: CROWD[i % 8][1], hat: CROWD[(i * 3 + 2) % 8][0], kind: ['pom', 'helmet', 'band', 'helmet', 'flaps'][i % 5], ski: CROWD[(i * 5 + 1) % 8][0], lens: '#ffcf3a' });
+export const crowdLook = (i) => ({ jacket: CROWD[i % 8][0], pants: CROWD[i % 8][1], hat: CROWD[(i * 3 + 2) % 8][0], kind: ['helmet', 'helmet', 'pom', 'helmet', 'helmet'][i % 5], yoke: i % 3 ? null : CROWD[i % 8][1], ski: CROWD[(i * 5 + 1) % 8][0], lens: '#ffcf3a' });
 
 export function drawYeti(st, y, ground, t) {
   const run = Math.min(1, y.v / 8), a = t * 11, B = M.place(y.x, ground + .12 * Math.abs(Math.sin(a)) * run, y.z, y.h, .18 * run, .08 * Math.sin(a) * run, 1.5);

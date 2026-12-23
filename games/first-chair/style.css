@@ -216,3 +216,4 @@ i.mark { font-size: 21px; line-height: 1; }
 @media (prefers-reduced-motion: reduce) { .callout.show { animation-duration: 1.7s; animation-name: fade2; } @keyframes fade2 { 0%, 100% { opacity: 0; } 10%, 80% { opacity: 1; } } }
 @media (max-width: 480px) { .detail svg.hill { display: none; } .detail .facts { margin-bottom: 6px; } .bar h1 { font-size: 26px; white-space: nowrap; } .bar { gap: 8px; padding: 10px 12px 4px; } .gauge { left: 12px; gap: 8px; padding: 10px 12px 10px 4px; } .stoke { width: 58px; } .speed { min-width: 88px; } .speed b { font-size: 46px; } .thumbs { right: 12px; gap: 8px; } }
 @media (max-width: 480px) { .resort .stamps { display: none; } .mini, .mini canvas { width: 124px; } .mini canvas { height: 124px; } .mini span { font-size: 14px; max-width: 124px; } .map-top { flex-wrap: wrap; right: 10px; } .keep { font-size: 21px; min-height: 48px; } }
+@media (max-width: 480px) { .lesson { top: 262px; } }

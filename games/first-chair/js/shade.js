@@ -73,3 +73,20 @@ export function grain(N = 256) {
   }
   return d;
 }
+
+// A square of snow twenty metres across that people have been skiing on all
+// morning: pairs of grooves, winding down it, each with the ridge it pushed
+// up. Red and green lean the snow; blue is how deep. It joins up at the edges.
+export function skied(S = 1024) {
+  const H = new Float32Array(S * S), per = S / 20, r = (() => { let s = 77; return () => { s = (Math.imul(s, 1664525) + 1013904223) | 0; return (s >>> 0) / 4294967296; }; })();
+  for (let q = 0; q < 46; q++) {
+    const x0 = r() * S, k = 1 + Math.floor(r() * 3), A = (.5 + r() * 1.5) / k * per * 1.5, ph = r() * 6.28, drift = Math.floor(r() * 3) - 1, gap = (.12 + r() * .1) * per, deep = .35 + r() * .65, from = r() * S, len = S * (.4 + r() * .6), W = 2.1 + r() * 1.2;
+    for (let j = 0; j < len; j++) {
+      const v = (from + j) % S, a = v / S * 6.283 * k + ph, x = x0 + drift * v + A * Math.sin(a), lean = 1 / Math.sqrt(1 + (drift + A * Math.cos(a) * 6.283 * k / S) ** 2), fade = Math.min(1, j / 60, (len - j) / 60) * deep, w = W / lean, side = Math.cos(a + 1.57);
+      for (const e of [-1, 1]) { const c = x + e * gap / lean; for (let i = Math.floor(c - w * 2.4); i <= c + w * 2.4; i++) { const u = (i - c) / w, p = Math.abs(u) < 1 ? -(1 - u * u) : .55 * (1 + .7 * Math.sign(u) * side) * Math.max(0, 1 - Math.abs(Math.abs(u) - 1.5) / .8), n = (v | 0) * S + ((i % S) + S) % S; H[n] = H[n] * (1 - fade * .5) + p * fade; } }
+    }
+  }
+  const o = new Uint8Array(S * S * 4), b = (v) => Math.max(0, Math.min(255, 127.5 + v * 92));
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const n = j * S + i, w = j * S, up = ((j + 1) % S) * S; o[n * 4] = b(H[w + (i + 1) % S] - H[w + (i + S - 1) % S]); o[n * 4 + 1] = b(H[up + i] - H[((j + S - 1) % S) * S + i]); o[n * 4 + 2] = b(H[n]); o[n * 4 + 3] = 255; }
+  return o;
+}

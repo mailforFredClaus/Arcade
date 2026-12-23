@@ -10,9 +10,9 @@ ${flat ? '#define FLAT' : ''}
 // Light to screen: bright things roll off gently, then a little contrast and colour.
 const TONE = `
 vec3 tone(vec3 c) {
-  c = pow(1. - exp(-max(c, 0.)), vec3(1. / 2.2));
-  c = mix(c, c * c * (3. - 2. * c), .32);
-  return clamp(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.14), 0., 1.);
+  c = pow(1. - exp(-max(c, 0.) * .93), vec3(1. / 2.2));
+  c = mix(c, c * c * (3. - 2. * c), .5);
+  return clamp(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.06), 0., 1.);
 }`;
 
 const LIGHT = `
@@ -114,8 +114,37 @@ float bumps(vec2 p, float groom, float mogul) {
     + (1. - groom) * .55 * sin(p.x * .13 + 1.7 * sin(p.y * .031)) * sin(p.y * .117 + 1.3 * sin(p.x * .027));
 }
 `;
+// Every tree has its own turn, girth and shade, worked out from where it stands.
 const TREE = `
-  float r = fract(aT.x * .713 + aT.z * .417) * 6.283, c = cos(r), s = sin(r), v = fract(aT.x * 3.17 + aT.z * 1.91);`;
+  float r = fract(aT.x * .713 + aT.z * .417) * 6.283, c = cos(r), s = sin(r), v = fract(aT.x * 3.17 + aT.z * 1.91), girth = aT.w * (.86 + .3 * v);`;
+// A tree's picture always faces whoever's looking (uFrom): the camera, or the sun.
+const CARD = `
+in vec4 aT;
+uniform mat4 uVP; uniform vec4 uFrom; uniform vec2 uCells;
+vec2 corner() { return vec2(gl_VertexID & 1, gl_VertexID >> 1); }
+vec3 facing() { return uFrom.w > .5 ? normalize(vec3(uFrom.x, 0., uFrom.z)) : normalize(vec3(uFrom.x - aT.x, 0., uFrom.z - aT.z) + 1e-4); }
+vec2 cell(float r, vec2 q) { float n = uCells.x + floor(fract(r * 7.31) * uCells.y); bool flip = fract(r * 3.7) > .5; return vec2((n + .01 + .98 * (flip ? 1. - q.x : q.x)) / 8., q.y); }`;
+// What a tree's made of, from its picture: needles, bark, and snow on top.
+const FOLIAGE = `
+uniform float uSnowy; uniform vec3 uBark;
+vec3 made(vec4 t, float v, float up, float low) {
+  vec3 leaf = mix(vec3(.013, .030, .021), vec3(.072, .108, .058), t.r * (.72 + .5 * v)) * mix(vec3(1.), vec3(.86, .98, 1.16), fract(v * 5.3));
+  vec3 c = mix(leaf, uBark * (.55 + .6 * t.r), t.b);
+  return mix(c, vec3(.80, .845, .90), smoothstep(.30, .62, t.g * (.55 + uSnowy) * (.45 + .55 * up) + (v - .5) * .16) * (1. - t.b * .85));
+}
+vec3 litTree(vec3 col, vec3 n, vec3 p, float ao, float vis, vec2 shade) {
+  float nl = dot(n, uSun), white = smoothstep(.25, .6, col.r);
+  vec3 sun = mix(onGreen(uSunCol), uSunCol, white), e = normalize(uCam - p);
+  vec3 c = col * (sun * vis * clamp((nl + .3) / 1.3, 0., 1.) * mix(1.5, 1., white) * (.35 + .65 * ao) + around(n) * shade.y * ao * mix(1.15, .95, white) + lamp(p, n));
+  return c + col * sun * vis * pow(max(dot(-e, uSun), 0.), 4.) * ao * 1.6 * (1. - white * .7);
+}`;
+const THIN = `if (vThin > .02) { vec2 q = mod(floor(gl_FragCoord.xy), 4.), r = mod(q, 2.), g = floor(q * .5); if ((r.x == r.y ? r.x * 4. : 8. + r.x * 4.) + (g.x == g.y ? g.x : 2. + g.x) < vThin * 13.5) discard; }`;
+const YOU = `
+float thin(vec2 at) {        // one that's between you and the camera goes thin enough to see through
+  vec2 way = uYou.xy - uHide.xz, off = at - uHide.xz;
+  float along = dot(off, way) / max(dot(way, way), .01);
+  return uYou.z * step(0., along) * (1. - smoothstep(.93, 1.05, along)) * (1. - smoothstep(1.5, 3.4, distance(off, way * along)));
+}`;
 
 const SRC = {
   ground: [`
@@ -139,8 +168,8 @@ void main() {
   gl_Position = uVP * vec4(vP, 1.);
 }`, `
 in vec3 vP; in float vK, vD;
-uniform sampler2D uSurf, uSlope, uFSlope, uFSurf, uNoise, uMid;
-uniform float uRock; uniform vec3 uWater;
+uniform sampler2D uSurf, uSlope, uFSlope, uFSurf, uNoise, uMid, uSkied;
+uniform float uRock, uSnowy; uniform vec3 uWater;
 ${LIGHT} ${BUMPS}
 out vec4 o;
 // A wood from far off: crowns packed side by side. Gives which way the nearest
@@ -172,11 +201,30 @@ void main() {
   // Wind-carved crust off to the side, a fine grain everywhere.
   g += ((n2.gb - .5) * .85 + (n3.gb - .5) * .5) * (1. - groom * .86) * (1. - uMap);
   // The groomer's work: fine ridges running downhill, laid in passes.
-  float pass = .5;
+  float pass = .5, chop = 0., trod = 0., wood0 = s.b;
+  // By mid-morning the middle of a run is skied out: the ridges go, and there's
+  // loose snow pushed into soft heaps, all combed the way people turn.
+  if (vD < 200. && uMap < .5 && wood0 < .6) {
+    float worn = smoothstep(.34, .62, n1.g * .62 + n2.b * .22 + .24 * (1. - smoothstep(2., 11., texture(uMid, uv).r)) - .05);
+    chop = worn * smoothstep(.25, .7, groom) * (1. - smoothstep(80., 200., vD));
+    vec4 a = texture(uNoise, vec2(p.x * .7 - p.y * .7, (p.x * .7 + p.y * .7) * .45) / 5.3);
+    g += (a.gb - .5) * .62 * chop;
+    // And everyone's tracks, running more or less down the hill.
+    float busy = (.28 + .72 * worn) * (.35 + .65 * groom) * (1. - smoothstep(60., 140., vD)) * smoothstep(.1, .28, steep) * (1. - .8 * smoothstep(.2, .6, s.b));
+    if (busy > .01) {
+      vec2 gl = abs(texture(uSlope, uv).rg); float turn = smoothstep(.38, .62, gl.x / (gl.x + gl.y + 1e-4));
+      vec4 u = vec4(.5), v = u; vec2 dx = dFdx(p) / 20., dy = dFdy(p) / 20.;
+      if (turn < .97) u = textureGrad(uSkied, p / 20., dx, dy);
+      if (turn > .03) v = textureGrad(uSkied, p.yx / 20. + .37, dx.yx, dy.yx);
+      g += (mix(u.rg, v.gr, turn) - .5) * 3.4 * busy; trod = mix(u.b, v.b, turn) * 2. - 1.; trod *= busy;
+    }
+    // Where the groomer turned back there's a low bank along the edge.
+    if (vD < 90. && groom > .22 && groom < .78) { float e = 1.4, sw = uGrid.x * 2. + uGrid.z, r1 = texture(uSurf, uv + vec2(e / sw, 0)).r - s.r, r2 = texture(uSurf, uv + vec2(0, e / (uGrid.y * 2. + uGrid.z))).r - s.r; g += vec2(r1, r2) * sin(clamp((groom - .25) / .5, 0., 1.) * 6.283) * 1.6 * (.6 + .8 * n2.r) * (1. - smoothstep(45., 90., vD)); }
+  }
   if (groom > .3 && vD < 420.) {
     float mid = texture(uMid, uv).r, w = mid * 21., e = .7, k = smoothstep(.45, .8, groom) * step(mid, 23.);
     vec2 across = vec2(texture(uMid, uv + vec2(e, 0) / (uGrid.xy * 2. + uGrid.z)).r - mid, texture(uMid, uv + vec2(0, e) / (uGrid.xy * 2. + uGrid.z)).r - mid) / e;
-    k *= smoothstep(.72, .93, length(across));         // not where two passes meet
+    k *= smoothstep(.72, .93, length(across)) * (1. - chop * .93);         // not where two passes meet
     float fine = 1. - smoothstep(.35, 1.9, fwidth(w));
     g += across * cos(w) * .25 * fine * k;
     pass = mix(.5, smoothstep(-.25, .25, sin(mid * 1.16 + 1.2)), k * (1. - smoothstep(120., 420., vD)));
@@ -192,7 +240,7 @@ void main() {
   vec3 amb = around(n) * open;
 
   // Snow.
-  vec3 snow = mix(vec3(.83, .865, .915), vec3(.875, .895, .925), groom) * (.955 + .09 * pass) * (.94 + .12 * n1.r);
+  vec3 snow = mix(vec3(.80, .835, .885), vec3(.83, .852, .885), groom) * (.955 + .09 * pass) * (.90 + .16 * n1.r + .08 * n2.r) * (1. - .05 * chop) * (1. + .30 * min(trod, 0.));
   vec3 c = snow * (uSunCol * sunny + amb + lamp(vP, n));
   // It shines when you look towards the sun across it.
   vec3 h = normalize(e + uSun);
@@ -209,7 +257,7 @@ void main() {
   float band = texture(uNoise, vec2((p.x + p.y) / 160., vP.y / 26.)).r, tex = n1.r * .5 + n2.r * .3 + band * .45;
   float rock = smoothstep(uRock, uRock + .22, steep + (tex - .62) * 1.1) * (1. - groom);
   if (rock > .01) {
-    vec3 stone = mix(vec3(.10, .095, .115), vec3(.30, .265, .245), smoothstep(.3, .75, band)) * (.75 + .6 * n3.r);
+    vec3 stone = mix(vec3(.060, .056, .062), vec3(.215, .185, .165), smoothstep(.3, .75, band)) * (.55 + .8 * n3.r);
     vec3 rn = normalize(n + vec3(n2.g - .5, 0., n2.b - .5) * 1.4);
     c = mix(c, stone * (uSunCol * max(dot(rn, uSun), 0.) * vis * 1.2 + amb), rock * .92);
   }
@@ -226,8 +274,8 @@ void main() {
     if (k > 0.) q = mix(q, crowns(p, 11. * exp2(i)), k);
     float up = clamp(q.z * 1.6, 0., 1.);
     vec3 tn = normalize(mix(n * .7, vec3(-g.x * 2.6, .7, -g.y * 2.6), uMap) + vec3(q.x, .34, q.y) * 1.15);
-    vec3 fir = mix(vec3(.020, .066, .050), vec3(.085, .165, .085), clamp(t1.r * .8 + q.w * .5 - .15, 0., 1.)) * (.62 + .5 * up);
-    fir = mix(fir, vec3(.62, .68, .76), smoothstep(.75, 1.15, up + (t2.r - .5) * .9 + q.w * .15) * .26 / (1. + lod * .7));
+    vec3 fir = mix(vec3(.012, .023, .021), vec3(.036, .052, .037), clamp(t1.r * .8 + q.w * .5 - .15, 0., 1.)) * mix(.5 + .75 * up, 1., min(lod * .3, .7)) * (1. + .5 * (t2.r - .5)) * mix(vec3(1.), vec3(1.2, 1.22, 1.32), min(lod * .25, .5));
+    fir = mix(fir, vec3(.62, .68, .76), smoothstep(.62, 1.1, up + (t2.r - .5) * .9 + q.w * .2) * (.10 + .42 * uSnowy) / (1. + lod * .9));
     c = mix(c, fir * (onGreen(uSunCol) * (max(dot(tn, uSun), 0.) * .95 + .05) * shade.x * clouds(p) * 1.3 + around(tn) * open), f * .97);
   }
   c *= 1. - .22 * smoothstep(.2, .8, wood) * (1. - away);
@@ -236,45 +284,82 @@ void main() {
   o = show(haze(c, vP), 1.);
 }`],
 
+  // A tree close by, every bough of it.
   tree: [`
 in vec3 aP; in vec3 aN; in vec4 aC; in vec4 aT;
-uniform mat4 uVP; uniform vec4 uHide; uniform vec3 uYou; ${LIGHT}
-out vec3 vC, vP; flat out float vThin;
+uniform mat4 uVP; uniform vec4 uHide; uniform vec3 uYou; ${LIGHT} ${YOU}
+out vec3 vN, vP, vC; out float vUp; flat out vec4 vKind; flat out float vThin;
 void main() {
   ${TREE}
   // One that's right in the camera's face shrinks out of the way.
-  float k = aT.w * mix(1., smoothstep(2.2, 6.5, distance(aT.xz, uHide.xz)), uHide.y), w = k * (.62 + .2 * v) + .8 * min(k, 1.);
-  vec3 p = aP * vec3(w, k, w);
+  float k = mix(1., smoothstep(1.6, 4.5, distance(aT.xz, uHide.xz)), uHide.y);
+  vec3 p = aP * vec3(girth, aT.w, girth) * vec3(k, 1., k);
   p = vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s);
-  vec3 n = normalize(vec3(aN.x * c + aN.z * s, aN.y, aN.z * c - aN.x * s));
-  p.xz += .011 * aP.y * aP.y * k * sin(uTime * 1.3 + aT.xz * .12 + aP.y * 2.);
-  p += aT.xyz;
-  vec3 col = lin(aC.rgb);
-  float white = smoothstep(.45, .7, col.r);
-  col *= mix(vec3(.78 + .5 * v, .8 + .42 * v, .86 + .2 * v), vec3(1), white);
-  vec2 shade = shadeAt(aT.xz);
-  float vis = shade.x * clouds(aT.xz) * mix(.3, 1., uHide.w > .5 ? farShadow(p + uSun * 1.6 + vec3(0, .6, 0)) : .82);
-  float nl = dot(n, uSun);
-  vec3 e = normalize(uCam - p);
-  vC = col * (mix(onGreen(uSunCol), uSunCol, white) * vis * clamp((nl + .22) / 1.22, 0., 1.) * mix(1.25, .95, white) + around(n) * shade.y * (.45 + .55 * smoothstep(0., .55, aP.y)) + lamp(p, n));
-  // Light coming through the needles from behind.
-  vC += col * mix(onGreen(uSunCol), uSunCol, white) * vis * pow(max(dot(-e, uSun), 0.), 5.) * 1.4 * (1. - white * .6);
-  vP = p;
-  // One that's between you and the camera goes thin enough to see through.
-  vec2 way = uYou.xy - uHide.xz, off = aT.xz - uHide.xz;
-  float along = dot(off, way) / max(dot(way, way), .01);
-  vThin = uYou.z * step(0., along) * (1. - smoothstep(.93, 1.05, along)) * (1. - smoothstep(1.6, 3.6, distance(off, way * along)));
-  gl_Position = uVP * vec4(p, 1.);
+  vN = normalize(vec3(aN.x * c + aN.z * s, aN.y, aN.z * c - aN.x * s));
+  p.xz += aP.y * aP.y * aT.w * (.0065 * sin(uTime * 1.3 + aT.xz * .12 + aP.y * 2.) + .0016 * sin(uTime * 4.7 + p.zx * 2.));
+  vP = p + aT.xyz; vC = aC.rgb; vUp = aP.y;
+  vKind = vec4(v, aC.a, 0, 0); vThin = thin(aT.xz);
+  gl_Position = uVP * vec4(vP, 1.);
 }`, `
-in vec3 vC, vP; flat in float vThin; ${LIGHT} out vec4 o;
+in vec3 vN, vP, vC; in float vUp; flat in vec4 vKind; flat in float vThin; uniform sampler2D uBough;
+${LIGHT} ${FOLIAGE} out vec4 o;
 void main() {
-  if (vThin > .02) { vec2 q = mod(floor(gl_FragCoord.xy), 4.), r = mod(q, 2.), g = floor(q * .5); if ((r.x == r.y ? r.x * 4. : 8. + r.x * 4.) + (g.x == g.y ? g.x : 2. + g.x) < vThin * 13.5) discard; }
-  o = show(haze(vC, vP), 1.);
+  ${THIN}
+  vec4 t = vec4(.35 + .4 * fract(vC.r * 3. + vUp * 23.), .1, 1., 1.);
+  if (vKind.y > .5) { t = texture(uBough, vC.rg); t.b = 0.; float a = (t.a - .4) / max(fwidth(t.a), .12) + .5; if (a < .08) discard; t.a = min(a, 1.); }
+  vec3 n = normalize(vN); if (vKind.y > .5) { t.r *= .75 + .5 * vC.b; }
+  vec2 shade = shadeAt(vP.xz);
+  float vis = shade.x * clouds(vP.xz) * shadowAt(vP + uSun * .9);
+  vec3 c = litTree(made(t, vKind.x, clamp(n.y * 1.4, 0., 1.), vUp), n, vP, vC.b, vis, shade);
+  o = vec4(show(haze(c, vP), 1.).rgb, t.a);
+}`],
+
+  // Every other tree: its picture, stood up facing you.
+  card: [`${CARD}
+uniform vec4 uHide; uniform vec3 uYou; ${LIGHT} ${YOU}
+out vec2 vU; out vec3 vP; out float vVis; flat out vec3 vF, vAt; flat out vec2 vShade; flat out float vV, vThin;
+void main() {
+  ${TREE}
+  vec2 q = corner(); vec3 f = facing(), x = vec3(f.z, 0., -f.x);
+  vP = aT.xyz + x * (q.x - .5) * .5 * girth + vec3(0, q.y * aT.w, 0);
+  vP.xz += q.y * q.y * aT.w * .0065 * sin(uTime * 1.3 + aT.xz * .12 + q.y * 2.);
+  vU = cell(v + r, q); vF = f; vV = v; vAt = aT.xyz; vThin = thin(aT.xz);
+  if (fract((v + r) * 3.7) > .5) vF *= 1.001;
+  // How lit the whole tree is, worked out once a corner and not once a pixel.
+  vShade = shadeAt(aT.xz);
+  vVis = vShade.x * clouds(aT.xz) * mix(.22, 1., farShadow(vP + uSun * 2.2));
+  gl_Position = uVP * vec4(vP, 1.);
+}`, `
+in vec2 vU; in vec3 vP; in float vVis; flat in vec3 vF, vAt; flat in vec2 vShade; flat in float vV, vThin; uniform sampler2D uShot, uShotN;
+${LIGHT} ${FOLIAGE} out vec4 o;
+void main() {
+  ${THIN}
+  vec4 t = texture(uShot, vU);
+  // Far off, the gaps between boughs average away: keep a tree as full as it was.
+  float px = max(length(dFdx(vU * vec2(2048., 512.))), length(dFdy(vU * vec2(2048., 512.)))), far = clamp(log2(max(px, 1.)) * .11, 0., .3), a = (t.a - .42 + far) / max(fwidth(t.a), .14) + .5;
+  if (a < .08) discard;
+  vec4 m = texture(uShotN, vU);
+  vec3 k = m.xyz * 2. - 1.; bool flip = dot(vF, vF) > 1.001; if (flip) k.x = -k.x;
+  vec3 f = normalize(vF), n = normalize(vec3(f.z, 0., -f.x) * k.x + vec3(0, k.y, 0) + f * k.z);
+  float up = (vP.y - vAt.y) / 12.;
+  vec3 c = litTree(made(t, vV, clamp(n.y * 1.4, 0., 1.), up), n, vP, m.a, vVis, vShade);
+  o = vec4(show(haze(c, vP), 1.).rgb, min(a, 1.));
+}`],
+
+  // Taking those pictures.
+  shoot: [`
+in vec3 aP; in vec3 aN; in vec4 aC; uniform float uTurn; out vec3 vN, vC; out float vK, vY;
+void main() { float c = cos(uTurn), s = sin(uTurn); vec3 p = vec3(aP.x * c + aP.z * s, aP.y, aP.z * c - aP.x * s); vN = vec3(aN.x * c + aN.z * s, aN.y, aN.z * c - aN.x * s); vC = aC.rgb; vK = aC.a; vY = aP.y; gl_Position = vec4(p.x * 4., p.y * 2. - 1., -p.z * 2., 1.); }`, `
+in vec3 vN, vC; in float vK, vY; uniform sampler2D uBough; uniform float uSheet; out vec4 o;
+void main() {
+  vec4 t = vec4(.35 + .4 * fract(vC.r * 3. + vY * 23.), .1, 1., 1.);
+  if (vK > .5) { t = texture(uBough, vC.rg); if (t.a < .42) discard; t.r *= .75 + .5 * vC.b; t.b = 0.; }
+  o = uSheet < .5 ? vec4(t.rgb, 1.) : vec4(normalize(vN) * .5 + .5, vC.b);
 }`],
 
   mesh: [`
 in vec3 aP; in vec3 aN; in vec4 aC; in vec4 aM0, aM1, aM2, aTint;
-uniform mat4 uVP; uniform float uFat; uniform vec3 uCam;
+uniform mat4 uVP;
 out vec3 vN, vC, vP; out float vGlow;
 void main() {
   vec4 q = vec4(aP, 1.);
@@ -283,7 +368,6 @@ void main() {
   vec3 k = vec3(dot(vec3(aM0.x, aM1.x, aM2.x), vec3(aM0.x, aM1.x, aM2.x)), dot(vec3(aM0.y, aM1.y, aM2.y), vec3(aM0.y, aM1.y, aM2.y)), dot(vec3(aM0.z, aM1.z, aM2.z), vec3(aM0.z, aM1.z, aM2.z)));
   vec3 m = aN / max(k, vec3(1e-6));
   vN = normalize(vec3(dot(aM0.xyz, m), dot(aM1.xyz, m), dot(aM2.xyz, m)));
-  p += vN * uFat * clamp(distance(p, uCam) * .12, .6, 3.);
   vC = mix(aTint.rgb, aC.rgb, aC.a);
   vGlow = aTint.a;
   // Lit windows, painted a colour nothing else is.
@@ -291,32 +375,34 @@ void main() {
   vP = p;
   gl_Position = uVP * vec4(p, 1.);
 }`, `
-in vec3 vN, vC, vP; in float vGlow; uniform float uFat;
+in vec3 vN, vC, vP; in float vGlow; uniform sampler2D uNoise;
 ${LIGHT} out vec4 o;
 void main() {
   vec3 col = lin(vC);
-  // An outline is the thing's own colour gone dark, not black.
-  if (uFat > 0.) { o = show(haze(col * .1 * (uSkyCol + uBounce) + vec3(.004, .006, .014), vP), 1.); return; }
   vec3 n = normalize(vN), e = normalize(uCam - vP);
   vec2 shade = shadeAt(vP.xz);
   float vis = shade.x * clouds(vP.xz) * shadowAt(vP + n * .06), nl = dot(n, uSun);
-  float lit = mix(smoothstep(-.05, .22, nl) * .55 + smoothstep(.2, .75, nl) * .45, clamp((nl + .2) / 1.2, 0., 1.), .45) * vis;
+  float lit = clamp((nl + .12) / 1.12, 0., 1.) * vis;
   vec3 c = col * (uSunCol * lit + around(n) * 1.05 + lamp(vP, n));
-  c += (uSkyCol * .30 + uSunCol * vis * .22) * pow(1. - max(dot(n, e), 0.), 3.) * (.25 + col);
+  c += (uSkyCol * .30 + uSunCol * vis * .16) * pow(1. - max(dot(n, e), 0.), 4.) * (.12 + col);
   c += uSunCol * vis * pow(max(dot(n, normalize(e + uSun)), 0.), 46.) * .16;
-  if (vGlow < -.01) c = mix(col * .35 + uSkyCol * .15, vec3(5.2, 2.7, .85), max(uNight, (1. - shade.x) * .45));
+  if (vGlow < -.01) {
+    // A window: dark glass with the sky in it by day, lamplight by night.
+    vec3 r = reflect(-e, n); float f = .10 + .75 * pow(1. - max(dot(n, e), 0.), 4.), warm = max(uNight, (1. - shade.x) * .16);
+    vec3 sky = mix(uBounce * .5, mix(uFogCol, uSkyCol * 1.4, smoothstep(.1, .7, r.y)), smoothstep(-.1, .12, r.y)) * (.8 + .5 * texture(uNoise, vP.xz * .05 + vP.y * .11).r);
+    c = mix(vec3(.018, .022, .028) + sky * f, vec3(5.2, 2.7, .85), warm) + uSunCol * vis * pow(max(dot(r, uSun), 0.), 90.) * 1.5;
+  }
   else c = mix(c, col * (1.6 + 1.6 * uNight), vGlow);
   o = show(haze(c, vP), 1.);
 }`],
 
-  depthTree: [`
-in vec3 aP; in vec4 aT; uniform mat4 uVP;
+  depthTree: [`${CARD} out vec2 vU;
 void main() {
   ${TREE}
-  float k = aT.w, w = k * (.62 + .2 * v) + .8 * min(k, 1.);
-  vec3 p = aP * vec3(w, k, w);
-  gl_Position = uVP * vec4(vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s) + aT.xyz, 1.);
-}`, 'void main() {}'],
+  vec2 q = corner(); vec3 f = facing(), x = vec3(f.z, 0., -f.x);
+  vU = cell(v + r, q);
+  gl_Position = uVP * vec4(aT.xyz + x * (q.x - .5) * .5 * girth + vec3(0, q.y * aT.w, 0), 1.);
+}`, `in vec2 vU; uniform sampler2D uShot; void main() { if (texture(uShot, vU).a < .4) discard; }`],
   depthMesh: [`
 in vec3 aP; in vec4 aM0, aM1, aM2; uniform mat4 uVP;
 void main() { vec4 q = vec4(aP, 1.); gl_Position = uVP * vec4(dot(aM0, q), dot(aM1, q), dot(aM2, q), 1.); }`, 'void main() {}'],
@@ -401,7 +487,8 @@ void main() {
   else { float g = atan(vU.y, vU.x), p = abs(sin(g * 3.)); a = (1. - smoothstep(.12, .2, p * r)) * (1. - smoothstep(.8, .95, r)); a = max(a, 1. - smoothstep(.18, .3, r)); }   // a snowflake
   if (a < .01) discard;
   vec3 c = lin(vC.rgb);
-  if (vK < 1.5) { float vis = shadeAt(vP.xz).x * (vK < .5 ? .25 + .75 * farShadow(vP + uSun * 2.) : 1.), b = pow(max(dot(normalize(vP - uCam), uSun), 0.), 4.); c = c * .9 * (uSkyCol * .8 + uBounce * .3 + uSunCol * vis * (.5 + b * .9) + lamp(vP, normalize(uCam - vP)) * .7); }
+  if (vK < .5) { float vis = shadeAt(vP.xz).x * (vK < .5 ? .25 + .75 * farShadow(vP + uSun * 2.) : 1.), b = pow(max(dot(normalize(vP - uCam), uSun), 0.), 4.); c = c * 1.12 * (uSkyCol * .8 + uBounce * .3 + uSunCol * vis * (.5 + b * .9) + lamp(vP, normalize(uCam - vP)) * .7); }
+  else if (vK < 1.5) c *= uSunCol * shadeAt(vP.xz).x * .5 + uSkyCol * .9;
   else c *= vK > 3.5 ? 2.6 : 2.2;
   o = show(c, vC.a * a);
 }`],
@@ -410,12 +497,14 @@ void main() {
   track: [`
 in vec3 aP; in vec4 aC; uniform mat4 uVP; out vec4 vC; out vec3 vP;
 void main() { vC = aC; vP = aP; gl_Position = uVP * vec4(aP, 1.); gl_Position.z -= .0004 * gl_Position.w; }`, `
-in vec4 vC; in vec3 vP; ${LIGHT} out vec4 o;
+in vec4 vC; in vec3 vP; uniform sampler2D uSlope; ${LIGHT} ${BUMPS} out vec4 o;
 void main() {
-  float u = vC.r;
-  vec3 n = normalize(vec3(-vC.g * u * 1.1, 1., -vC.b * u * 1.1));
+  // A groove, and past it the little ridge the ski threw up.
+  float u = vC.r, w = abs(u) < .62 ? u * 1.7 : -sign(u) * 1.1 * (1. - abs(u)) / .38;
+  vec2 sl = texture(uSlope, surfUV(vP.xz)).rg;
+  vec3 n = normalize(vec3(-sl.x - vC.g * w, 1., -sl.y - vC.b * w));
   float vis = shadeAt(vP.xz).x * clouds(vP.xz) * shadowAt(vP + vec3(0, .1, 0));
-  vec3 c = vec3(.80, .84, .90) * (uSunCol * vis * max(dot(n, uSun), 0.) * .92 + around(n) * .84 + lamp(vP, n));
+  vec3 c = vec3(.82, .845, .88) * mix(.86, 1., smoothstep(.3, .7, abs(u))) * (uSunCol * vis * clamp((dot(n, uSun) + .06) / 1.06, 0., 1.) + around(n) * shadeAt(vP.xz).y + lamp(vP, n));
   o = show(haze(c, vP), vC.a * (1. - smoothstep(.72, 1., abs(u))));
 }`],
 
