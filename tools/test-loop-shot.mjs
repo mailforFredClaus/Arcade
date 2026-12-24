@@ -110,6 +110,16 @@ else {
     if (t.over !== 'lost') fail('no spot to come back to should lose');
     addSlot(t); settle(t);
     if (t.over || t.slots.filter(Boolean).length !== 2) fail('the spare spot should save the game');
+    // Juggling: with every spot taken, a cannon can still go out, and is safe
+    // if the waiting one is sent after it before it gets back.
+    const j = newGame({ w: 2, h: 2, cells: [1, 2, 3, 3], cols: [[one(1, 1, 2), one(2, 2, 2)]], slots: 1 });
+    launch(j, 0); settle(j);
+    if (j.over || !j.slots[0]) fail('full spots alone should not lose');
+    if (!launch(j, 0)) fail('a cannon should be able to set off with every spot taken');
+    for (let i = 0; i < j.tr.total - 2; i++) step(j);
+    if (j.over || !relaunch(j, 0)) fail('a waiting cannon should be able to make room');
+    for (let i = 0; i < 6; i++) step(j);
+    if (j.over || j.slots[0]?.id !== 2 || j.belt[0]?.id !== 1) fail('the one coming back should take the spot that was freed');
   }
   {
     // Undo's copies stand alone, half way round included.

@@ -46,7 +46,6 @@ let hintMove = null; // { m, at }
 let moveCount = 0;
 let wonCard = null; // the "cleared!" card, until it has been shown
 let aids = { undo: 0, hint: 0, spot: 0 }; // what's been leaned on this go
-let jammed = false; // nothing left that can be done
 
 // Things in motion.
 const bullets = []; // { cell, c, x, y, t0, dur }
@@ -76,7 +75,6 @@ function resetMotion() {
   visLocked = state.locked;
   boardDirty = true;
   hintMove = null;
-  jammed = false;
 }
 
 function startLevel(n, resume = false) {
@@ -172,6 +170,7 @@ function tapColumn(j) {
     const next = front(state, col);
     if (next && next.hid) flashes.set(next.id, now + 160);
   }
+  juggleTip();
   sfx('hop');
   haptic();
   updateHud();
@@ -227,7 +226,6 @@ function useSpare() {
   remember();
   addSlot(state);
   aids.spot = 1;
-  jammed = false;
   plan = null;
   layout();
   sfx('pop');
@@ -277,12 +275,15 @@ function ticksToAction() {
 }
 
 // Time hurries along while every cannon on the loop is just riding past
-// things it can't shoot, and eases back to normal before the next shot.
+// things it can't shoot, and eases back to normal before the next shot. Not
+// while every spot is taken, though: that's when the player needs the time, to
+// send a waiting cannon off and free its spot before the next one gets back.
 let warp = 1, beltPx = 0;
 const HURRY = 3.6;
 
 function advance(dt, now) {
-  const want = ticksToAction() > 3.5 * TPL ? HURRY : 1;
+  const full = waiting(state) === state.slots.length;
+  const want = !full && ticksToAction() > 3.5 * TPL ? HURRY : 1;
   warp += (want - warp) * Math.min(1, dt / (want > warp ? 220 : 70));
   acc += (dt * tps * warp) / 1000;
   beltPx += dt * 0.06 * warp;
@@ -342,27 +343,30 @@ function happen(now) {
   updateHud();
   if (quiet && !state.over) {
     savePlay();
-    if (!onLoop(state)) setTimeout(checkJam, 500);
+    if (!onLoop(state)) setTimeout(checkStuck, 500);
   }
 }
 
-// With the loop empty: is there anything at all that can still be done? If
-// every spot is taken, no cannon waiting has anything to shoot, and any other
-// would come back to no spot, it's over.
-function checkJam() {
-  if (!state || state.over || onLoop(state) || ui.isOpen() || jammed) return;
-  if (waiting(state) < state.slots.length) return;
+// Full spots are no loss: a cannon can still be sent, as long as a waiting one
+// is sent after it in time to free a spot. But if no cannon in the queue can
+// set off (locked, say) and none of those waiting has anything to shoot,
+// nothing will ever change, so say so.
+function checkStuck() {
+  if (!state || state.over || onLoop(state) || ui.isOpen()) return;
+  if (level.cols.some((_, j) => !whyNot(state, j))) return;
   const q0 = Quick.from(state, level), q = q0.twin(), out = [], n = q0.moves(out);
-  for (let i = 0; i < n; i++) {
-    const hits = q.copy(q0).play(out[i]);
-    if (!q.lost && hits) return;
-  }
-  jammed = true;
-  sfx('lose');
-  haptic();
-  for (const c of state.slots) shakes.set(c.id, performance.now());
-  requestDraw();
-  setTimeout(showLost, 500);
+  for (let i = 0; i < n; i++) if (q.copy(q0).play(out[i])) return;
+  sfx('nope');
+  toast('Nothing left can get at its colour. Undo, or start again.', 3600);
+}
+
+// The first few times a cannon goes out with every spot taken: what to do about it.
+function juggleTip() {
+  const told = save.seen.juggle || 0;
+  if (told >= 3 || waiting(state) < state.slots.length) return;
+  save.seen.juggle = told + 1;
+  writeSave();
+  toast('Every spot is taken. Tap a waiting cannon to free one before this gets back!', 3600);
 }
 
 const STAR = (on, i = 0) => `<svg viewBox="0 0 24 24" class="star${on ? ' on' : ''}" style="--i: ${i}"><path d="M12 2.300l2.900 6.200 6.800.800-5 4.700 1.300 6.700-6-3.400-6 3.400 1.300-6.700-5-4.700 6.800-.800z"/></svg>`;
@@ -411,10 +415,10 @@ function win() {
 }
 
 function showLost() {
-  if (!state || (state.over !== 'lost' && !jammed) || ui.isOpen()) return;
+  if (!state || state.over !== 'lost' || ui.isOpen()) return;
   const all = level.cells.reduce((t, c) => t + (c ? 1 : 0), 0), pct = Math.floor((100 * (all - state.left)) / all);
   const canUndo = undoStack.length && undosLeft() > 0;
-  ui.show(`<h2>${jammed ? 'Jammed!' : 'Out of room!'}</h2>${LOST_ART()}<p>${jammed ? 'Every waiting spot is taken, and none of the cannons can get at its colour.' : 'A cannon came back with shots left, and every waiting spot was taken.'} You had cleared <b>${pct}%</b>.</p>
+  ui.show(`<h2>Out of room!</h2>${LOST_ART()}<p>A cannon came back with shots left, and every waiting spot was taken. You had cleared <b>${pct}%</b>.</p>
     <div class="actions"><button class="btn btn-primary" data-action="restart">Try again</button>
     ${canUndo ? `<button class="btn btn-soft" data-action="undo">Undo the last move (${undosLeft()} left)</button>` : ''}
     ${aids.spot ? '' : '<button class="btn btn-soft" data-action="spare">Use the spare spot</button>'}</div>`);
@@ -439,7 +443,8 @@ function hint() {
       $('toast').classList.remove('show');
       return showHint();
     }
-    toast(sure ? 'There’s no way to finish from here. Undo, or start again.' : 'I can’t see a way to finish from here. Undo, or start again.', 3600);
+    // (It only looks at sending one at a time, so there may still be a way by juggling.)
+    toast(sure ? 'There’s no way through one cannon at a time. Juggle them, undo, or start again.' : 'I can’t see a way through one cannon at a time. Juggle them, undo, or start again.', 4200);
     sfx('nope');
   };
   thinking.postMessage({ n, st });
@@ -1268,7 +1273,7 @@ function showRules() {
     ${rule((c) => { BLOCKS(c, 20, 0, 10.5, ['rrr', 'rbr']); drawCannon(c, 16, 42, 34, R, { label: 8 }); drawCannon(c, 54, 42, 34, B, { label: 1 }); }, 'Tap a cannon at the front', 'It rides once round the picture and shoots blocks of its own colour.')}
     ${rule((c) => { BLOCKS(c, 40, 8, 10.5, ['yrb', 'yrb', 'yrb', 'yrb']); drawCannon(c, 16, 30, 36, Y, { ang: 0 }); c.fillStyle = '#ffb300'; c.beginPath(); c.arc(35, 29, 3, 0, TAU); c.fill(); }, 'Only what it can see', 'It looks straight in along each row and column, and shoots the first block if the colour matches. One shot each.')}
     ${rule((c) => drawCannon(c, 36, 30, 58, GR, { label: 20 }), 'The number is its shots', 'At zero the cannon is done. Between them, they have exactly the shots it takes.')}
-    ${rule((c) => { SPOT(c, 18, 32, 31); SPOT(c, 54, 32, 31); drawCannon(c, 18, 31, 34, B, { label: 3 }); }, 'Shots left over?', 'It waits in a spot until you tap it again. If it comes back and every spot is taken, you’re out of room.')}
+    ${rule((c) => { SPOT(c, 18, 32, 31); SPOT(c, 54, 32, 31); drawCannon(c, 18, 31, 34, B, { label: 3 }); }, 'Shots left over?', 'It waits in a spot until you tap it again. If it comes back and every spot is taken, you’re out of room. So with the spots full, send a waiting cannon off to free one in time.')}
     </div>
     <p class="tip">Tapping whatever matches will get you stuck. Look at what’s hiding behind what, in the picture and in the queue, before you send one off.</p>
     <div class="actions"><button class="btn btn-primary" data-action="close">Got it</button></div>`);
@@ -1361,7 +1366,7 @@ new MutationObserver(() => {
   lastT = performance.now();
   requestDraw();
   // A card that had to wait for another to go.
-  if (state && (state.over === 'lost' || jammed)) setTimeout(showLost, 60);
+  if (state && state.over === 'lost') setTimeout(showLost, 60);
   else if (state && state.over === 'won' && wonCard) setTimeout(() => { if (wonCard && !ui.isOpen()) wonCard(); }, 60);
 }).observe($('overlay'), { attributes: true, attributeFilter: ['hidden'] });
 
