@@ -165,6 +165,29 @@ i.mark { font-size: 21px; line-height: 1; }
 
 .place { font-size: 34px; font-weight: 800; font-style: italic; line-height: 1; color: var(--sun); margin: 2px 0 4px; } .place:empty { display: none; }
 
+/* Things to do */
+.todo { display: grid; grid-template-columns: 30px 1fr; gap: 12px; align-items: start; width: 100%; padding: 9px 8px; text-align: left; font: inherit; line-height: 1.15; color: inherit; background: none; border-radius: 10px; }
+button.todo:hover { background: #edf3fa; }
+.todo i { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #b9c8dc; display: grid; place-items: center; color: #fff; }
+.todo i svg { width: 18px; height: 18px; }
+.todo b { display: block; font-size: 21px; } .todo span { color: var(--soft); font-size: 18px; }
+.todo.got i { background: #1f8a55; border-color: #1f8a55; } .todo.got b { color: var(--soft); }
+.also { margin: 14px 8px 4px; font-size: 18px; font-weight: 600; color: var(--soft); }
+.aim:not(.lesson) { font-size: 18px; line-height: 1.2; margin: 2px 0 12px; } .aim:not(.lesson) b { color: #c23326; }
+
+.done-here { display: flex; align-items: center; gap: 10px; margin: -6px 0 14px; font-size: 18px; color: var(--soft); white-space: nowrap; } .done-here > i { flex: 1; height: 8px; border-radius: 4px; background: #dfe8f2; overflow: hidden; } .done-here > i > i { display: block; height: 100%; border-radius: 4px; background: #1f8a55; }
+
+/* Watching a trick again */
+.offer { position: absolute; top: calc(env(safe-area-inset-top) + 98px); left: 18px; display: none; grid-template-columns: 34px 1fr; gap: 12px; align-items: center; padding: 11px 20px 11px 14px; border-radius: 12px; background: #fff; color: var(--navy); font-size: 19px; line-height: 1.15; text-align: left; }
+.offer svg { width: 34px; height: 34px; padding: 8px; border-radius: 50%; background: var(--red); color: #fff; } .offer b { display: block; font-size: 23px; } .offer kbd { font: inherit; background: var(--navy); color: #fff; border-radius: 6px; padding: 0 8px; margin-left: 3px; }
+.offered .offer { display: grid; } .offered :is(.lesson, .keys) { display: none; }
+.cinema { display: none; }
+.cine .hud > :not(.cinema) { display: none !important; }
+body.cine .toast { display: none; }
+.cine .cinema { display: block; position: absolute; inset: 0; border: solid #0a0f1c; border-width: clamp(34px, 9vh, 84px) 0; pointer-events: none; }
+.cinema .title { position: absolute; left: calc(env(safe-area-inset-left) + 28px); bottom: 18px; color: #fff; line-height: 1; text-shadow: 0 2px 12px #0a0f1caa; } .cinema .title b { display: block; font-size: 52px; font-weight: 800; font-style: italic; } .cinema .title span { display: inline-block; margin-top: 7px; padding: 3px 10px 4px; border-radius: 8px; background: #14213ddd; font-size: 23px; color: var(--sun); text-shadow: none; }
+.cinema .cut { position: absolute; right: calc(env(safe-area-inset-right) + 24px); bottom: 18px; display: flex; gap: 10px; pointer-events: auto; } .cinema .go { min-width: 118px; }
+
 /* On a rail, and on fire */
 .tip { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 128px); width: 230px; height: 12px; margin-left: -115px; border-radius: 6px; background: linear-gradient(90deg, #ef3b2d, #14213dcc 24% 76%, #ef3b2d); border: 2px solid #fff; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .tip.show { opacity: 1; } .tip i { position: absolute; left: 50%; top: -7px; width: 14px; height: 22px; margin-left: -7px; border-radius: 5px; background: #fff; border: 2px solid var(--navy); box-sizing: border-box; } .tip.bad i { background: var(--sun); }
@@ -263,3 +286,6 @@ i.mark { font-size: 21px; line-height: 1; }
   .card:has(.pain) h2 { font-size: 30px; }
   .pain { grid-template-columns: 74px 1fr; padding: 10px; margin: 6px 0; max-height: calc(100vh - 220px); overflow: auto; touch-action: pan-y; }
 }
+@media (max-width: 820px), (max-aspect-ratio: 1/1) { .offer { top: 176px; } }
+@media (max-height: 560px) { .done-here { display: none; } .offer { top: 86px; padding: 7px 14px 7px 9px; font-size: 16px; } .offer b { font-size: 19px; } .cine .cinema { border-width: 20px 0; } .cinema .title b { font-size: 34px; } .cinema .title span { font-size: 20px; } .cinema .title, .cinema .cut { bottom: 10px; } .cinema .go { min-width: 92px; min-height: 46px; font-size: 20px; padding: 6px 14px; } }
+@media (max-width: 480px) { .done-here { display: none; } .offer { top: 262px; } .cinema .title { bottom: auto; top: 16px; left: 18px; } .cinema .title b { font-size: 38px; } .cinema .cut { left: 14px; right: 14px; gap: 8px; } .cinema .go { flex: 1; min-width: 0; font-size: 20px; padding: 8px 6px; white-space: nowrap; } }

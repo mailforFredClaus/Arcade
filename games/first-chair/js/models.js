@@ -19,6 +19,7 @@ export const LOOKS = [
   { id: 'lumber', name: 'Lumberjack', jacket: '#a8322a', pants: '#3f4a5e', hat: '#6b4a2f', kind: 'flaps', ski: '#c98d4b', lens: '#ffd9a0', yoke: '#7c211c', scarf: '#e9d3a8', beard: '#7a4a26', need: ['trails', 50] },
   { id: 'viking', name: 'Viking', jacket: '#4b6a3c', pants: '#6b4a2f', hat: '#b9c2cf', kind: 'horns', ski: '#8c6239', lens: '#e8f3ff', scarf: '#c98d4b', beard: '#d98a2b', need: ['golds', 10] },
   { id: 'cast', name: 'Body Cast', jacket: '#eeece4', pants: '#e6e3d8', hat: '#f4f2ea', kind: 'helmet', ski: '#c8372b', boot: '#eeece4', glove: '#eeece4', lens: '#8a2f28', yoke: '#d8d4c6', buff: '#eeece4', need: ['bones', 100] },
+  { id: 'yeti', name: 'Yeti', jacket: '#eef3f8', pants: '#dfe7ef', hat: '#f6f9fc', kind: 'flaps', ski: '#7fb4d8', boot: '#9fb2c4', glove: '#5b7f9c', lens: '#39c6ff', scarf: '#ffffff', beard: '#ffffff', need: ['goals', 15] },
   { id: 'gold', name: 'Gold Medal', jacket: '#f4b400', pants: '#1d2340', hat: '#ffe28a', kind: 'helmet', ski: '#ffcf3a', lens: '#ffffff', buff: '#1d2340', need: ['golds', 25] },
 ];
 const CROWD = [['#2f5f9e', '#1c2230'], ['#c06a24', '#2c303c'], ['#2c6b4c', '#8f979f'], ['#5b3f86', '#1b1e29'], ['#c9a02c', '#22324c'], ['#a83e5c', '#c9ced6'], ['#39424f', '#7c2a24'], ['#23808f', '#23262f']];
