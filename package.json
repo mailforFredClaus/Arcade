@@ -18,6 +18,6 @@
     "test:new-in-town": "node tools/test-new-in-town.mjs 12 60",
     "test:haywire": "node tools/test-haywire.mjs 12",
     "test:first-chair": "node tools/test-first-chair.mjs",
-    "test:loop-shot": "node tools/test-loop-shot.mjs 1 150"
+    "test:loop-shot": "node tools/test-loop-shot.mjs"
   }
 }
