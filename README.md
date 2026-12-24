@@ -28,6 +28,14 @@ Always play from the Home Screen icon: it keeps its own saved progress, separate
 
 To publish a change: run `node tools/build-sw.mjs`, then commit and push to GitHub. Phones pick up the new version the next time the arcade is opened with internet.
 
+## Ithaca
+
+You’re Odysseus, back from Troy in a beggar’s rags. Tap the names in the picture or use **Speak**, **Act**, **Observe** and **Travel**. On phones, swipe sideways to see the whole scene. The eye hides or shows the labels. Tap your mask to see who knows you.
+
+Whispers are private. A public deed can turn the entire hall against you. A distraction lasts one move, and someone you touch will still notice. Tap a reaction under the story to read what the witnesses said. **People** shows their memories. **Journal** keeps your recent turns. The game saves on this device.
+
+Explore the palace and harbor, win the contest, strike a bargain, fight or leave Ithaca. The menu offers hints (**H**), undo (**U**) and restart. Run `npm run test:ithaca` to check the witness rules and endings.
+
 ## Arrow Cube
 
 Tap an arrow and it slides away head first, with its body following. The head always travels in a straight line on its own flat level of the shape. It carries on off the edge and across open gaps, so an arrow lying on that same level on another part of the shape can be in the way. The shape itself blocks it too: an arrow aimed into a concave corner, where a wall rises up in front of it, can't get out that way. If anything is in the way, the arrow bumps back and you lose one of your three stars.

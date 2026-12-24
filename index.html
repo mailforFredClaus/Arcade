@@ -97,6 +97,15 @@
     </div>
 
     <div class="games">
+      <a class="game game-main" href="games/ithaca/index.html">
+        <div class="thumb" aria-hidden="true" style="background: url(games/ithaca/art/hall.webp) 2% center / cover"></div>
+        <div>
+          <h2>Ithaca</h2>
+          <p>Come home as Odysseus in disguise. Win back your house from 108 suitors. Who sees you matters.</p>
+          <div class="meta"><span class="pill" id="ithacaTurn">New</span><span class="pill gold">Adventure</span></div>
+        </div>
+      </a>
+
       <a class="game game-main" href="games/first-chair/index.html">
         <div class="thumb" aria-hidden="true">
           <svg viewBox="0 0 100 100">
@@ -630,6 +639,9 @@
       cleared += run.solved || 0;
     }
     document.getElementById('msSolved').textContent = `${cleared} cleared`;
+
+    const ithaca = store.get('ithaca', null)?.state;
+    if (ithaca) document.getElementById('ithacaTurn').textContent = ithaca.ending || 'Turn ' + ithaca.turn;
 
     // Hexit: the board you're on in each mode, and stars from all of them.
     const hx = store.get('hexit', null) || {};
