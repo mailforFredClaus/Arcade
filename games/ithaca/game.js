@@ -2,7 +2,8 @@
 // picture, and the panels for talking and choosing.
 
 import { store, settings, saveSettings, registerOffline, lockViewport, unlockAudio, haptic } from '../../shared/arcade.js';
-import { displayName, cast, crowd, names, places, items, here, alive, attention, hint, hostile, openBook, rivals, slain, total, upgrade, whereIs } from './world.js';
+import { displayName, cast, crowd, names, places, items, alive, attention, hint, hostile, openBook, rivals, slain, total, upgrade, whereIs } from './world.js';
+import { belongings, disposition, groupOf, personAt } from './sandbox.js';
 import { guise, BOOKS, homerNext, roman, scenes } from './story.js';
 import { spots, build, fires, floorAt, ground, HALL, AXES, START, arrivals, extras, rooms } from './island.js';
 import { M, Renderer, Builder, along } from './gl.js';
@@ -104,7 +105,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (touch && !e.repeat) setTouch(false);
   if (modal.open) {
-    if (/^[1-9]$/.test(k)) { const b = [...$('#content').querySelectorAll('.row')][k - 1]; if (b && !e.repeat) { b.click(); e.preventDefault(); } }
+    if (/^[1-9]$/.test(k)) { const b = [...$('#content').querySelectorAll('button.row')][k - 1]; if (b && !e.repeat) { b.click(); e.preventDefault(); } }
     else if (k === 'e' && !e.repeat) { modal.close(); }
     return;
   }
@@ -112,6 +113,7 @@ addEventListener('keydown', (e) => {
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', ' '].includes(k)) { keys.add(k); if (k === ' ' && !e.repeat) jump = true; if (document.activeElement?.tagName !== 'BUTTON' || k !== ' ') e.preventDefault(); }
   if (e.repeat || !sim?.awake) { if (!e.repeat && (k === 'enter' || k === 'escape' || k === ' ')) skip(); return; }
   if (k === 'e' || k === 'enter' && document.activeElement?.tagName !== 'BUTTON') use();
+  if (k === 'g' && target?.one) use(true);
   if (k === 'b' || k === '1') toggleBow();
   if (k === 'f' || k === 'q') show('act');
   if (k === 'v') { first = !first; store.set('ithaca-view', first); }
@@ -217,8 +219,9 @@ function react(event) {
   if (event.firestep) return;
   const p = sim.you, near = [];
   for (const r of event.reactions) {
+    if (r.heard) continue;
     if (r.who === 'athena' && whereIs(sim.state, 'athena') !== sim.state.place) continue;
-    const men = sim.men.filter((m) => m.group === r.who && !m.dead && !m.gone);
+    const men = sim.men.filter((m) => (m.group === r.who || m.id === r.who) && !m.dead && !m.gone);
     men.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
     if (men[0] && /[“]/.test(r.quote)) near.push([men[0], r, (crowd[r.who] || 1) > 1 ? 30 : 0]);
   }
@@ -248,6 +251,7 @@ function hear(what, d) {
       const m = sim.by[d.who], p = sim.you;
       if (busy()) break;
       if (m) { p.yaw += wrap(Math.atan2(m.x - p.x, p.z - m.z) - p.yaw); p.face = p.yaw; p.pitch = -0.06; }
+      meeting = sim.canMeet(m) ? m.id : null;
       show(d.who); break;
     }
     case 'charge': sound('swing', reach(d)); break;
@@ -285,15 +289,16 @@ const VERBS = { suitors: 'Speak to the suitors', dog: 'Kneel by Argos', bow: 'Yo
 const sceneOf = (id) => scenes(sim.state).find((q) => q.who === id);
 const verb = (id) => id === 'shoebox' ? (sim.state.boxOpen ? 'Take the sneakers' : 'Examine the blue box') :
   id === 'athena' && guise(sim.state) !== 'shepherd' ? 'Speak to ' + displayName(sim.state,id) : id === 'act' ? sceneOf('act')?.title || 'Wait here' : id === 'suitors' && sceneOf(id)?.title || VERBS[id] || 'Speak to ' + names[id];
-let target = null;
-function use() {
+let target = null, meeting = null, category = 'Talk';
+function use(direct = false) {
   if (!target || busy()) return;
   const at = target.at, p = sim.you, box = target.id === 'shoebox';
   p.yaw += wrap(Math.atan2(at[0] - p.x, p.z - at[2]) - p.yaw);
   if (box && !first) p.yaw -= 0.25;
   p.face = p.yaw;
   p.pitch = box ? -0.76 : -0.08;
-  show(target.id);
+  meeting = target.one;
+  show(meeting && (direct === true || sim.free || target.id === 'suitors') ? 'meet' : target.id);
 }
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 $('#prompt').onclick = use;
@@ -305,7 +310,8 @@ function drawHud(dt, cam) {
   hud.classList.toggle('quiet', !sim.awake || !$('#ending').hidden);
   target = free && !(p.bow && (drawing || p.aiming > 0)) ? sim.reach() : null;
   const aiming = free && p.bow, guide = free && !sim.over ? sim.guide() : null;
-  const label = target ? verb(target.id) : '';
+  const label = target?.one && (sim.free || target.id === 'suitors')
+    ? 'Interact with ' + displayName(s,target.one) : target ? verb(target.id) : '';
   const sneaky = s.hiddenBow ? 'Bow hidden' : '';
   const key = [label, guide?.text, s.wearing, s.suspicion, s.exposed, sneaky, sim.armed, p.bow, sim.over, slain(s), touch, sim.awake].join('|');
   if (key !== hudKey) {
@@ -319,6 +325,9 @@ function drawHud(dt, cam) {
   }
   $('#skip').hidden = sim.awake || sim.wake < 1;
   $('#grab').hidden = touch || locked() || !free || !sim.awake || document.body.classList.contains('dragged');
+  const focus = $('#focus'), n = sim.noise;
+  focus.hidden = !n || !n.ids.length || !free;
+  if (!focus.hidden) focus.textContent = (n.kind === 'whistle' ? 'Watching you' : 'Drawn to the sound') + ' · ' + n.ids.length + ' · ' + Math.ceil(n.left) + 's';
   // Crosshair, and who's under it.
   const aim = $('#aim');
   aim.classList.toggle('on', aiming);
@@ -327,7 +336,7 @@ function drawHud(dt, cam) {
     mark = Math.max(0, mark - dt);
     aim.classList.toggle('mark', !!who || !!at.ring || mark > 0);
     aim.style.setProperty('--gap', 24 - p.draw * 17 + 'px');
-    const name = who ? (crowd[who.group] > 1 ? { ith: 'Suitor from Ithaca', dul: 'Suitor from Dulichium', same: 'Suitor from Same', zac: 'Suitor from Zacynthus' }[who.group] : names[who.group]) : at.ring ? 'The first axe' : '';
+    const name = who ? displayName(s,who.id) || names[who.group] : at.ring ? 'The first axe' : '';
     if (aim.lastChild.textContent !== name) aim.lastChild.textContent = name;
   }
   const fight = sim.fighting || p.hp < 99.5;
@@ -428,55 +437,106 @@ const subjects = {
 const titles = { act: 'Act', identity: 'Odysseus', restart: 'Begin again?', books: 'Books of the poem', help: 'How to play', hint: 'Athena’s counsel', inventory: 'Inventory' };
 const cap = (w) => w[0].toUpperCase() + w.slice(1);
 const section = (t) => '<h3>' + t + '</h3>', para = (t) => '<p>' + t + '</p>';
-function options(id) {
+function options(id, available = sim.options(id)) {
   // The bow and the fight happen out in the world, with your own hands.
-  return sim.options(id).filter((o) => o.id !== 'shoot').map((o) => {
+  return available.filter((o) => o.id !== 'shoot').map((o) => {
     const n = actions.push(o) - 1;
     return `<button class="row${o.homer ? ' homer' : ''}" data-index="${n}">${icon(o.icon)}<span>${o.label}${o.note ? '<small>' + o.note + '</small>' : ''}${o.homer ? '<em>' + icon('lyre') + 'As in the Odyssey</em>' : ''}</span>${n < 9 && !touch ? `<kbd>${n + 1}</kbd>` : icon('right')}</button>`;
   }).join('');
 }
 const link = (id, label = names[id], glyph = 'right', small = '') => `<button class="row" data-view="${id}">${cast[id.replace('memory-', '')] || id === 'suitors' ? portrait(id.replace('memory-', '')) : icon(glyph)}<span>${label}${small ? '<small>' + small + '</small>' : ''}</span>${icon('right')}</button>`;
 function person(id) {
-  const s = sim.state, p = s.people[id], gone = s.fallen[id] || 0;
+  const s = sim.state, p = personAt(s,id), gone = s.fallen[id] || 0;
   if (!alive(s, id)) return crowd[id] > 1 ? 'All dead' : 'Dead';
   return (id === 'athena' ? (guise(s) === 'goddess' ? 'Knows you' : 'Not what he seems') : p.known ? 'Recognizes you' : 'Sees a beggar') + ' · ' + p.mood + (gone && crowd[id] > 1 ? ' · ' + gone + ' dead' : '');
 }
-const role = (id) => id === 'athena' ? {shepherd:cast.athena[1], mentor:'Old friend of the king', goddess:'Goddess of wisdom'}[guise(sim.state)] : cast[id][1];
-const bio = (id) => `<div class="bio">${portrait(id)}<div>${displayName(sim.state,id)}<small>${role(id)} ${whereIs(sim.state, id) ? ' · ' + names[whereIs(sim.state, id)] : ''}</small><small class="${hostile(sim.state.people[id]) || !alive(sim.state, id) ? 'red' : ''}">${person(id)}</small></div></div>`;
+const role = (id) => groupOf(id) !== id ? (groupOf(id) === 'kin' ? 'Kinsman' : 'Suitor') : id === 'athena' ? {shepherd:cast.athena[1], mentor:'Old friend of the king', goddess:'Goddess of wisdom'}[guise(sim.state)] : cast[groupOf(id)][1];
+const locationOf = id => whereIs(sim.state,id) || whereIs(sim.state,groupOf(id));
+const bio = (id) => `<div class="bio">${portrait(id)}<div>${displayName(sim.state,id)}<small>${role(id)} ${locationOf(id) ? ' · ' + names[locationOf(id)] : ''}</small><small class="${hostile(personAt(sim.state,id)) || !alive(sim.state, id) ? 'red' : ''}">${person(id)}</small></div></div>`;
 const reactions = (e) => e.reactions.map(({ who, mood, quote, speaker }) => `<p class="quote"><strong>${speaker || names[who]}</strong> · ${mood}${e.firestep ? '' : '<br>' + quote}</p>`).join('');
 // The way back into the poem, whenever you've left it.
 const homeward = (s) => !s.strayed ? '' : sim.fork ? `<button class="row homer" data-view="rejoin">${icon('lyre')}<span>Back to Homer’s story<small>To just before “${s.strayed}”</small></span>${icon('right')}</button>` : link('books', 'Back to Homer’s story', 'lyre', 'Pick a book to go on from');
+function watching() {
+  const ids = sim.audience();
+  const names = ids.slice(0,2).map(id => displayName(sim.state,id));
+  if (!ids.length) return 'Nobody can see your hands.';
+  if (ids.length > 2) return ids.length + ' people can see your hands.';
+  return names.join(ids.length === 2 ? ' and ' : ', ') + ' can see your hands.';
+}
+function meetingPanel(id) {
+  const s = sim.state, list = sim.interactions(id);
+  if (!list.length) return para('Too far away to interact.');
+  const order = s.company?.[id];
+  const summary = [disposition(s,id), order ? order.wait ? 'Waiting here' : 'Following you' : null,
+    ...belongings(s,id).map(key => items[key][0])].filter(Boolean);
+  const tabs = {
+    Talk:['praise','confide','cheek','kiss','pardon'],
+    Items:['give','request','steal'],
+    Favors:['join','stay','divert'],
+    Provoke:['taunt','shove']
+  };
+  const topic = isSuitor(id) ? 'suitors' : groupOf(id);
+  const buttons = Object.keys(tabs).map(t => '<button data-tab="' + t + '" aria-pressed="' + (t === category) + '">' + t + '</button>').join('');
+  let body = bio(id) + '<div class="traits">' + summary.map(t => '<span>' + t + '</span>').join('') + '</div>' +
+    '<div class="note">' + icon('eye') + watching() + '</div>' +
+    '<div class="verbs" role="group" aria-label="Interaction type">' + buttons + '</div>' +
+    options(null,list.filter(o => tabs[category].includes(o.id)));
+  if (sim.options(topic).length && !stack.includes(topic)) body += section('The Odyssey') + link(topic,isSuitor(id) ? 'Address the suitors' : 'Story choices','lyre');
+  if (s.people[id]?.memory.length) body += section('History') + link('memory-' + id,'What they remember','journal');
+  return body;
+}
+const isSuitor = id => rivals.includes(groupOf(id));
 function show(view, back = false) {
   if (!sim) return;
+  if (view.startsWith('near-')) { meeting = view.slice(5); view = 'meet'; }
+  if (view === 'meet' && !back) category = 'Talk';
   if (!modal.open) stack = [];
   if (!back) stack.push(view);
   actions = [];
   const s = sim.state, scene = sceneOf(view);
   let title = titles[view] || displayName(s,view) || cap(view), body = '';
   if (scene?.title) title = scene.title;
-  const seen = '<div class="note">' + icon('eye') + attention(s) + '</div>';
+  const seen = '<div class="note">' + icon('eye') + (s.watch ? attention(s) : watching()) + '</div>';
   switch (view) {
+    case 'meet':
+      title = 'Interact';
+      body = meetingPanel(meeting);
+      break;
     case 'act':
-      body = (scene ? para(scene.text(s)) : seen) + (options(view) || para(s.war ? 'It’s too late for talking.' : 'Nothing to be done here but walk on.')) + (sim.armed && s.place === 'hall' && !s.war ? options('bow').replace('<button', section('The bow') + '<button') : '');
+      body = (scene ? para(scene.text(s)) : seen) + options(view) + (sim.armed && s.place === 'hall' && !s.war ? options('bow').replace('<button', section('The bow') + '<button') : '');
+      if (!sim.over) {
+        body += section('Draw attention') + options(null,sim.interactions());
+        const near = sim.men.filter(m => sim.canMeet(m));
+        if (near.length) body += section('Within reach') + near.map(m => link('near-' + m.id,displayName(s,m.id),'people',disposition(s,m.id))).join('');
+      }
       break;
     case 'inventory':
       body = s.bag.map((item) => { const [name, desc, glyph] = items[item]; return `<div class="row">${icon(glyph)}<span>${name}${item === 'sneakers' && s.wearing ? ' · Worn' : ''}<small>${desc}</small></span></div>`; }).join('') || para('You carry nothing.');
       body += options('sneakers');
+      if (s.borrower) body += para(displayName(s,s.borrower) + ' is wearing your sneakers. Ask for them back in person.');
       break;
-    case 'people':
+    case 'people': {
       body = para('The 108 suitors include Antinous, Eurymachus and Amphinomus. The other 105 sit with their countrymen.' + (slain(s) ? ' ' + slain(s) + ' are dead.' : ''));
-      for (const place of ['hall', 'room', 'yard', 'hut', 'farm', 'road', 'beach']) if (here(s, place).length) body += section(names[place]) + here(s, place).map((id) => link('memory-' + id, displayName(s,id), 'people', person(id))).join('');
+      const contacts = Object.keys(s.people).filter(id => !cast[id] && s.people[id].memory.length);
+      if (contacts.length) body += section('People you’ve met') + contacts.map(id => link('memory-' + id, displayName(s,id),'people',person(id))).join('');
+      for (const place of Object.keys(places)) {
+        const here = Object.keys(cast).filter(id => whereIs(s,id) === place);
+        if (here.length) body += section(names[place]) + here.map(id => link('memory-' + id,displayName(s,id),'people',person(id))).join('');
+      }
       break;
+    }
     case 'journal':
       body = para((s.favor > 7 ? 'Athena is at your shoulder.' : s.favor > 3 ? 'Athena is pleased with you.' : s.favor > 0 ? 'Athena is watching.' : 'You can’t feel Athena anywhere near.') + (s.strayed ? '' : ' So far, you’ve done everything as Homer tells it.')) + s.log.map((e) => `<details><summary>${e.title}</summary><small>${names[e.place]}</small>${para(e.text)}${reactions(e)}</details>`).join('');
       break;
     case 'menu':
-      body = link('help', 'How to play', 'journal') + link('hint', 'Ask Athena for a hint', 'star') + homeward(s) + link('books', 'Books of the poem', 'lyre', 'Start from any part of the Odyssey') + (sim.history.length ? link('undo', 'Turn back time', 'undo', 'Undo the last thing you did') : '') +
+      body = link('free',sim.free ? 'Free Play · On' : 'Free Play · Off','travel',sim.free ? 'Restore goals and automatic story scenes' : 'Hide goals and stop automatic story scenes') + link('help', 'How to play', 'journal') + link('hint', 'Ask Athena for a hint', 'star') + homeward(s) + link('books', 'Books of the poem', 'lyre', 'Start from any part of the Odyssey') + (sim.history.length ? link('undo', 'Turn back time', 'undo', 'Undo the last thing you did') : '') +
         link('sound', 'Sound: ' + (settings.sound ? 'on' : 'off'), 'talk') + link('view', 'View: ' + (first ? 'through his eyes' : 'over his shoulder'), 'eye') + link('restart', 'Start again on the beach', 'restart') + '<a class="row" href="../../">' + icon('left') + '<span>Back to Arcade</span></a><small>' + (savedOK ? 'Progress saves automatically on this device.' : 'Saving unavailable.') + '</small>';
       break;
     case 'restart': body = para('This will erase your current voyage and its journal.') + link('new', 'Wake up on the beach', 'restart') + link('cancel', 'Keep playing', 'left'); break;
     case 'help':
       body = para('You’re Odysseus, home after twenty years and dressed as a beggar. 108 men are eating your food and courting your wife. What you do about it is up to you.') +
+        para('Use Interact with anyone nearby, or press G. Offer food, win a friend and ask them to follow. Turn on Free Play in the menu to open these actions first and pause story prompts.') +
+        para('Under Act, call out or toss a pebble in the direction you face. A turned head might give you time to steal. A witness can warn the owner.') +
         para('The lyre marks what Odysseus does in the Odyssey. Follow it and you’ll play the poem from the beach to the end. Do anything else whenever you like: “Back to Homer’s story” in the menu returns you to the moment you left it.') +
         (touch ? `<div class="keys"><b>Left thumb</b><span>Walk. Push right to the edge to run</span><b>Right thumb</b><span>Look around</span>${icon('act')}<span>Things you can do in this place</span>${icon('bow')}<span>Take out the bow or put it away</span>${icon('aim')}<span>Hold to draw, slide to aim, let go to shoot</span></div>` :
           '<div class="keys"><kbd>W A S D</kbd><span>Walk. Hold <b>Shift</b> to run, <b>Space</b> to jump</span><kbd>E</kbd><span>Speak or use</span><kbd>F</kbd><span>Things you can do in this place</span><kbd>B</kbd><span>Take out the bow or put it away</span><kbd>Mouse</kbd><span>Hold to draw, let go to shoot. Right button eases the string</span><kbd>V</kbd><span>Change the view</span><kbd>H</kbd><span>Hint</span><kbd>U</kbd><span>Turn back time</span></div>') +
@@ -493,6 +553,9 @@ function show(view, back = false) {
         body = bio(id) + (s.people[id].memory.map((m) => section(m.title) + para(m.mood + '. ' + m.quote)).join('') || para('No encounters yet.'));
       } else {
         if (cast[view]) body += bio(view);
+        if (meeting && sim.canMeet(sim.by[meeting]) && (view === meeting || view === 'suitors' && isSuitor(meeting) || view === 'kin' && groupOf(meeting) === 'kin') && !stack.includes('meet')) {
+          body += '<div class="social-link">' + link('meet','Interact with ' + displayName(s,meeting),'act',disposition(s,meeting) + ' · Gifts, favors, secrets and more') + '</div>';
+        }
         if (view === 'dog') body += `<div class="bio">${portrait('dog')}<div>Argos<small>Your hound</small></div></div>`;
         const desc = scene ? scene.text(s) :
           view === 'shoebox' ? (s.boxOpen ? 'Light-up sneakers. White laces, blue cloth, and fire trapped in the soles.' : 'A blue box with two golden wings on the lid. A thin line of light runs along the seam.') :
@@ -500,7 +563,7 @@ function show(view, back = false) {
           view === 'bow' ? 'Your great horn bow hangs on its old pegs above the feast. The quiver is beside it, full.' : view === 'chest' && (s.gift || s.bag.includes('pin')) ? 'Only the velvet lining remains.' : subjects[view];
         if (desc) body += para(desc);
         const list = options(view);
-        body += (['shrine', 'ship', 'orchard', 'gifts', 'altar', 'athena', 'cave', 'laertes', 'kin', 'swine'].includes(view) || scene || s.place !== 'hall' ? '' : seen) + (list || para('There is nothing more to do here.'));
+        body += (['shrine', 'ship', 'orchard', 'gifts', 'altar', 'athena', 'cave', 'laertes', 'kin', 'swine'].includes(view) || scene || s.place !== 'hall' ? '' : seen) + (list || (meeting ? '' : para('There is nothing more to do here.')));
         if (view === 'suitors' && !scene) body += link('act', 'Things you can do at the feast', 'wine');
       }
   }
@@ -510,6 +573,11 @@ function show(view, back = false) {
   $('#back').style.visibility = stack.length > 1 ? 'visible' : 'hidden';
   $('#content').innerHTML = body;
   if (!modal.open) { modal.showModal(); sound('page'); }
+  if (!touch) $('#content').querySelectorAll('button.row').forEach((button,i) => {
+    const key = button.querySelector('kbd');
+    if (key && i < 9) key.textContent = i + 1;
+    else if (key) key.remove();
+  });
   $('#content').scrollTop = 0;
   $('#close').focus({ preventScroll: true });
 }
@@ -524,6 +592,7 @@ document.addEventListener('click', (e) => {
   if (e.target === modal) return modal.close();
   const b = e.target.closest('button');
   if (!b || !sim) return;
+  if (b.dataset.tab) { category = b.dataset.tab; show('meet',true); return; }
   if (b.dataset.index != null) {
     const c = actions[b.dataset.index];
     if (c.id === 'packShoes' || c.id === 'wear' && !sim.state.bag.includes('sneakers')) sim.you.pitch = -0.24;
@@ -534,7 +603,11 @@ document.addEventListener('click', (e) => {
   if (b.dataset.ending != null) return showEnding();
   const view = b.dataset.view;
   if (!view) return;
-  if (view === 'undo') undo();
+  if (view === 'free') {
+    sim.free = !sim.free; save(); refresh(); modal.close();
+    note(sim.free ? 'Free Play · Choose your own path' : 'Story prompts restored');
+  }
+  else if (view === 'undo') undo();
   else if (view === 'rejoin') rejoin();
   else if (view === 'cancel') modal.close();
   else if (view === 'new') { modal.close(); newVoyage(); }
@@ -581,6 +654,16 @@ function drawFx(t, dt, eye) {
     R.sprite(x, y + 0.35, z, 1.5 * size, 1.5 * size, [0.22, 0.085, 0.02, 0]);
     if (d < 30 && Math.random() < dt * 3 * size) puff(x, y + 0.4, z, 0.5, [1, 0.55, 0.15], 0.018, 1.4, 1);
   }
+  const stone = sim.noise;
+  if (stone?.kind === 'pebble' && stone.delay > -0.55) {
+    const {x,y,z,from,delay} = stone;
+    const u = 1 - Math.max(0,delay)/0.45;
+    R.sprite(mix(from[0],x,u),mix(from[1],y+0.08,u)+3.8*u*(1-u),mix(from[2],z,u),0.09,0.09,[0.75,0.62,0.4,1],2);
+    if (delay <= 0) for (let i=0;i<10;i++) {
+      const r = -delay*1.8;
+      R.sprite(x+Math.cos(i*2.4)*r,y+0.08+r*(1-r)*0.5,z+Math.sin(i*2.4)*r,0.075,0.055,[0.8,0.71,0.43,1-r],2);
+    }
+  }
   for (const f of sim.flashes) {
     const a = 1 - (t - f.t) / 0.48;
     R.sprite(f.x,f.y,f.z,0.81*a,0.52*a,[0.92*a,0.22*a,0.016,0]);
@@ -597,7 +680,7 @@ function drawFx(t, dt, eye) {
       R.sprite(x+Math.cos(a)*0.45,y+h*2.4,z+Math.sin(a)*0.45,0.027,0.042,[0.93,0.69,0.29,0],2);
     }
   }
-  if (!sim.state.bag.includes('sneakers')) {
+  if (!sim.state.borrower && !sim.state.bag.includes('sneakers')) {
     const [x,y,z] = spots.shoebox, glow = 0.34 + 0.13*Math.sin(t*3);
     R.sprite(x,y+0.06,z,0.95,0.62,[glow,glow*0.53,0.11,0]);
     for (let i=0;i<6;i++) R.sprite(x+0.21*Math.sin(i*4+t),y+(i*0.47+t*0.43)%0.66,z+0.13*Math.cos(i),0.026,0.033,[1,0.74,0.24,0],2);
@@ -679,7 +762,7 @@ function frame(now) {
   if (sim.state.hour !== hourNow) { hourNow = sim.state.hour; R.setSky(SKIES[hourNow]); }
   const s = sim.state;
   R.shown.clear(); if (!s.hidden && !s.met || !s.hidden && s.hour === 0) R.shown.add('gifts'); if (!s.stored) R.shown.add('arms'); if (s.hour === 3 || s.hour === 5) R.shown.add('chair');
-  if (!s.bag.includes('sneakers')) {
+  if (!s.borrower && !s.bag.includes('sneakers')) {
     R.shown.add('shoebox');
     if (!s.boxOpen) R.shown.add('boxLid');
   }
@@ -744,7 +827,7 @@ function drawPeople(up, now, eye) {
     if (d > 95 || d > 3 && !R.sees([m.x - 1.4, m.y - 0.5, m.z - 1.4], [m.x + 1.4, m.y + 2.4, m.z + 1.4]) && d > 26) continue;
     if (m.look.dog) drawDog(R, m, t); else drawPerson(R, m);
   }
-  if (s.boxOpen && !s.bag.includes('sneakers')) {
+  if (s.boxOpen && !s.borrower && !s.bag.includes('sneakers')) {
     const [x,y,z] = spots.shoebox;
     for (const k of [-1,1]) R.add('sneaker',M.chain(M.move(x+k*0.115,y-0.076,z+0.055), M.scale(1.22)),sim.shoeRow);
   }

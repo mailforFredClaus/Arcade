@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {testSandbox} from './test-ithaca-sandbox.mjs';
 import {alive, broke, cast, choices, crowd, displayName, FLAME_CRY, goal, here, hint, hostile, miss, newGame, openBook, perish, play, places, present, rivals, rout, slain, strike, total, upgrade, whereIs, witnesses} from '../games/ithaca/world.js';
 import {BOOKS, HOMER, PICKS, SCENES, homerNext, scenes} from '../games/ithaca/story.js';
 import {AXES, HALL, START, build, floorAt, homes, placeAt, seats} from '../games/ithaca/island.js';
@@ -189,6 +190,7 @@ assert.ok(['bold','stand14','club17'].reduce((n,id) => { let q = {...newGame(),s
 
 // ---- the island ----
 build();
+if (part('sandbox')) testSandbox();
 assert.equal(seats.length,105);
 for (const book in BOOKS) for (const m of new Sim({state:openBook(+book)}).men) if (!m.gone && !m.dead) {
   assert.ok(m.y <= floorAt(m.home.x,m.home.z,HALL + 0.4,0) + 0.2,m.id + ' is off the ground');
@@ -424,4 +426,4 @@ if (part('poem')) {
   const again = start(JSON.parse(JSON.stringify({...sim.save(),fork:sim.fork})));
   assert.ok(again.sim.rejoin()); assert.equal(again.sim.state.strayed,null); assert.equal(homerNext(again.sim.state).id,'tap18');
 }
-console.log('Ithaca: the poem from end to end, every other way through it, witnesses, recognition, endings, Athena, light-up sneakers, the walk from the beach and the bow passed.');
+console.log('Ithaca: the poem from end to end, every other way through it, witnesses, recognition, endings, Athena, light-up sneakers, sandbox encounters, the walk from the beach and the bow passed.');
