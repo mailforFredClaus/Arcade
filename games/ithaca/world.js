@@ -1,6 +1,7 @@
 // The rules of the story, with no screen: who saw what, who knows you, who is
 // dead, and how it all ends. sim.js walks about in it; game.js shows it.
 // A turn is a deed or a journey. Looking at a person or opening a menu is free.
+import { groupOf, hostile, individual, interact, interactions, nameOf } from './sandbox.js';
 import { guise, PICKS, alive, cast, crowd, follow, couldBe, homerNext, inHomer, HOMER, isRival, left, rivals, scenes, slain, total, whereIs } from './story.js';
 export { alive, cast, crowd, isRival, left, rivals, slain, total, whereIs };
 export const names = {
@@ -56,8 +57,7 @@ export const items = {
   bow: ['Bow of Odysseus', 'Horn, wood and sinew. No other man here can bend it.', 'bow'],
 };
 export function displayName(s, id) {
-  if (id !== 'athena') return names[id];
-  return { shepherd: 'Young shepherd', mentor: 'Mentor', goddess: 'Athena' }[guise(s)];
+  return nameOf(s,id) || names[id];
 }
 export const FLAME_CRY = "“what manner of man are you that you can trod upon flame in this fashion? And yet it doesn't go out or diminish? Clearly you are some sorcerer, or a god in disguise?”";
 // Who is in a place now. The ones who only matter to their own scenes aren't
@@ -68,8 +68,10 @@ export const present = s => Object.keys(cast).filter(id => alive(s,id) && whereI
 const hall = ['penelope','son',...rivals];
 // Is there a feast going on? Not at night, and not once it's over.
 const party = s => (s.hour < 3 || s.hour === 4) && !s.broken;
-export const hostile = p => p.mood === 'Furious' || p.mood === 'Angry';
-export const uproar = s => hall.filter(id => alive(s,id) && hostile(s.people[id])).length >= 5;
+export { hostile };
+const angryGuests = s => Object.keys(s.people).filter(id =>
+  (hall.includes(id) || isRival(groupOf(id))) && alive(s,id) && hostile(s.people[id]));
+export const uproar = s => angryGuests(s).length >= 5;
 export function newGame() {
   const people = {};
   for (const id in cast) people[id] = { known:id === 'athena', mood:id === 'athena' ? 'Smiling' : isRival(id) ? 'Amused' : 'Watchful', memory:[] };
@@ -227,7 +229,7 @@ export function choices(s, topic) {
         if (alive(s,'eur')) add('deal','Hear Eurymachus’s offer','wine');
       }
       if (!s.exposed) add('declare','Declare yourself Odysseus','crown','Address the whole hall');
-      if (hall.some(id => hostile(p[id]))) add('sorry','Apologize to the hall','peace');
+      if (angryGuests(s).length) add('sorry','Apologize to the hall','peace');
       if (s.trick && alive(s,'son') && !s.exposed && !s.watch) add('signal','Signal Telemachus','eye','Draw every eye to the harbor for one move');
       if (has('wine') && !s.exposed) add('pour','Start a drinking game','wine','Distract the suitors for one move');
       if (!has('wine') && !s.exposed) add('wine','Fill a jug at the feast','wine');
@@ -241,7 +243,7 @@ export function choices(s, topic) {
       if (alive(s,'nurse')) add('wash','Let Eurycleia wash your feet','water');
     } else if (s.place === 'sea') add('rest','Lie low until the uproar fades','sun');
   }
-  if (topic === 'shoebox' && !has('sneakers')) {
+  if (topic === 'shoebox' && !s.borrower && !has('sneakers')) {
     if (!s.boxOpen) add('openBox','Lift the lid','inventory');
     else {
       add('wear','Put on the light-up sneakers','sneaker','Walk a few steps to light them up');
@@ -251,7 +253,7 @@ export function choices(s, topic) {
   if (topic === 'athena' && s.place !== 'beach') {
     if (guise(s) === 'mentor') add('unveil','“Mentor, why do you have Athena’s eyes?”','eye');
     add('wisdom','Ask for counsel','talk');
-    add('fireGift',has('sneakers') ? 'Ask about the strange shoes' : 'Ask what the tide brought in','sneaker');
+    add('fireGift',has('sneakers') || s.borrower ? 'Ask about the strange shoes' : 'Ask what the tide brought in','sneaker');
   }
   if (topic === 'gifts' && !s.hidden) add('gifts','Count your treasure','star');
   if (topic === 'orchard') add('orchard','Walk among the trees','yard');
@@ -327,8 +329,8 @@ export function play(previous, choice) {
   const event = {turn:s.turn++, place:s.place, title:label, text:'', reactions:[]};
   const say = text => event.text = text;
   function react(who, mood, quote, recognizes = false) {
-    const person = p[who];
     if (!alive(s,who)) return;
+    const person = individual(s,who);
     if (recognizes) person.known = true;
     person.mood = mood;
     const memory = {turn:event.turn, title:event.title, mood, quote};
@@ -336,6 +338,7 @@ export function play(previous, choice) {
     person.memory.length = Math.min(6, person.memory.length);
     const reaction = {who, ...memory};
     if (who === 'athena') reaction.speaker = displayName(s.met && !previous.met ? previous : s,who);
+    if (!cast[who]) reaction.speaker = displayName(s,who);
     event.reactions.push(reaction);
   }
   const whisper = (who, mood, quote, recognizes) => {
@@ -361,6 +364,7 @@ export function play(previous, choice) {
       suspect: n => s.suspicion = Math.max(0,s.suspicion + n),
       war: () => { openWar(s); for (const who of witnesses(s,{loud:true})) warCry(s,react,who); },
       hour: (h, place, spot, text) => {
+        s.company = {};
         s.hour = h; s.place = place; s.watch = null; s.hiddenBow = s.hiddenBow && h < 5;
         s.moved = [(s.moved?.[0] || 0) + 1, spot];
         for (const who of rivals) p[who].mood = 'Amused';
@@ -375,32 +379,45 @@ export function play(previous, choice) {
     }
   }
   function scandal(kind, brandish = false) {
-    const seen = witnesses(s, {target:kind === 'kiss' ? 'penelope' : null, loud:brandish});
-    const repeated = seen.filter(who => isRival(who) && hostile(p[who])).length >= 5;
+    const target = kind === 'kiss' ? 'penelope' : null;
+    const seen = choice.eyes && !brandish
+      ? [...new Set([...(target ? [target] : []), ...choice.eyes, ...(choice.heard || [])])].filter(who => who !== 'athena')
+      : witnesses(s, {target, loud:brandish});
+    const repeated = seen.filter(who => isRival(groupOf(who)) && hostile(individual(s,who))).length >= 5;
     const happy = kind === 'kiss';
     let angry = 0;
     for (const who of seen) {
-      if (p[who].known && !isRival(who) && !hostile(p[who])) {
-        react(who,'Loyal', happy ? (who === 'penelope' ? '“My love, I knew you would find me.”' : 'Your son smiles at his mother.') : '“That bow is yours by right.”');
-      } else if (p[who].known && isRival(who) && happy) {
+      const witness = individual(s,who), rival = isRival(groupOf(who));
+      if (witness.known && !rival && !hostile(witness)) {
+        react(who,'Loyal', happy ? (who === 'penelope' ? '“My love, I knew you would find me.”' : who === 'son' ? 'Your son smiles at his mother.' : 'Smiles at the reunion.') : '“That bow is yours by right.”');
+      } else if (witness.known && rival && happy) {
         react(who,'Uneasy','The king’s return is beyond doubt.');
       } else {
         angry++;
-        react(who,'Furious',outrage[kind][who]);
+        react(who,'Furious',outrage[kind][who] || (happy ? '“Step away from the queen!”' : '“That belongs to the king!”'));
       }
     }
     if (happy) {
       say((p.penelope.mood === 'Loyal' ? 'Penelope leans into your kiss.' : 'You kiss Penelope on the cheek. She recoils.') +
-        (angry === hall.length ? ' The whole hall erupts. Even your son stands against you!' :
+        (!choice.eyes && angry === hall.length ? ' The whole hall erupts. Even your son stands against you!' :
           angry ? ' Those who still see a beggar cry out in anger.' : ' For a moment the long years fall away.'));
     } else {
       s.hiddenBow = !seen.length;
       say(!seen.length ? 'While every head is turned, you slip the bow under your cloak. No one sees you take it.' :
-        angry === hall.length ? 'You snatch the bow from the wall. Penelope rises in fury. Your son and all 108 suitors shout you down!' :
+        !choice.eyes && angry === hall.length ? 'You snatch the bow from the wall. Penelope rises in fury. Your son and all 108 suitors shout you down!' :
         angry ? 'You take the bow. Angry voices call for you to put it back.' : 'You take up the familiar weight of the bow. Those watching give you a quiet nod.');
     }
+    if (choice.heard?.length) {
+      const caller = displayName(s,choice.caller);
+      say(event.text + ' ' + caller + ' raises the alarm.');
+      for (const r of event.reactions) if (choice.heard.includes(r.who)) {
+        const heard = 'Heard the warning from ' + caller + '. ';
+        r.heard = true;
+        r.quote = p[r.who].memory[0].quote = heard + r.quote;
+      }
+    }
     if (brandish) say('You sweep the cloak back to reveal the missing bow.' + (angry ? ' Shouts of “Thief!” shake the rafters.' : ' The hall falls quiet.'));
-    if (repeated && angry && !s.exposed) {
+    if (repeated && angry && !s.exposed && s.place === 'hall') {
       if (p.son.known && !hostile(p.son)) {
         say(event.text + ' Telemachus shields you from a flying stool. You need to calm the room.');
       } else finish('Cast out','One outrage too many. The suitors drag you to the shore. A fishing boat takes you into exile, with Ithaca fading in its wake.');
@@ -418,13 +435,17 @@ export function play(previous, choice) {
     say(proof + ' “I am Odysseus.” The hall falls silent. Call for peace, hear an offer or fight.');
   }
   function apologize() {
-    for (const who of witnesses(s,{loud:true})) if (hostile(p[who])) {
-      react(who, isRival(who) ? 'Wary' : loyal(who), isRival(who) ? '“Mind your place.”' : '“See that it ends here.”');
+    for (const who of choice.ears || witnesses(s,{loud:true})) if (p[who] && hostile(p[who])) {
+      react(who, isRival(groupOf(who)) ? 'Wary' : loyal(who), isRival(groupOf(who)) ? '“Mind your place.”' : '“See that it ends here.”');
     }
-    say('You bow your head and ask forgiveness. Slowly the men return to their seats. They will remember what you did.');
+    say(event.reactions.length ? 'You bow your head. Those who heard your apology lower their voices. They will remember what you did.' : 'Your apology finds no one here with a quarrel to settle.');
   }
   const pick = PICKS[id];
-  if (pick) runPick(pick);
+  if (choice.social) {
+    if (!interactions(s,choice.target).some(o => o.id === id && o.item === choice.item)) return previous;
+    interact(s,choice,event,react);
+  }
+  else if (pick) runPick(pick);
   else if (id in places) {
     s.place = id;
     event.place = id;
@@ -445,7 +466,7 @@ export function play(previous, choice) {
   } else switch (id) {
     case 'news': s.sang = true; say('He sings the wooden horse: the dark inside it, the smell of the others, and somebody’s teeth chattering. He has most of it wrong. You pull the hood down over your face, so that nobody sees what it does to you.'); break;
     case 'listen': say('An old man, in a patched tunic and a goatskin cap, digging round a tree that doesn’t need it. You’d know the back of that neck anywhere. You could call out. You find that you can’t, yet.'); break;
-    case 'gifts': say('Tripods, cauldrons, woven cloaks and gold. The Phaeacians left more here than you ever won at Troy.' + (has('sneakers') ? '' : ' A little way down the sand, a blue box glints in the sun.')); break;
+    case 'gifts': say('Tripods, cauldrons, woven cloaks and gold. The Phaeacians left more here than you ever won at Troy.' + (has('sneakers') || s.borrower ? '' : ' A little way down the sand, a blue box glints in the sun.')); break;
     case 'openBox':
       s.boxOpen = true;
       say('You lift the lid. Two shoes with white laces lie inside. You tap a heel against the box. It flares like a torch. The wood stays cool.');
@@ -466,11 +487,13 @@ export function play(previous, choice) {
     case 'firestep': {
       // A footfall is incidental. It never cuts a distraction short, advances
       // the poem or teaches anybody your name.
-      if (!s.wearing) return previous;
+      if (!s.wearing && !s.borrower) return previous;
       for (const who of choice.seen) {
-        if (!p[who] || p[who].sawFlame || who === 'athena' || !alive(s,who) ||
-            whereIs(s,who) !== s.place || s.watch?.ids.includes(who)) continue;
-        const anger = hostile(p[who]) && p[who].mood;
+        if (!cast[groupOf(who)] || who === 'athena' || who === s.borrower || !alive(s,who) ||
+            !choice.physical && whereIs(s,who) !== s.place || s.watch?.ids.includes(groupOf(who))) continue;
+        const viewer = individual(s,who);
+        if (viewer.sawFlame) continue;
+        const anger = hostile(viewer) && viewer.mood;
         p[who].sawFlame = true;
         react(who,'Afraid',FLAME_CRY);
         // A fright doesn't forgive an earlier offense.
@@ -479,7 +502,7 @@ export function play(previous, choice) {
       if (!event.reactions.length) return previous;
       const first = event.reactions[0].who;
       event.firestep = true;
-      say(names[first] + (crowd[first] > 1 ? ' recoil. ' : ' recoils. ') + FLAME_CRY);
+      say(displayName(s,first) + (crowd[first] > 1 ? ' recoil' : ' recoils') + (s.borrower ? ' from ' + displayName(s,s.borrower) : '') + '. ' + FLAME_CRY);
       return record(s,event);
     }
     case 'unveil':
@@ -494,7 +517,7 @@ export function play(previous, choice) {
       break;
     }
     case 'fireGift': {
-      const words = has('sneakers') ? '“Hephaestus made them for Hermes. He said he wanted to travel light.”' : '“A blue box on your beach, just downhill from the gold. Try the shoes. I have a wager with Hermes.”';
+      const words = has('sneakers') || s.borrower ? '“Hephaestus made them for Hermes. He said he wanted to travel light.”' : '“A blue box on your beach, just downhill from the gold. Try the shoes. I have a wager with Hermes.”';
       react('athena','Amused',words);
       say(words);
       break;
@@ -564,7 +587,7 @@ export function play(previous, choice) {
       say('Telemachus seats you by the fire. “It is my house. A guest may eat and drink here.”');
       whisper('son',loyal('son'),'“You have a place here.”'); break;
     case 'signal':
-      nextWatch = {ids:hall,description:'All eyes are on the harbor for one move.'};
+      nextWatch = {ids:present(s),description:'All eyes are on the harbor for one move.'};
       say('Telemachus points out to sea. Every face turns to the light. You have one unwatched move.'); break;
     case 'alarm':
       if (s.alarm || uproar(s)) {
@@ -572,14 +595,14 @@ export function play(previous, choice) {
         react('ant','Angry','“Try another trick.”');
       } else {
         s.alarm = true;
-        nextWatch = {ids:hall,description:'All eyes are on the harbor for one move.'};
+        nextWatch = {ids:present(s),description:'All eyes are on the harbor for one move.'};
         say('“Sails on the horizon!” Everyone turns toward the sea. You have one unwatched move before they catch on.');
       }
       break;
     case 'wine':
       s.bag.push('wine');
       say(s.invited || s.exposed ? 'You fill a jug with sweet red wine.' : 'You dip a jug into the mixing bowl. Antinous guards the best wine jealously.');
-      if (!s.invited && witnesses(s).includes('ant')) react('ant','Angry','“Who invited you to drink?”');
+      if (!s.invited && (choice.eyes || witnesses(s)).includes('ant')) react('ant','Angry','“Who invited you to drink?”');
       break;
     case 'pour':
       lose('wine');
@@ -933,6 +956,21 @@ export function openBook(book) {
   return s;
 }
 function record(s,event) {
+  if (s.company) for (const id of Object.keys(s.company)) {
+    if (s.war || s.foes.length || s.ending || !alive(s,id) || (s.vanished === s.hour && id === 'athena')) {
+      delete s.company[id];
+    } else if (!s.company[id].wait && hostile(s.people[id])) {
+      // A falling out stops a companion in their tracks, even miles from home.
+      s.company[id] = {wait:true,place:s.place};
+    }
+  }
+  if (s.borrower && (!alive(s,s.borrower) || !whereIs(s,groupOf(s.borrower)) || s.war || s.ending)) {
+    const owner = s.people[s.borrower];
+    owner.held = owner.held.filter(item => item !== 'sneakers');
+    s.borrower = null;
+    s.bag.push('sneakers');
+    event.text += ' The sneakers are back in your bag.';
+  }
   s.log.unshift(event);
   s.log.length = Math.min(60,s.log.length);
   return s;

@@ -50,6 +50,12 @@ export function guise(s) {
 
 // Where someone is at this hour, or null if they're nowhere to be found.
 export function whereIs(s, id) {
+  const order = s.company?.[id];
+  if (order) return order.wait ? order.place : s.place;
+  return stationPlace(s,id);
+}
+
+export function stationPlace(s, id) {
   const h = s.hour, set = s.morning && !s.done.goatherd;
   if (isRival(id)) return h === 3 || h > 4 || id === 'ant' && s.raided || s.leaving ? null : 'hall';
   switch (id) {

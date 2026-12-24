@@ -198,3 +198,16 @@ summary {cursor:pointer;font-weight:600}
 @media (prefers-reduced-motion:reduce) {
   *,*::after,*::before {animation:none!important}
 }
+
+/* Social encounters and the brief window after a diversion. */
+#focus {position:absolute;left:50%;translate:-50%;top:32%;font:600 13px DM,sans-serif;white-space:nowrap;background:#0b1220db;border:1px solid #d6b26888;color:var(--gold);border-radius:18px;padding:6px 14px;pointer-events:none}
+.touch.telling #focus,.firesteps.telling #focus {top:44%}
+.social-link {margin-bottom:14px}
+.social-link .row {border-color:#d6b26888;background:#68533244}
+.traits {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.traits span {border:1px solid #bcc9d244;border-radius:16px;padding:4px 10px;color:var(--soft);font-size:13px}
+.traits span:first-child {border-color:#d6b26888;color:var(--gold)}
+.verbs {display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:4px;background:#080f1c99;border-radius:9px;margin-bottom:12px}
+.verbs button {padding:10px 0;border-radius:6px;font:600 14px DM,sans-serif;color:var(--soft)}
+.verbs button[aria-pressed=true] {background:#e6c788;color:#142131}
+.verbs button:hover {box-shadow:inset 0 0 0 1px #d6b26888}
