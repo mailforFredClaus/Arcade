@@ -16,6 +16,8 @@ import { buildBones, drawBody, drawGear, chart, rank, worstHit } from './wipeout
 import { TrailMap } from './map.js';
 import { RESORTS } from '../resorts/index.js';
 import { STATES, PINS } from './usa.js';
+import { goalsFor, sayGoal, didGoal } from './goals.js';
+import { Tape, between, direct, shoot, recorder } from './cinema.js';
 import { conditions, skyOf, timeOf, sayWeather } from './weather.js';
 import { rush, hush, music, thud, crack, voice, slideOn, heat } from './sound.js';
 
@@ -40,13 +42,13 @@ const S = Object.assign({ res: {}, look: 'classic', been: ['gore', 'abasin', 'co
 S.opt = Object.assign({ sky: 'live', time: 'noon', metric: false, music: true, runs: 0 }, S.opt);
 S.falls = Object.assign({ top: [], bones: 0, n: 0 }, S.falls);
 const save = () => store.set('firstchair', S);
-const none = () => ({ trails: [], lifts: [], best: {}, stamps: [], lines: [] });
+const none = () => ({ trails: [], lifts: [], best: {}, stamps: [], lines: [], goals: [] });
 const mine = (id) => (S.res[id] ||= none()), seen = (id) => S.res[id] || none();
 const byId = Object.fromEntries(RESORTS.map((r) => [r.id, r]));
 const totals = () => {
-  let trails = 0, medalsN = 0, golds = 0, stamps = 0;
-  for (const r of Object.values(S.res)) { trails += r.trails.length; stamps += r.stamps.length; for (const b of Object.values(r.best)) { if (b.m) medalsN++; if (b.m === 3) golds++; } }
-  return { trails, medals: medalsN, golds, stamps, bones: S.falls.bones };
+  let trails = 0, medalsN = 0, golds = 0, stamps = 0, goals = 0;
+  for (const r of Object.values(S.res)) { trails += r.trails.length; stamps += r.stamps.length; goals += (r.goals || []).length; for (const b of Object.values(r.best)) { if (b.m) medalsN++; if (b.m === 3) golds++; } }
+  return { trails, medals: medalsN, golds, stamps, goals, bones: S.falls.bones };
 };
 const us = () => !S.opt.metric;
 const feet = (m) => (us() ? `${Math.round(m * 3.281).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`);
@@ -77,7 +79,7 @@ const ui = cards({
   relift: () => { ui.close(); const l = nearLift(); if (l) ride(l); else toMap(); },
   look: (el) => { S.look = el.dataset.id; save(); looks(); }, credits: () => { credits(); atTop(); }, settings: () => { options(); atTop(); }, moves: () => { movesCard(); atTop(); }, on: () => { ui.close(); paused = false; run.course = null; },
   mini: () => { S.opt.mini = S.opt.mini === false; save(); options(); }, units: () => { S.opt.metric = !S.opt.metric; save(); options(); refresh(); }, music: () => { S.opt.music = !S.opt.music; save(); options(); tune(); },
-  setting: () => tune(), cam: () => { flip(); resume(); }, rivals: () => { S.opt.rivals = S.opt.rivals === false; save(); options(); }, pain: () => { pain(); atTop(); }, meat: () => { S.opt.meat = S.opt.meat === false; save(); if (run) run.meat = S.opt.meat && !run.course; options(); },
+  setting: () => tune(), cam: () => { flip(); resume(); }, film: () => { resume(); watch(topClip); }, rivals: () => { S.opt.rivals = S.opt.rivals === false; save(); options(); }, pain: () => { pain(); atTop(); }, meat: () => { S.opt.meat = S.opt.meat === false; save(); if (run) run.meat = S.opt.meat && !run.course; options(); },
 });
 const atTop = () => { $('card').scrollTop = 0; };
 const tune = () => music(S.opt.music && settings.sound && (screen === 'ride' || screen === 'lift') && !paused);
@@ -190,7 +192,7 @@ function home() {
     <div class="facts"><div><b>${feet(r.top)}</b><span>summit</span></div><div><b>${feet(r.top - r.low)}</b><span>vertical</span></div><div><b>${r.lifts}</b><span>lifts</span></div>
     <div><b>${r.trails}</b><span>named trails</span></div><div><b>${us() ? Math.round(r.km * .621) : r.km}</b><span>${us() ? 'miles' : 'km'} of trail</span></div><div><b>${my.trails.length}</b><span>you've skied</span></div></div>
     <div class="mix">${r.mix.map((v, i) => `<i class="b${i}" style="flex:${v}"></i>`).join('')}</div><div class="mix-key">${r.mix.map((v, i) => `<span>${mark(i)} ${Math.round(v / n * 100)}%</span>`).join('')}</div>
-    ${stampRow(r)}<button class="go" id="enter">Ski ${esc(r.name)}</button><button class="been ${been ? 'on' : ''}" id="been">${been ? '♥ I\'ve skied here for real' : '♡ I\'ve skied here for real'}</button>`;
+    ${stampRow(r)}<div class="done-here"><i><i style="width:${(my.goals || []).length * 10}%"></i></i>${(my.goals || []).length} of 10 things to do here</div><button class="go" id="enter">Ski ${esc(r.name)}</button><button class="been ${been ? 'on' : ''}" id="been">${been ? '♥ I\'ve skied here for real' : '♡ I\'ve skied here for real'}</button>`;
   $('enter').onclick = () => { sfx('tap'); enter(r); };
   $('been').onclick = () => { sfx('tap'); S.been = been ? S.been.filter((x) => x !== r.id) : [...S.been, r.id]; save(); home(); };
   $('strip').innerHTML = order().map((o) => `<button data-id="${o.id}" style="--pic:url(pictures/${o.id}.webp)" class="${S.been.includes(o.id) ? 'mine' : ''} ${o === r ? 'on' : ''}"><b>${esc(o.name)}</b><span>${o.state} · ${seen(o.id).trails.length} of ${o.trails}</span></button>`).join('');
@@ -248,7 +250,7 @@ function light() {
 // ---- the trail map ---------------------------------------------------------------------------
 
 let tab = 'trails', picked = null;
-const TABS = [['trails', 'Trails'], ['lifts', 'Lifts'], ['lines', 'My lines'], ['stamps', 'Stamps']];
+const TABS = [['trails', 'Trails'], ['lifts', 'Lifts'], ['lines', 'My lines'], ['list', 'To do']];
 
 function leaveMap() { map?.close(); map = null; }
 
@@ -310,7 +312,8 @@ function panel() {
     h = mtn.lines.map((l) => item({ lift: l.id }, `<i class="mark" style="color:#e5372c">${l.kind === 'drag' ? '↗' : '⇈'}</i>`, l.name, null, `${my.lifts.includes(l.name) ? 'ridden · ' : ''}${feet(l.rise)}`)).join('');
   } else if (tab === 'lines') {
     h = my.lines.map((l, i) => item({ line: i }, '<i class="mark" style="color:#ff2d87">✎</i>', l.name, my.best[`line:${l.id}`], miles(lengthOf(l.p)))).join('') || '<div class="empty">Draw a line down the mountain with the S Pen and it becomes a race, with gates and medal times. The ones you keep are listed here.</div>';
-  } else h = STAMPS.map(([id, n, how, d]) => `<div class="goal"><div class="stamps" style="grid-template-columns:1fr"><i class="${my.stamps.includes(id) ? 'got' : ''}">${svg(d, 2.2)}</i></div><div><b>${n}</b><br><span>${how}</span></div></div>`).join('');
+  } else h = goals().map((g) => { const got = didIt(g), to = g.trail || g.lift; return `<${to ? 'button' : 'div'} class="todo ${got ? 'got' : ''}" data-goal="${g.id}"><i>${got ? TICK : ''}</i><div><b>${g.name}</b><span>${esc(sayGoal(g, pace, us() ? 'mph' : 'km/h'))}</span></div></${to ? 'button' : 'div'}>`; }).join('')
+    + '<h4 class="also">Stamps, at every resort</h4>' + STAMPS.map(([id, n, how, d]) => `<div class="goal"><div class="stamps" style="grid-template-columns:1fr"><i class="${my.stamps.includes(id) ? 'got' : ''}">${svg(d, 2.2)}</i></div><div><b>${n}</b><br><span>${how}</span></div></div>`).join('');
   $('list').innerHTML = h;
   detail();
 }
@@ -320,6 +323,15 @@ const item = (d, m, name, best, note) => {
 };
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { sfx('tap'); tab = b.dataset.tab; unpick(); } });
 $('list').addEventListener('click', (e) => {
+  const g = goals().find((q) => q.id === e.target.closest('button.todo')?.dataset.goal);
+  if (g) {
+    // Show where it is, and leave the list where it was.
+    const y = $('list').scrollTop;
+    sfx('tap');
+    if (g.trail) choose({ trail: mtn.named.get(g.trail) }, null, true); else choose({ lift: mtn.lines.find((l) => l.name === g.lift) }, null, true);
+    tab = 'list'; panel(); $('list').scrollTop = y;
+    return;
+  }
   const b = e.target.closest('.item');
   if (!b) return;
   sfx('tap');
@@ -374,10 +386,11 @@ function detail() {
     el.innerHTML = `${shut}<h3>Drop in here</h3><div class="sub">${feet(y)} up. A helicopter will see to it.</div><button class="go" style="width:100%" data-do="ski">Drop in</button>`;
     return;
   }
+  const todo = (k, v) => goals().filter((g) => g[k] === v && !didIt(g)).map((g) => `<div class="aim"><b>To do</b> ${esc(sayGoal(g, pace, us() ? 'mph' : 'km/h'))}</div>`).join('');
   if (p.lift) {
     const l = p.lift;
     el.innerHTML = `${shut}<h3>${esc(l.name)}</h3><div class="sub">${{ chair: `${l.seats}-seat chairlift`, gondola: 'Gondola', tram: 'Aerial tram', drag: 'Surface lift' }[l.kind]}${my.lifts.includes(l.name) ? ' · ridden' : ''}</div>
-      <div class="facts"><div><b>${miles(l.long)}</b><span>long</span></div><div><b>${feet(l.rise)}</b><span>up</span></div><div><b>${feet(l.towers[l.towers.length - 1].y + mtn.base)}</b><span>top</span></div></div><button class="go" style="width:100%" data-do="lift">Ride it</button>`;
+      <div class="facts"><div><b>${miles(l.long)}</b><span>long</span></div><div><b>${feet(l.rise)}</b><span>up</span></div><div><b>${feet(l.towers[l.towers.length - 1].y + mtn.base)}</b><span>top</span></div></div>${todo('lift', l.name)}<button class="go" style="width:100%" data-do="lift">Ride it</button>`;
     return;
   }
   const c = courseFor(p), line = p.trail ? p.trail.main.p : c.p, lv = p.trail ? p.trail.level : c.level, best = c && my.best[c.id];
@@ -386,7 +399,7 @@ function detail() {
   for (let i = 0, step = Math.max(1, Math.round(40 / (long / line.length))); i + step < h.length; i++) steep = Math.max(steep, Math.atan((h[i] - h[i + step]) / Math.max(20, lengthOf(line.slice(i, i + step + 1)))) * 57.3);
   const sub = p.trail ? `${LEVELS[lv].name}${p.trail.main.glade ? ' · glades' : ''}${p.trail.main.mogul ? ' · moguls' : ''}${my.trails.includes(p.trail.name) ? ' · skied' : ''}` : p.top ? esc(mtn.way.names.join(', ')) : `${LEVELS[lv].name} sort of steep`;
   el.innerHTML = `${shut}<h3>${p.trail ? mark(lv) + ' ' : ''}${esc(p.trail ? p.trail.name : p.top ? 'Top to bottom' : p.fresh ? 'Your line' : my.lines[p.line].name)}</h3><div class="sub">${sub}</div>
-    <div class="facts"><div><b>${miles(long)}</b><span>long</span></div><div><b>${feet(drop)}</b><span>drop</span></div><div><b>${Math.round(steep)}°</b><span>steepest</span></div></div>${hill(line)}
+    <div class="facts"><div><b>${miles(long)}</b><span>long</span></div><div><b>${feet(drop)}</b><span>drop</span></div><div><b>${Math.round(steep)}°</b><span>steepest</span></div></div>${hill(line)}${p.trail ? todo('trail', p.trail.name) : ''}
     ${c ? `<div class="medals" id="times">${c.par ? times(c, best) : 'Setting the medal times…'}</div>` : ''}
     <div class="two">${p.trail ? '<button class="go second" data-do="ski">Just ski</button>' : p.fresh ? '<button class="go plain" data-do="keep">Keep it</button>' : p.line !== undefined ? '<button class="go plain" data-do="bin">Delete</button>' : '<button class="go second" data-do="ski">Just ski</button>'}
     <button class="go" data-do="race" ${c ? '' : 'disabled'}>${c ? 'Race it' : 'Too flat to race'}</button></div>`;
@@ -423,7 +436,7 @@ function begin(opts) {
   leaveMap(); hold = null;
   $('over').getContext('2d').clearRect(0, 0, 9999, 9999);
   run = new Run(mtn, { npcs: opts.course ? 0 : 18, seed: (Math.random() * 1e9) | 0, ...opts });
-  lift = null; paused = false; acc = 0; shownScore = 0; upright(); spots.length = 0; run.meat = S.opt.meat !== false; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
+  lift = null; paused = false; acc = 0; shownScore = 0; stopFilm(); tape.clear(); reeled = clip = topClip = null; sofar = {}; hushed = false; upright(); spots.length = 0; run.meat = S.opt.meat !== false; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
   S.opt.runs++; save();
   show('ride'); tune();
   document.body.classList.toggle('racing', !!opts.course);
@@ -485,6 +498,26 @@ function stamp(id) {
   setTimeout(() => { sfx('goal'); toast(`${here.name} stamp: ${s[1]}`, 3000); }, 500);
 }
 
+// ---- things to do here ------------------------------------------------------------------------------
+
+const TICK = svg('<path d="M4 12.500l5.500 5.500L20 6.500"/>', 3);
+const goals = () => (mtn.goals ||= goalsFor(mtn)), didIt = (g) => (mine(here.id).goals ||= []).includes(g.id);
+let sofar = {}, aimed = null;
+function achieve(e) {
+  const my = mine(here.id);
+  for (const g of goals()) {
+    const st = sofar[g.id] ||= {};
+    if (didIt(g) || !didGoal(g, e, run, st)) continue;
+    my.goals.push(g.id); save();
+    const n = my.goals.length, all = n >= goals().length;
+    setTimeout(() => {
+      sfx(all ? 'anthem' : 'goal'); toast(all ? `That's everything at ${here.name}` : `${g.name}: done. ${n} of ${goals().length} at ${here.name}`, all ? 5000 : 3200);
+      if (all) confetti();
+    }, 900);
+    if (screen === 'ride') lesson();
+  }
+}
+
 // ---- hands: keyboard, S Pen, thumbs -----------------------------------------------------------------
 
 const held = new Set(), ctl = blank();
@@ -498,6 +531,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.code;
   if (ui.isOpen()) { if (paused && (k === 'KeyP' || k === 'Escape' || k === 'Space')) { e.preventDefault(); resume(); } else if (k === 'Enter' || k === 'KeyR') { const b = $('card').querySelector('[data-action="again"], .go'); if (b) { e.preventDefault(); b.click(); } } return; }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+  if (cine) { if (!e.repeat) { if (k === 'KeyR') { sfx('tap'); rewind(); } else if (['Space', 'Enter', 'Escape', 'KeyT', 'KeyP'].includes(k)) stopFilm(true); } return; }
   if (screen === 'ride') {
     inHand('keys');
     held.add(k);
@@ -506,6 +540,7 @@ window.addEventListener('keydown', (e) => {
     else if (k === 'KeyM') { sfx('tap'); toMap(); }
     else if (run?.lying && (k === 'Enter' || k === 'KeyR' || k === 'Space')) { if (k === 'KeyR') retry(); else if (run.fallT > run.lying + .6) run.getUp(); }
     else if (k === 'KeyV') flip();
+    else if (k === 'KeyT' && (clip || topClip)) watch(clip || topClip);
     else if (k === 'KeyR') again();
     else if (k === 'KeyE' && base) ride(base);
   } else if (screen === 'lift') { if (!e.repeat && (k === 'Space' || k === 'Enter')) offLift(); else if (k === 'KeyM' || k === 'Escape') toMap(); }
@@ -529,7 +564,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { hus
 const isSide = (e) => (e.buttons & 2) || (e.buttons & 32) || e.button === 5;
 canvas.addEventListener('pointerdown', (e) => {
   if (screen === 'lift') { offLift(); return; }
-  if (screen !== 'ride') return;
+  if (screen !== 'ride' || cine) return;
   e.preventDefault();
   if (e.pointerType === 'pen') {
     inHand('pen');
@@ -607,7 +642,7 @@ function keysHelp() {
   clearTimeout(keysHelp.t);
   $('lesson').classList.remove('show');
   if (S.opt.runs > 6) { el.classList.remove('show'); return lesson(); }
-  el.innerHTML = hand === 'keys' ? '<b>← →</b> turn, spin in the air<br><b>↑ ↓</b> tuck and brake, flip in the air<br><b>Space</b> hold and let go to jump, again to grab<br><b>Shift</b> boost<br><b>B</b> let go and wipe out<br><b>V</b> helmet cam<br><b>M</b> trail map<br><b>R</b> start again' : hand === 'pen' ? '<b>Hover</b> to steer, high to tuck, low to brake<br><b>Press</b> to crouch, lift to jump<br><b>In the air</b> press and drag to spin and flip<br><b>Side button</b> boost, grab in the air' : '<b>Left thumb</b> steer; up to tuck, down to brake<br><b>In the air</b> sideways to spin, up or down to flip<br><b>Jump</b> hold and let go; again in the air to grab';
+  el.innerHTML = hand === 'keys' ? '<b>← →</b> turn, spin in the air<br><b>↑ ↓</b> tuck and brake, flip in the air<br><b>Space</b> hold and let go to jump, again to grab<br><b>Shift</b> boost<br><b>B</b> let go and wipe out<br><b>V</b> helmet cam<br><b>T</b> replay a trick<br><b>M</b> trail map<br><b>R</b> start again' : hand === 'pen' ? '<b>Hover</b> to steer, high to tuck, low to brake<br><b>Press</b> to crouch, lift to jump<br><b>In the air</b> press and drag to spin and flip<br><b>Side button</b> boost, grab in the air' : '<b>Left thumb</b> steer; up to tuck, down to brake<br><b>In the air</b> sideways to spin, up or down to flip<br><b>Jump</b> hold and let go; again in the air to grab';
   el.classList.add('show');
   keysHelp.t = setTimeout(() => { el.classList.remove('show'); lesson(); }, 9000);
 }
@@ -628,11 +663,15 @@ const MOVES = [
   { id: 'chain', name: 'Chain three', say: () => 'Carve from one jump to the next to keep a chain going', why: 'Each trick in it is worth more', did: (e) => e.type === 'trick' && e.chain >= 3 && !e.turns },
   { id: 'fire', name: 'Catch fire', say: () => 'Get the boost right to the top with a chain of three going', why: 'Boost costs nothing while you burn', did: (e) => e.type === 'fire' },
 ];
-let lessonAt = 0;
+let lessonAt = 0, hushed = false;
 const learnt = () => S.opt.moves || (S.opt.moves = []);
 function lesson() {
   const el = $('lesson'), m = !run || run.course || screen !== 'ride' ? null : MOVES.find((x) => !learnt().includes(x.id));
-  el.classList.toggle('show', !!m);
+  // Once you know the moves: what there is to do on the trail you're on.
+  const g = !m && run && !run.course && screen === 'ride' && !hushed && goals().find((q) => q.trail && q.trail === run.on?.name && q.id !== 'win' && !didIt(q));
+  el.classList.toggle('show', !!m || !!g);
+  el.classList.toggle('aim', !!g);
+  if (g) el.innerHTML = `<b>${g.name}</b><span>${esc(sayGoal(g, pace, us() ? 'mph' : 'km/h'))}</span>`;
   el.classList.remove('done');
   if (m) el.innerHTML = `<b>${m.name}</b><span>${m.say()}</span>`;
 }
@@ -647,7 +686,7 @@ function teach(e) {
     clearTimeout(lessonAt); lessonAt = setTimeout(lesson, 3500);
   }
 }
-$('lesson').onclick = () => { sfx('tap'); S.opt.moves = MOVES.map((m) => m.id); save(); lesson(); notice('All the moves are in the pause menu', 2200); };
+$('lesson').onclick = () => { sfx('tap'); if ($('lesson').classList.contains('aim')) { hushed = true; return lesson(); } S.opt.moves = MOVES.map((m) => m.id); save(); lesson(); notice('All the moves are in the pause menu', 2200); };
 function movesCard() {
   ui.show(`<h2>Moves</h2><div class="moves">${MOVES.map((m) => `<div class="${learnt().includes(m.id) ? 'got' : ''}"><b>${m.name}</b><span>${m.say()}. ${m.why}.</span></div>`).join('')}</div><div class="actions"><button class="go wide" data-action="resume">Carry on</button></div>`);
 }
@@ -671,7 +710,7 @@ function pause() {
   paused = true; hush(); tune(); sfx('tap');
   ui.show(`<h2>${esc(here.name)}</h2>${run.course ? `<p>${esc(run.course.name)}, ${clock(run.course.clock)} so far</p>` : `<p>${run.score.toLocaleString()} points, top speed ${pace(run.top)} ${us() ? 'mph' : 'km/h'}</p>`}
     <div class="actions"><button class="go wide" data-action="resume">Carry on</button><button class="go second" data-action="again">${run.course ? 'Start again' : 'Back to the top'}</button><button class="go second" data-action="map">Trail map</button>
-    <button class="go plain" data-action="cam">${S.opt.helmet ? 'Camera behind you' : 'Helmet cam'}</button><button class="go plain" data-action="moves">Moves</button><button class="go plain" data-action="pain">Worst falls</button><button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
+    <button class="go plain" data-action="cam">${S.opt.helmet ? 'Camera behind you' : 'Helmet cam'}</button>${topClip ? '<button class="go plain" data-action="film">Replay best trick</button>' : ''}<button class="go plain" data-action="moves">Moves</button><button class="go plain" data-action="pain">Worst falls</button><button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
 }
 // From behind, or from inside the helmet.
 function flip() { S.opt.helmet = !S.opt.helmet; save(); sfx('tap'); inside = null; notice(S.opt.helmet ? 'Helmet cam' : 'Camera behind you', 1200); }
@@ -713,7 +752,7 @@ function portrait(l) {
   return portraits.get(l.id);
 }
 function looks() {
-  const word = { trails: 'trails skied', medals: 'medals', golds: 'gold medals', bones: 'broken bones' };
+  const word = { trails: 'trails skied', medals: 'medals', golds: 'gold medals', bones: 'broken bones', goals: 'to-dos done' };
   ui.show(`<h2>What to wear</h2><div class="looks">${LOOKS.map((l) => `<button data-action="look" data-id="${l.id}" class="${S.look === l.id ? 'on' : ''}" ${has(l) ? '' : 'disabled'}><canvas width="240" height="300"></canvas>${l.name}${has(l) ? '' : `<small>${l.need[1]} ${word[l.need[0]]}</small>`}</button>`).join('')}</div><div class="actions"><button class="go wide" data-action="close">Done</button></div>`);
   $('card').querySelectorAll('.looks canvas').forEach((c, i) => c.getContext('2d').drawImage(portrait(LOOKS[i]), 0, 0));
 }
@@ -735,7 +774,8 @@ const look = () => LOOKS.find((l) => l.id === S.look) || LOOKS[0];
 let base = null, baseT = 0;
 
 function happen(e) {
-  teach(e);
+  teach(e); reel(e);
+  if (e.type !== 'finish') achieve(e);
   const my = mine(here.id);
   switch (e.type) {
     case 'air': kick = 0; break;
@@ -766,6 +806,7 @@ function happen(e) {
       const t = e.t, n = mtn.named.get(t.name);
       $('signMark').innerHTML = mark(n.level); $('signName').textContent = t.name;
       $('signSub').textContent = `${LEVELS[n.level].name}${my.trails.includes(t.name) ? ', skied before' : ''}`; $('sign').style.opacity = 1;
+      if (!$('keys').classList.contains('show') && !$('lesson').classList.contains('done')) lesson();
       break;
     }
     case 'skied': if (!my.trails.includes(e.t.name)) { my.trails.push(e.t.name); save(); sfx('chime'); toast(`${e.t.name} skied: ${my.trails.length} of ${here.trails}`); if (my.trails.length >= 10) stamp('trails'); } break;
@@ -787,6 +828,7 @@ function nearestTrail() { let b = null, d = 1e9; for (const t of mtn.trails) for
 function finish(t) {
   const c = run.course, my = mine(here.id), was = my.best[c.id] || {}, m = medalFor(c.par, t), better = !was.t || t < was.t, score = run.score;
   sfx(m === 3 ? 'anthem' : m ? 'win' : 'chime');
+  achieve({ type: 'finish', medal: m });
   if (c.id !== 'line:new') {
     my.best[c.id] = { t: better ? Math.round(t * 100) / 100 : was.t, m: Math.max(m, was.m || 0) };
     if (better && trace) store.set(ghostKey(c.id), trace);
@@ -1057,6 +1099,7 @@ function remember(r) {
 function drawYou(r, p, k, dt) {
   const f = film[film.length - 1];
   document.body.classList.toggle('xray', r.down > 0 && r.t < xray);
+  if (r.down <= 0 && !paused) tape.add(r.t - DT + acc, p, r.fire > 0);
   if (r.down > 0) {
     if (f?.q && heavy()) { drawBody(stage, f.q, look(), { off: f.off, xray: f.x }); drawGear(stage, f.loose, look()); }
     else { drawBody(stage, r.body.p, look(), { off: r.body.off, xray: r.t < xray ? r.body.fall.limbs : null }); drawGear(stage, r.body.loose, look()); }
@@ -1102,6 +1145,7 @@ function keepFall(f) {
   if (heavy() && f.pts > 1500) { F.top.push({ p: f.pts, r: here.id, t: mtn.trailAt(run.x, run.z)?.name || '', w: run.why, b: f.limbs }); F.top.sort((a, b) => b.p - a.p); F.top.length = Math.min(8, F.top.length); }
   save();
   if (f.gear >= 7 && f.bones.length >= 5) stamp('ouch');
+  achieve({ type: 'fell', fall: f });
 }
 
 function verdict(f) {
@@ -1189,6 +1233,96 @@ function replay(r, dt, t) {
   return true;
 }
 
+// ---- watching a trick again --------------------------------------------------------------------
+
+const tape = new Tape();
+let reeled = null, clip = null, topClip = null, cine = null, leftAt = 0, railAt = 0, offerT = 0;
+
+// Notes when you left the ground and came down, so there's something to cut.
+function reel(e) {
+  if (e.type === 'air') leftAt = run.t;
+  else if (e.type === 'rail') railAt = run.t;
+  else if (e.type === 'crash' && reeled) reeled.until = Math.min(reeled.until, run.t);
+  else if (e.type === 'trick' && !e.turns) {
+    const a = e.rail ? railAt : leftAt, b = run.t;
+    if (b - a < .4 || b - a > 12 || (reeled && reeled.pts > e.pts)) return;
+    reeled = { name: e.name, pts: e.pts, rail: !!e.rail, a, b, since: a - 1.1, until: b + 1.25 };
+  }
+}
+function splice() {
+  if (offerT && clockT > offerT) { offerT = 0; document.body.classList.remove('offered'); }
+  if (!reeled || run.t < reeled.until) return;
+  const c = reeled, first = !topClip; reeled = null;
+  c.f = tape.cut(c.since, c.until);
+  if (c.f.length < 12 || c.f[0].t > c.a || c.f[c.f.length - 1].t < c.b) return;
+  clip = c;
+  const top = first || c.pts > topClip.pts;
+  if (top) topClip = c;
+  if (run.course || run.down > 0 || c.pts < (top ? 400 : 1200)) return;
+  $('offer').innerHTML = `${PLAY}<span><b>${esc(c.name)}</b>Watch it again${hand === 'keys' ? ' <kbd>T</kbd>' : ''}</span>`;
+  document.body.classList.add('offered'); offerT = clockT + 6;
+}
+const PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500l12 7.500-12 7.500z" fill="currentColor"/></svg>';
+$('offer').onclick = () => { if (clip) watch(clip); };
+
+function watch(c) {
+  if (cine || !run || screen !== 'ride' || !c) return;
+  sfx('tap');
+  paused = true; hush(); tune(); bits.length = 0; offerT = 0; document.body.classList.remove('offered');
+  c.film ||= direct(mtn, c.f, c.a, c.b, (x, z) => run.inHome(x, z, 1));
+  cine = { c, t: 0, i: 0, state: {}, rec: null };
+  $('cineName').textContent = c.name; $('cinePts').textContent = `${c.pts.toLocaleString()} points`;
+  $('cineSave').hidden = !recorder(canvas); $('cineSave').textContent = 'Save video'; $('cineSave').disabled = false;
+  for (const id of ['notice', 'callout', 'flash']) $(id).classList.remove('show');
+  document.body.classList.add('cine');
+  rewind();
+}
+function rewind() { cine.t = cine.c.film.from; cine.i = 0; cine.state = {}; bits.length = 0; }
+function stopFilm(back = false) {
+  if (!cine) return;
+  cine.rec?.drop(); cine = null; bits.length = 0; hush();
+  document.body.classList.remove('cine');
+  if (!back) return;
+  // Back where you were, with time picking up gently.
+  sfx('tap'); paused = false; ease = 0; held.clear(); resetHands(); last = performance.now(); tune();
+}
+$('cineOn').onclick = () => stopFilm(true);
+$('cineAgain').onclick = () => { sfx('tap'); rewind(); };
+$('cineSave').onclick = () => {
+  if (cine.rec) return;
+  const c = cine.c;
+  sfx('tap'); rewind(); $('cineSave').textContent = 'Filming…'; $('cineSave').disabled = $('cineAgain').disabled = true;
+  cine.rec = recorder(canvas).start((film, kind) => {
+    $('cineAgain').disabled = $('cineSave').disabled = false; $('cineSave').textContent = film ? 'Saved' : 'Save video';
+    if (!film) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(film); a.download = `${here.name} ${c.name}.${kind}`.toLowerCase().replace(/[^a-z0-9.]+/g, '-'); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    sfx('goal');
+  });
+};
+
+function cineFrame(dt, t) {
+  const C = cine, F = C.c.film, was = C.t, slow = F.slow(C.t);
+  C.t += dt * slow;
+  const passed = (x) => was < x && C.t >= x;
+  if (C.t > F.to) { if (C.rec) { C.rec.stop(); C.rec = null; } rewind(); }
+  const { p, i, lit } = between(C.c.f, C.t, C.i), sx = Math.sin(p.h), sz = Math.cos(p.h), step = dt * slow, ground = mtn.height(p.x, p.z), down = !p.air && !p.roll;
+  C.i = i;
+  const you = C.c.f[Math.min(i + 1, C.c.f.length - 1)], old = C.c.f[Math.max(0, i - 1)], gap = Math.max(.001, you.t - old.t), vx = (you.p.x - old.p.x) / gap, vy = (you.p.y - old.p.y) / gap, vz = (you.p.z - old.p.z) / gap;
+  drawSkier(stage, p, look());
+  if (passed(F.a)) sfx('hop');
+  if (passed(F.b)) { sfx('foot'); thud(.25); for (let n = 0; n < 46; n++) { const a = Math.random() * 6.3, s = Math.random() * 4.5; bits.push({ x: p.x, y: ground + .1, z: p.z, vx: vx * .55 + Math.sin(a) * s, vy: 1 + Math.random() * 3.4, vz: vz * .55 + Math.cos(a) * s, t: 0, life: .5 + Math.random() * .6, r: .1 + Math.random() * .24, k: 0, c: SPRAY }); } }
+  const beat = Math.min(6, step * 60);
+  if (down && p.v > 5) for (let n = Math.random(); n < beat * (1 + Math.abs(p.incl) * 9 + Math.abs(p.skew) * 5) && bits.length < 500; n++) bits.push({ x: p.x + (Math.random() - .5) * .6, y: ground + .08, z: p.z + (Math.random() - .5) * .6, vx: vx * .4 + (Math.random() - .5) * 2.4, vy: .5 + Math.random() * 1.9, vz: vz * .4 + (Math.random() - .5) * 2.4, t: 0, life: .35 + Math.random() * .5, r: .05 + Math.random() * .17, k: 0, c: SPRAY });
+  if (p.roll) for (let n = Math.random(); n < beat * 2 && bits.length < 500; n++) bits.push({ x: p.x, y: p.y + .03, z: p.z, vx: vx * .4 + (Math.random() - .5) * 3, vy: vy * .5 + Math.random() * 2.4, vz: vz * .4 + (Math.random() - .5) * 3, t: 0, life: .25 + Math.random() * .4, r: .04 + Math.random() * .05, k: 4, c: SPARK });
+  if (lit) for (let n = Math.random(); n < beat * 1.7 && bits.length < 560; n++) { const u = Math.random(), k = Math.random() < .5 ? -.17 : .17, b = .3 + Math.random() * .7; bits.push({ x: p.x - sx * b + sz * k, y: p.y + .06, z: p.z - sz * b - sx * k, vx: vx * .72 + Math.random() - .5, vy: vy * .6 + 1 + Math.random() * 1.8, vz: vz * .72 + Math.random() - .5, t: 0, life: .22 + Math.random() * .32, r: .1 + Math.random() * .15, k: 4, c: FLAME[u < .3 ? 0 : u < .7 ? 1 : 2] }); }
+  const view = shoot(mtn, F, C.t, p, C.state, dt, innerHeight > innerWidth);
+  strangers(run, view.eye, t);
+  stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
+  rush(p.v * .5, down ? Math.abs(p.incl) * .5 : 0, !down, false);
+  finishFrame({ ...view, you: [p.x, p.z], down: true, up: [0, 1, 0], focus: [p.x, p.y, p.z], lamp: { at: [p.x, p.y + 3, p.z], to: [0, -1, 0] } }, t, step);
+}
+
 // ---- every frame -------------------------------------------------------------------------------------------------
 
 function skierPose(r, k = 1, t = 0) {
@@ -1218,6 +1352,7 @@ function skierPose(r, k = 1, t = 0) {
 const pose = { tip: 0, bank: 0, skate: 0, incl: 0, rate: 0, was: 0, up: 0, plant: 0 };
 
 function rideFrame(dt, t) {
+  if (cine) return cineFrame(dt, t);
   // After a stop, time picks up gently, so you can see where you were.
   if (!paused && ease < 1) { ease = Math.min(1, ease + dt / 1.3); dt *= .15 + .85 * ease; }
   const r = run;
@@ -1243,6 +1378,7 @@ function rideFrame(dt, t) {
       if (trace && !r.course?.done && r.t * 10 % 1 < DT * 10 && trace.length < 4000) trace.push([+r.x.toFixed(1), +r.y.toFixed(1), +r.z.toFixed(1), +r.h.toFixed(2)]);
     }
     if (r.speed > 31.3) stamp('speed');
+    achieve({ type: 'tick' }); splice();
   }
   if (!paused) remember(r);
   if (r.lying && replay(r, dt, t)) return;
@@ -1336,7 +1472,7 @@ function finishFrame(view, t, dt) {
   resort?.draw((x, z, far, near) => { const dx = x - view.eye[0], dz = z - view.eye[2], q = Math.hypot(dx, dz); return q < far && (q < (near || 30) || (dx * d[0] + dz * d[2]) / l / q > .3) ? q + .01 : 0; }, t, stage.signs, stage.light.night || stage.time0 === 'morning', S.opt.crowd !== false);
   for (let i = bits.length - 1; i >= 0; i--) {
     const b = bits[i];
-    if (!paused) { b.t += dt; b.vy -= 5 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }
+    if (!paused || cine) { b.t += dt; b.vy -= 5 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }
     const f = b.t / b.life;
     if (f >= 1) { bits[i] = bits[bits.length - 1]; bits.pop(); continue; }
     stage.sprite(b.x, b.y, b.z, b.r * (b.k ? 1 : .7 + f * 1.8), b.c || WHITE, (1 - f) * (b.k ? 1 : .7), b.k);
@@ -1391,7 +1527,7 @@ function liftFrame(dt, t) {
   const L = lift, l = L.l, o = [0, 0, 0], ry = Math.atan2(l.dir[0], l.dir[1]), rx = -Math.cos(ry), rz = Math.sin(ry), side = l.kind === 'drag' ? 1.2 : 2.4;
   L.t += dt;
   L.at += dt * Math.max(l.speed * 1.5, l.long / 26) * Math.min(1, L.t / 1.2);
-  if (L.at > l.long - 6) { offLift(); return; }
+  if (L.at > l.long - 6) { achieve({ type: 'rode', name: l.name }); offLift(); return; }
   mtn.cable(l, L.at, o);
   const x = o[0] + rx * side, z = o[2] + rz * side, sway = .04 * Math.sin(t * 1.1), drag = l.kind === 'drag';
   const y = drag ? mtn.ground(x, z) : o[1];
@@ -1425,6 +1561,7 @@ function frame(now) {
   else if (screen === 'lift' && lift) liftFrame(dt, clockT);
   // If the tablet can't keep up, draw a little less sharply, then plainer.
   if (raw < 200) { slow += raw; frames++; }
+  if (cine?.rec) slow = frames = 0;
   if (frames >= 50) {
     const ms = slow / frames;
     slow = frames = 0;
@@ -1439,4 +1576,4 @@ registerOffline();
 document.fonts.load('600 18px "Barlow Condensed"').then(() => document.fonts.load('800 18px "Barlow Condensed"')).catch(() => {}).then(() => { show('home'); home(); $('wait').classList.add('off'); requestAnimationFrame(frame); });
 
 // For the tests, and for the curious.
-window.firstChair = { get run() { return run; }, get lift() { return lift; }, get map() { return map; }, get mtn() { return mtn; }, get screen() { return screen; }, stage, ctl, S, enter, ski, race, ride, toMap, courseFor, choose, get here() { return here; } };
+window.firstChair = { get run() { return run; }, get lift() { return lift; }, get map() { return map; }, get mtn() { return mtn; }, get screen() { return screen; }, stage, ctl, S, enter, ski, race, ride, toMap, courseFor, choose, get here() { return here; }, get cine() { return cine; }, goals, achieve };

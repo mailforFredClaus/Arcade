@@ -11,6 +11,8 @@ import { cpus } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { unpack } from '../games/first-chair/js/data.js';
 import { Mountain } from '../games/first-chair/js/mountain.js';
+import { goalsFor, sayGoal, didGoal } from '../games/first-chair/js/goals.js';
+import { Tape, between, direct, shoot } from '../games/first-chair/js/cinema.js';
 import { Run, blank, makeCourse, pilot, trial, medals, raceable } from '../games/first-chair/js/engine.js';
 import { RESORTS } from '../games/first-chair/resorts/index.js';
 
@@ -49,6 +51,21 @@ function check(id) {
   }
   need(shy <= m.rails.length * .06, `${shy} of ${m.rails.length} rails can't be got on to`);
   need(thrown <= m.rails.length * .04, `${thrown} of ${m.rails.length} rails can't be ridden`);
+
+  // Ten things to do, every one of them possible, and each ticked off by doing it.
+  const list = goalsFor(m), chores = new Set(list.map((g) => g.id));
+  need(list.length === 10 && chores.size === 10, `${list.length} things to do, ${chores.size} different`);
+  for (const g of list) {
+    const t = g.trail && m.named.get(g.trail), l = g.lift && m.lines.find((q) => q.name === g.lift), say = sayGoal(g, (v) => Math.round(v * 2.237), 'mph');
+    need(!/undefined|NaN/.test(say) && !(g.trail && !t) && !(g.lift && !l) && (t || l || g.id === 'fire' || g.id === 'score'), `a thing to do makes no sense: ${say}`);
+    if (g.id === 'win') need(raceable(t.main), `can't race ${g.trail}`);
+    if (g.id === 'rails') need(m.rails.filter((r) => r.t?.name === g.trail).length >= 2, `not enough to slide on ${g.trail}`);
+    if (g.id === 'cork') need(m.kickers.some((k) => m.trailAt(k.x, k.z)?.name === g.trail), `nothing to jump off on ${g.trail}`);
+    const on = t && { name: g.trail }, base = { on, fell: 0, down: 0, t: 0, speed: 5, fire: 0, score: 0, rank: 1, rivals: [], course: { id: g.trail } }, st = {}, tell = (e, more = {}) => didGoal(g, e, { ...base, ...more }, st), flip = { type: 'trick', name: 'Cork 720' }, slide = { type: 'trick', name: 'Log slide', rail: {}, clean: true };
+    need(!tell({ type: 'tick' }) && !tell({ type: 'trick', name: 'Backflip' }), `${g.id} done by doing nothing`);
+    const done = { steep: () => tell({ type: 'skied', t: on }) && !tell({ type: 'skied', t: on }, { fell: 1 }), trees: () => tell({ type: 'skied', t: on }), win: () => tell({ type: 'finish' }) && !tell({ type: 'finish' }, { rank: 2 }), cork: () => tell(flip) && !didGoal(g, flip, { ...base, on: { name: '?' } }, {}), rails: () => !tell(slide) && tell(slide), turns: () => tell({ type: 'carve', links: 10 }) && !tell({ type: 'carve', links: 9 }), speed: () => tell({ type: 'tick' }, { speed: 25 }), lift: () => tell({ type: 'rode', name: g.lift }), crowd: () => tell({ type: 'fell', fall: { crowd: g.lift, marks: '6.5' } }) && !tell({ type: 'fell', fall: { crowd: g.lift, marks: '5.5' } }), fire: () => !tell({ type: 'fire' }, { t: 4, fire: 9 }) && tell({ type: 'tick' }, { t: 25, fire: 2 }) && !tell({ type: 'tick' }, { t: 25 }), score: () => tell({ type: 'tick' }, { score: 15000 }) }[g.id]();
+    need(done, `${g.id} doesn't tick off when it's done`);
+  }
 
   let n = 0, falls = 0, missed = 0, gates = 0, slow = 0;
   const stuck = [];
@@ -160,6 +177,19 @@ function moves() {
   for (let i = 0; i < 120 * 12; i++) { bowl.step(blank()); over = Math.max(over, pins.filter((n) => n.body).length); }
   if (!(bowl.down > 0) || over < 2) bad.push(`${over} of three people knocked over`);
   if (pins.some((n) => n.body || n.down || !Number.isFinite(n.x + n.y + n.z))) bad.push('somebody never got back up');
+  // Watching a jump again: the cameras stand on the snow, not in it, one always
+  // has the picture, and you're never on top of it.
+  {
+    const k = m.kickers[0], q = new Run(m, { x: k.x - k.sx * 12, z: k.z - k.sz * 12, face: Math.atan2(k.sx, k.sz) }), g = m.slope(q.x, q.z, [0, 0]), tape = new Tape(); q.vx = k.sx * 17; q.vz = k.sz * 17; q.vy = q.vx * g[0] + q.vz * g[1];
+    let a = 0, b = 0;
+    for (let i = 0; i < 1200 && !(b && q.t > b + 1); i++) { q.step(blank()); if (i % 2) tape.add(q.t, { x: q.x, y: q.y, z: q.z, h: q.h, spin: 0, flip: 0 }, false); if (q.air && !a) a = q.t; if (a && !q.air && !b) b = q.t; }
+    const film = direct(m, tape.cut(0, 99), a, b), st = {};
+    if (!(b > a) || film.shots.length < 2) bad.push('nothing to watch again');
+    for (let t = film.from; t < film.to; t += .05) {
+      const { p } = between(tape.f, t), v = shoot(m, film, t, p, st, .05, false), far = Math.hypot(v.eye[0] - p.x, v.eye[1] - p.y - 1, v.eye[2] - p.z);
+      if (v.eye[1] < m.height(v.eye[0], v.eye[2]) + .3 || far < 1.6 || !(v.fov > .2 && v.fov < 1.4)) { bad.push(`bad camera at ${t.toFixed(2)}: ${far.toFixed(1)} m off, ${v.fov}`); break; }
+    }
+  }
   // A flip with a spin in it has a name of its own.
   const air = fresh(); air.airT = 1;
   for (const [half, turns, name] of [[2, 1, 'Cork 720'], [1, 1, 'Rodeo 540'], [-1, -1, 'Misty 540'], [2, 2, 'Double cork 1080'], [3, 0, '540'], [0, 1, 'Backflip']]) { const got = air.named(half, turns, 1).parts.join(' + '); if (got !== name) bad.push(`${name} came out as ${got}`); }
