@@ -31,6 +31,7 @@ const paths = {
   jump:'M12 20V5M5 11l7-7 7 7M5 21h14',
   undo:'M9 4 2 10l7 6M3 10h12q10 0 5 10',
   restart:'M3 4v6h6M3 10a9 9 0 1 1 1 7',
+  lyre:'M7 4C2 6 2 13 7 17q5 4 10 0c5-4 5-11 0-13M6 6h12M10 6v12m4-12v12M9 21h6',
   scroll:'M6 21h12V7a2 2 0 0 1 4 0V4H7a3 3 0 0 0-3 3v11H2q0 3 4 3Zm2-12h6m-6 5h6',
 };
 paths.sea = paths.ship;

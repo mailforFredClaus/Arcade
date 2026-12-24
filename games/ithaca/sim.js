@@ -3,14 +3,17 @@
 // itself (who knows, who's angry, how it ends) lives in world.js; this file
 // asks it what things mean and makes people behave accordingly. No screen.
 
-import { YARD, HALL, AXES, START, homes, seats, spots, landmarks, floorAt, ground, push, trace, placeAt, random } from './island.js';
-import { cast, choices, crowd, goal, hostile, alive, slain, isRival, newGame, play, strike, miss, broke, perish } from './world.js';
-import { HIP, LOOKS, POSES, archer, gait, joints, settle, suitorLook } from './people.js';
+import { YARD, HALL, AXES, START, homes, seats, spots, landmarks, stations, kinHomes, arrivals, floorAt, ground, push, trace, placeAt, random } from './island.js';
+import { cast, choices, crowd, goal, hostile, alive, slain, isRival, newGame, play, strike, miss, broke, perish, rout, whereIs } from './world.js';
+import { scenes } from './story.js';
+import { HIP, LOOKS, POSES, archer, gait, joints, kinLook, settle, suitorLook } from './people.js';
 
 const G = 9.8, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), TAU = Math.PI * 2;
 const wrap = (a) => a - TAU * Math.round(a / TAU);
 const toward = (a, b, k) => a + wrap(b - a) * k;
-const HP = { penelope: 60, son: 100, ant: 90, eur: 70, amph: 70, nurse: 50, swine: 70, cattle: 90, dog: 40 };
+const HP = { penelope: 60, son: 100, ant: 90, eur: 70, amph: 70, nurse: 50, swine: 70, cattle: 90, dog: 40, goat: 80, irus: 80, maid: 50, seer: 60, bard: 50, laertes: 90, kin1: 110 };
+const HERDS = ['swine', 'cattle'], hallish = (x, z) => x > -21 && x < 35 && z < 0 && z > -49;
+const floorNear = (x, z) => floorAt(x, z, hallish(x, z) ? HALL + 0.5 : 30);
 const ARMS = { fists: [1.15, 5], knife: [1.35, 8], spear: [2.15, 11] }; // reach, and harm done
 const PEACE = ['An oath in Ithaca', 'The price of mercy'];
 export const WAKE = 10.5; // how long it takes to wake up and get to your feet
@@ -36,42 +39,58 @@ export class Sim {
     this.arrows = [];
     this.men = [];
     const add = (id, group, look, home) => {
-      const y = home.table !== undefined ? HALL : floorAt(home.x, home.z, (home.z < -5 && home.z > -48 ? HALL : 30) + 0.5) + (id === 'dog' ? 0.19 : 0);
-      this.men.push({ id, group, look, home: { ...home, y }, x: home.x, y, z: home.z, yaw: home.yaw, j: joints(), q: this.r() * 40, who: this.men.length + 1, mode: 'home', pace: 0, stride: 0, wait: 0, cool: 0, swing: 0, hp: 60, flat: false, sitting: home.sit, arms: 'fists', out: 0 });
+      this.men.push({ id, group, look, base: home, home: { ...home }, x: home.x, y: 0, z: home.z, yaw: home.yaw, j: joints(), q: this.r() * 40, who: this.men.length + 1, mode: 'home', pace: 0, stride: 0, wait: 0, cool: 0, swing: 0, hp: 60, flat: false, sitting: home.sit, arms: 'fists', out: 0 });
     };
-    for (const id of [...Object.keys(cast).filter((c) => homes[c]), 'dog']) add(id, id, LOOKS[id], homes[id]);
+    for (const id in homes) add(id, id.startsWith('hound') ? 'hound' : id, LOOKS[id] || LOOKS.hound, homes[id]);
     const r = random(12), n = {};
     for (const s of seats) { n[s.group] = (n[s.group] || 0) + 1; add(s.group + n[s.group], s.group, suitorLook(s.group, n[s.group], r), s); }
+    kinHomes.forEach((h, i) => add('kin' + (i + 1), 'kin', kinLook(i, r), h));
     this.by = Object.fromEntries(this.men.map((m) => [m.id, m]));
-    this.props = this.men.length + 1; this.owlRow = this.props + 1; this.kingRow = this.props + 2;
+    this.props = this.men.length + 1; this.owlRow = this.props + 1; this.kingRow = this.props + 2; this.gullRow = this.props + 3;
     this.grid();
     this.load(saved);
   }
   // A row of colours for each person: Odysseus first, the odds and ends last.
-  palette() { return [LOOKS.beggar.row, ...this.men.map((m) => m.look.row), LOOKS.props.row, LOOKS.owl.row, LOOKS.king.row]; }
+  palette() { return [LOOKS.beggar.row, ...this.men.map((m) => m.look.row), LOOKS.props.row, LOOKS.owl.row, LOOKS.king.row, LOOKS.gull.row]; }
+
+  // Where someone belongs at this point in the story: a spot to be in, or null.
+  station(m) {
+    const s = this.state, at = whereIs(s, m.group);
+    if (!at) return null;
+    if (m.group === 'swine' && at === 'road') { const p = this.you, k = p.x > 0 ? -1 : 1; return { x: p.x + Math.cos(p.yaw) * 1.5 * k - Math.sin(p.yaw) * 0.9, z: p.z + Math.sin(p.yaw) * 1.5 * k + Math.cos(p.yaw) * 0.9, yaw: p.yaw, sit: 0, key: 'road' }; }
+    const q = stations[m.id], key = q?.[at + s.hour] ? at + s.hour : q?.[at] ? at : 'base';
+    return { sit: 0, ...(key === 'base' ? m.base : q[key]), key };
+  }
+  settleIn(m, h, now) {
+    const y = h.table !== undefined ? HALL : floorNear(h.x, h.z) + (m.id === 'dog' ? 0.19 : 0);
+    m.home = { ...h, y };
+    if (now) { Object.assign(m, { x: h.x, y, z: h.z, yaw: h.yaw, sitting: h.sit, mode: 'home', pace: 0, wait: 0, swing: 0, flinch: 0, arms: 'fists', out: 0 }); settle(m.j, this.want(m), 1); } else m.sitting = 0;
+  }
 
   // Puts everyone where the story says they are. saved: { state, x, z, yaw, wake }.
   load(saved) {
     this.state = saved?.state || newGame();
+    this.fork = saved?.fork || null; this.moved = this.state.moved?.[0] || 0; this.shown = {}; this.hush = 2; this.battle = 0; this.kin = 0; this.spears = false;
     const s = saved && Number.isFinite(saved.x) ? saved : START;
     this.you = { x: s.x, z: s.z, y: 0, vy: 0, yaw: s.yaw || 0, pitch: 0, face: s.yaw || 0, hp: 100, calm: 9, draw: 0, bow: !!saved?.bow && this.armed, aiming: 0, stride: 0, pace: 0, j: joints(), look: LOOKS.beggar, who: 0, hold: null, dead: false, shake: 0, loosed: 0, air: 0 };
-    this.you.y = floorAt(this.you.x, this.you.z, this.you.x > -21 && this.you.x < 35 && this.you.z < 0 && this.you.z > -49 ? HALL + 0.5 : 14);
+    this.you.y = floorAt(this.you.x, this.you.z, hallish(this.you.x, this.you.z) ? HALL + 0.5 : 14);
     this.wake = saved && saved.wake !== undefined ? saved.wake : saved ? WAKE : 0;
     if (this.wake < WAKE) { this.you.face = this.you.yaw = START.yaw; settle(this.you.j, POSES.washed(0), 1); }
     this.arrows = [];
-    this.owl = null; this.battle = 0; this.watchFor = this.state.watch ? 12 : 0; this.leaving = 0; this.over = !!this.state.ending;
+    this.owl = null; this.watchFor = this.state.watch ? 12 : 0; this.leaving = 0; this.over = !!this.state.ending;
     for (const m of this.men) {
-      Object.assign(m, { x: m.home.x, y: m.home.y, z: m.home.z, yaw: m.home.yaw, mode: 'home', flat: false, dead: false, gone: false, sitting: m.home.sit, hp: HP[m.id] || 60, arms: 'fists', pace: 0, wait: 0, swing: 0, cool: 0, flinch: 0, hold: undefined, pose: null, happy: false });
+      Object.assign(m, { mode: 'home', flat: false, dead: false, gone: false, away: false, hp: HP[m.id] || 60, arms: 'fists', cool: 0, hold: undefined, happy: false, key: null });
       const spot = this.state.dead[m.id];
-      if (spot) this.lay(m, spot === true ? {} : spot);
-      settle(m.j, this.want(m), 1);
+      this.settleIn(m, m.base, true);
+      if (spot) { this.lay(m, spot === true ? { fall: m.id === 'irus' ? 'dead2' : 'dead0', ...(m.id === 'irus' ? stations.irus.yard : {}) } : spot); settle(m.j, this.want(m), 1); }
     }
-    if (this.state.met) this.by.athena.gone = true;
     this.sync(true);
     this.place = this.state.place;
     this.settling = 0;
   }
   save() { const y = this.you; return { state: this.state, x: +y.x.toFixed(2), z: +y.z.toFixed(2), yaw: +y.yaw.toFixed(3), bow: y.bow, wake: Math.min(WAKE, this.wake) }; }
+  // Back to the last moment when the story was still Homer's.
+  rejoin() { if (!this.fork) return false; this.history = []; this.load(this.fork); this.tell('undo'); return true; }
   get armed() { return this.state.bag.includes('bow'); }
   get awake() { return this.wake >= WAKE; }
   get fighting() { return this.state.foes.length > 0 && !this.over; }
@@ -88,7 +107,7 @@ export class Sim {
   undo() {
     const s = this.history.pop();
     if (!s) return false;
-    this.load(s);
+    this.load({ ...s, fork: s.state.strayed ? this.fork : null });
     this.tell('undo');
     return true;
   }
@@ -99,14 +118,25 @@ export class Sim {
     this.set(play(this.state, choice));
     if (this.state.watch) this.watchFor = 14;
     if (!had && this.armed) this.you.bow = !this.state.hiddenBow;
-    if (['where', 'lie'].includes(choice.id)) this.leaving = 7;
+    if (['counsel', 'bold'].includes(choice.id)) this.leaving = 7;
     if (choice.id === 'brandish') this.you.bow = true;
     if (['return', 'rest'].includes(choice.id)) this.you.bow = false;
   }
   set(state, quiet = false) {
     const event = state.log[0], fresh = event !== this.state.log[0];
+    if (state.strayed && !this.state.strayed && this.history.length) this.fork = this.history.at(-1);
     this.state = state;
-    this.sync();
+    const moved = state.moved && state.moved[0] !== this.moved;
+    if (moved) { // the hours go by, and you're somewhere else
+      const p = this.you, to = arrivals[state.moved[1]];
+      this.moved = state.moved[0];
+      Object.assign(p, { x: to.x, z: to.z, yaw: to.yaw, face: to.yaw, pitch: 0, vx: 0, vz: 0, vy: 0, air: 0, draw: 0, aiming: 0, bow: false, hp: 100 });
+      p.y = floorNear(to.x, to.z);
+      this.arrows = []; this.shown = {}; this.battle = 0; this.place = state.place; this.settling = 0;
+      this.tell('hour', state.hour);
+    }
+    if (fresh) this.hush = Math.max(this.hush, quiet ? 0.5 : Math.min(7.5, 2 + event.text.length * 0.022));
+    this.sync(moved);
     if (fresh && !quiet) this.tell('story', event);
     if (state.ending && !this.over) { this.over = true; this.tell('end', event); }
   }
@@ -114,15 +144,24 @@ export class Sim {
 
   // Moves people from what they were doing to what the story now has them do.
   sync(cold = false) {
-    const s = this.state, war = s.foes.includes('suitors');
+    const s = this.state, war = s.foes.includes('suitors'), raid = s.foes.includes('kin');
     if (war && !this.battle) {
       this.battle = 0.01;
       const men = this.men.filter((m) => isRival(m.group) && !m.dead && !this.pledged(m));
-      this.nerve = Math.max(10, Math.ceil(men.length * 0.28)) + slain(s);
+      this.nerve = Math.max(10, Math.ceil(men.length * (0.28 - this.favor * 0.005))) + slain(s);
       if (!cold) this.tell('war');
     }
     for (const m of this.men) {
-      if (m.dead || m.gone) continue;
+      if (m.dead) { m.gone = !!s.clean && hallish(m.x, m.z); continue; }
+      if (s.dead[m.id] === true && !cold) { this.lay(m, { fall: m.id === 'irus' ? 'dead0' : 'dead2' }); continue; }
+      const men = isRival(m.group);
+      if (men && s.massacre) { if (s.clean) m.gone = true; else { this.lay(m, { fall: ['dead0', 'dead1', 'dead2'][Math.floor(m.q) % 3], sit: 0 }); if (cold) settle(m.j, this.want(m), 1); } continue; }
+      if (men && s.leaving && !cold && !m.gone) { m.mode = 'flee'; continue; }
+      const h = this.station(m);
+      if (!h) { if (cold || m.group !== 'athena' && Math.hypot(m.x - this.you.x, m.z - this.you.z) > 6 || m.group === 'son') { m.gone = m.away = true; } else if (m.group !== 'athena') m.mode = 'leave'; if (cold && m.group === 'athena') m.gone = m.away = true; m.key = null; continue; }
+      if (m.away) { m.gone = m.away = false; m.key = null; }
+      if (m.gone) continue;
+      if (m.key !== h.key || cold) { const near = Math.hypot(m.x - this.you.x, m.z - this.you.z) < 25 && Math.hypot(h.x - m.x, h.z - m.z) < 25; this.settleIn(m, h, cold || m.key === null || !near); m.key = h.key; if (m.id === 'irus' && s.irus) settle(m.j, this.want(m), cold ? 1 : 0); }
       const mad = m.id !== 'dog' && s.people[m.group] && hostile(s.people[m.group]) && !isKind(s, m.group);
       let mode = m.mode;
       if (s.ending && isRival(m.group) && !this.you.dead && (s.broken || PEACE.includes(s.ending))) {
@@ -130,7 +169,13 @@ export class Sim {
         if (cold) { m.gone = true; continue; }
         mode = m.mode === 'flee' ? 'flee' : s.broken ? 'yield' : 'flee';
         if (mode !== m.mode) m.knelt = 0;
-      } else if (s.broken) mode = isRival(m.group) ? 'yield' : 'home';
+      } else if (s.broken && isRival(m.group)) mode = 'yield';
+      else if (m.group === 'hound') mode = 'home';
+      else if (raid && m.group === 'kin') mode = ['foe', 'dread'].includes(m.mode) ? m.mode : 'dread';
+      else if (m.group === 'kin') mode = s.routed ? 'flee' : 'home';
+      else if (raid && ['son', 'laertes', ...HERDS].includes(m.id)) mode = 'ally';
+      else if (war && HERDS.includes(m.id) && s.people[m.id].known && !s.foes.includes(m.id)) mode = 'ally';
+      else if (war && ['goat', 'irus', 'maid', 'bard', 'seer'].includes(m.id)) mode = 'cower';
       else if (s.foes.includes(m.id)) mode = 'foe';
       else if (isRival(m.group) && war) mode = this.pledged(m) ? 'flee' : ['foe', 'dread'].includes(m.mode) ? m.mode : 'dread';
       else if (m.id === 'son' && war) mode = s.people.son.known ? 'ally' : 'alert';
@@ -141,10 +186,14 @@ export class Sim {
         m.mode = mode;
         m.wait = cold ? 0 : isRival(m.group) ? 0.2 + this.r() * 1.5 : 0.25;
         if (m.id === 'son' && (mode === 'foe' || mode === 'ally')) m.arms = 'spear';
-        if (m.id === 'cattle' && mode === 'foe') m.arms = 'knife';
+        if (m.id === 'cattle' && (mode === 'foe' || mode === 'ally')) m.arms = 'knife';
+        if (['swine', 'laertes'].includes(m.id) && mode === 'ally') m.arms = 'spear';
+        if (m.group === 'kin' && mode === 'dread') m.arms = m.q % 1 < 0.55 ? 'spear' : 'knife';
+        if (mode === 'home') m.arms = 'fists';
       }
     }
   }
+  get favor() { return clamp(this.state.favor || 0, 0, 10); }
   pledged(m) { return this.state.pact && (m.group === 'dul' || m.group === 'amph'); }
 
   // ---- a moment ----
@@ -160,6 +209,8 @@ export class Sim {
       if (this.awake) this.tell('awake');
     } else this.walk(dt, input);
     if (this.battle && this.state.foes.includes('suitors')) this.direct(dt);
+    if (this.state.foes.includes('kin')) this.lastStand(dt);
+    if (this.awake && !this.you.dead) this.prompt(dt);
     if (this.fighting && this.time > (this.flowAt || 0)) { this.flowAt = this.time + 0.3; this.flow(); }
     for (const m of this.men) if (!m.gone) this.live(m, dt);
     this.fly(dt);
@@ -173,6 +224,40 @@ export class Sim {
     a.gone = true;
     this.owl = { x: a.x, y: a.y + 1.2, z: a.z, t: 0 };
     this.tell('owl', this.owl);
+  }
+
+  // Some things don't wait to be asked.
+  prompt(dt) {
+    this.hush -= dt;
+    if (this.hush > 0 || this.over || this.you.draw > 0 || this.state.place !== placeAt(this.you.x, this.you.z) && this.state.place !== 'road') return;
+    for (const q of scenes(this.state)) {
+      if (!q.auto || this.time < (this.shown[q.id] || 0)) continue;
+      const m = this.by[q.who];
+      if (typeof q.auto === 'number' && (!m || m.gone || Math.hypot(m.x - this.you.x, m.z - this.you.z) > q.auto)) continue;
+      this.shown[q.id] = this.time + (q.who === 'act' ? 12 : 1e9);
+      this.hush = 1;
+      this.tell('scene', q);
+      return;
+    }
+  }
+  // The fathers of the dead, among the fruit trees.
+  lastStand(dt) {
+    const s = this.state, p = this.you, old = this.by.laertes, chief = this.by.kin1;
+    this.kin += dt;
+    if (this.kin > 4 && !this.thrown && !old.dead && !chief.dead) { // Laertes gets the first cast
+      this.thrown = true;
+      const a = [old.x, old.y + 1.7, old.z], b = [chief.x, chief.y + 1.55, chief.z], d = b.map((v, i) => v - a[i]), l = Math.hypot(...d) || 1, v = 26;
+      this.arrows.push({ p: a, v: [d[0] / l * v, d[1] / l * v + 0.5 * G * l / v, d[2] / l * v], power: 1, t: 0, from: [...a], only: chief, spear: true });
+      this.tell('swing', old); this.tell('note', 'Laertes throws.');
+    }
+    if (this.over || p.dead) return;
+    const men = this.men.filter((m) => m.group === 'kin'), lost = men.filter((m) => m.dead).length;
+    if (chief.dead && (lost >= 7 || this.kin > 34)) { this.set(rout(s)); this.hush = 4.5; this.tell('broke'); return; }
+    this.pick = (this.pick || 0) - dt;
+    if (this.pick > 0 || this.kin < 2) return;
+    this.pick = 0.8;
+    const on = men.filter((m) => m.mode === 'foe' && !m.dead).length, idle = men.filter((m) => m.mode === 'dread' && !m.dead && m !== chief);
+    if (on < 4 && idle.length) { idle.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); idle[0].mode = 'foe'; this.tell('charge', idle[0]); }
   }
 
   walk(dt, input) {
@@ -201,7 +286,7 @@ export class Sim {
       if (!steep(nx, nz)) { p.x = nx; p.z = nz; } else if (!steep(nx, z)) p.x = nx; else if (!steep(x, nz)) p.z = nz;
       push(p, 0.32);
       for (const m of this.men) { // people are solid too, more or less
-        if (m.gone || m.dead || Math.abs(m.x - p.x) > 1 || Math.abs(m.z - p.z) > 1 || m.id === 'dog') continue;
+        if (m.gone || m.dead || Math.abs(m.x - p.x) > 1 || Math.abs(m.z - p.z) > 1 || m.look.dog || m.key === 'road' && m.id === 'swine') continue;
         const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
         if (d < 0.5 && d > 1e-4 && Math.abs(m.y - p.y) < 1) { p.x = m.x + (dx / d) * 0.5; p.z = m.z + (dz / d) * 0.5; }
       }
@@ -248,6 +333,7 @@ export class Sim {
     next.visited = [...new Set([...(s.visited || ['beach']), s.place, place])];
     const event = next.log[0], loud = first || event.reactions.length > 0;
     if (!loud && event !== s.log[0]) next.log.shift();
+    if (next.strayed && !s.strayed) { this.remember(); Object.assign(this.history.at(-1), { x: 0, z: 6 }); }
     this.set(next, !loud);
     this.tell('place', place);
   }
@@ -259,19 +345,26 @@ export class Sim {
     if (m.dead) return POSES[m.fall](t, q);
     if (m.flinch > 0) return m.sitting ? { ...POSES.sit(t, q), lean: 0.35, nod: 0.3 } : POSES.hurt();
     if (m.swing > 0) return m.swing > 0.3 ? POSES.windup() : POSES.stab();
+    if (m.id === 'irus' && ['down', 'dead'].includes(s.irus) && m.mode === 'home') return POSES.propped(t, q);
     if (m.sitting) {
-      if (m.id === 'penelope') return POSES.throne(t, q);
+      if (m.id === 'penelope') return s.hour === 3 || s.hour === 5 ? POSES.basin(t, q) : POSES.throne(t, q);
+      if (m.id === 'bard') return POSES.lyre(t, q);
       if (m.id === 'nurse') return POSES.basin(t, q);
       if (s.people[m.group]?.mood === 'Afraid') return { ...POSES.sit(t, q), nod: 0.3 };
       const beat = Math.floor(t / 3.5 + q), pick = Math.sin(beat * 12.9 + q * 7) * 0.5 + 0.5;
       return pick < 0.55 || s.watch ? POSES.sit(t, q) : pick < 0.8 ? POSES.drink(t, q) : POSES.cheer(t, q);
     }
     if (m.mode === 'yield') return POSES.kneel(t, q);
+    if (m.mode === 'cower') return POSES.cower(t, q);
     if (m.mode === 'hide') return m.pace > 0.3 ? POSES.stand(t, q) : POSES.cower(t, q);
     if (m.mode === 'dread') return q % 1 < 0.5 ? POSES.shout(t, q) : POSES.cower(t, q);
     if (m.mode === 'foe' || m.mode === 'ally') return m.wait > 0 ? POSES.stand(t, q) : POSES.guard(t, q);
     if (m.mode === 'alert') return q % 1 < 0.7 && m.id !== 'penelope' && !(m.id === 'son' && s.war) ? POSES.shout(t, q) : POSES.proud(t, q);
     if (m.id === 'swine') return POSES.staff(t, q);
+    if (m.id === 'laertes' && !s.people.laertes.known) return POSES.dig(t, q);
+    if (m.group === 'kin') return POSES.guard(t, q);
+    if (m.id === 'maid') return POSES.lamp(t, q);
+    if (m.id === 'penelope' && s.place === 'room') return POSES.weave(t, q);
     if (m.id === 'athena') return POSES.crook(t, q);
     if (m.id === 'son') return s.watch?.ids.includes('son') && s.plan ? POSES.point() : POSES.proud(t, q);
     return POSES.stand(t, q);
@@ -283,14 +376,18 @@ export class Sim {
     m.wait -= dt; m.cool -= dt; m.flinch -= dt;
     const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz), look = Math.atan2(dx, -dz);
     let gx = null, gz = null, fast = 0, face = null;
+    if (m.id === 'swine' && m.key === 'road') { const h = this.station(m); m.home.x = h.x; m.home.z = h.z; }
     const up = !['home'].includes(m.mode) && m.wait <= 0 && !(m.id === 'penelope' && m.mode === 'alert');
     if (up && m.sitting) { m.sitting = 0; m.y = floorAt(m.x, m.z, m.home.y); }
     const stood = () => { const h = m.home; return h.table !== undefined ? [h.x + Math.sign(Math.sin(h.yaw)) * -0.66, h.z] : h.sit ? [h.x + Math.sin(h.yaw) * 0.75, h.z - Math.cos(h.yaw) * 0.75] : [h.x, h.z]; };
     if (up && m.flinch <= 0) switch (m.mode) {
       case 'yield': if (this.over && (m.knelt = (m.knelt || 0) + dt) > 7 + (m.q % 8)) m.mode = 'flee'; // falls through
       case 'alert': case 'dread': [gx, gz] = stood(); fast = 1.6; face = look; break;
+      case 'cower': face = look; break;
+      case 'leave': { const door = m.z < -7 ? [0, -9] : [0, 40]; if (m.z < -9.4 && Math.abs(m.x) > 4.5) { gx = m.x; gz = -9.4; } else [gx, gz] = door; if (Math.hypot(gx - m.x, gz - m.z) < 1.2 || d > 22) { m.gone = m.away = true; } fast = 1.8; break; }
       case 'hide': gx = -5.6; gz = -46.9; fast = 3.2; face = look; break;
       case 'flee': {
+        if (m.group === 'kin') { gx = -14; gz = 50 + (m.q % 5); fast = 5; if (m.x < -7) m.gone = true; break; }
         const out = m.z < -7 ? [m.out > 0 ? 0 : clamp(m.x, -3, 3), m.out > 0 ? -4 : -9] : m.z < 17.5 ? [(m.x < 0 ? -1 : 1) * clamp(Math.abs(m.x), 2.2, 3.4), 18] : m.z < 29 ? [clamp(m.x * 0.3, -2, 2), 32] : [0, 60];
         if (m.z > -11 && Math.abs(m.x) < 3.5) m.out = 1;
         // Along the open floor between the tables, then down the middle.
@@ -307,7 +404,7 @@ export class Sim {
           break;
         }
         if (d < reach && Math.abs(p.y - m.y) < 1.4) { face = look; if (m.cool <= 0 && this.men.filter((o) => o.mode === 'foe' && o.swing > 0).length < 2) { m.swing = 0.62; this.tell('swing', m); } break; }
-        const far = isRival(m.group) ? p.z > 42 : m.id === 'son' ? p.z > 75 : p.z > 60;
+        const far = m.group === 'kin' ? false : isRival(m.group) ? p.z > 42 : m.id === 'son' ? p.z > 75 : p.z > 60;
         if (far) { face = look; break; }
         [gx, gz] = this.route(m, p); fast = m.id === 'son' ? 4.5 : 3.5 + (m.q % 1) * 0.7; break;
       }
@@ -322,7 +419,10 @@ export class Sim {
     } else if (m.mode === 'home' && !m.sitting && m.home.sit && m.wait <= 0) { // the shouting is over: sit down again
       gx = m.home.x; gz = m.home.z; fast = 1.4;
       if (Math.hypot(gx - m.x, gz - m.z) < 0.25 || m.wait < -5) { m.sitting = m.home.sit; m.x = m.home.x; m.z = m.home.z; m.y = m.home.y; m.yaw = m.home.yaw; gx = null; }
-    } else if (m.mode === 'home' && !m.home.sit) { gx = m.home.x; gz = m.home.z; fast = 1.4; }
+    } else if (m.mode === 'home' && !m.home.sit) {
+      gx = m.home.x; gz = m.home.z; fast = m.key === 'road' ? clamp(Math.hypot(gx - m.x, gz - m.z) * 1.6, 0.8, 5.4) : 1.4;
+      if (m.group === 'hound' && s.place === 'hut' && !s.done.hounds) { const a = m.id === 'hound1' ? 0.75 : -0.7; gx = p.x + Math.sin(p.yaw + a) * 1.5; gz = p.z - Math.cos(p.yaw + a) * 1.5; fast = 5; if (d < 2) { gx = null; face = look; } }
+    }
     // Walking there.
     let pace = 0;
     if (gx !== null) {
@@ -339,7 +439,7 @@ export class Sim {
     }
     m.pace += (pace - m.pace) * (1 - Math.exp(-dt * 9));
     m.stride += m.pace * dt * (m.pace > 3 ? 1.75 : 2.35);
-    if (m.mode === 'home' && !m.sitting && ['swine', 'cattle', 'athena'].includes(m.id) && d < 5 && m.id !== 'dog') face = look;
+    if (m.mode === 'home' && !m.sitting && (['swine', 'cattle', 'athena', 'goat', 'irus', 'maid', 'seer'].includes(m.id) || m.id === 'son' && s.place !== 'hall' || s.people[m.id]?.known) && !(m.id === 'laertes' && !s.father) && d < 5 && m.id !== 'dog') face = look;
     if (s.watch?.ids.includes(m.group) && !m.sitting) face = -Math.PI / 2;
     if (face !== null) m.yaw = toward(m.yaw, face, 1 - Math.exp(-dt * 7));
     const j = this.want(m);
@@ -347,7 +447,7 @@ export class Sim {
     // Eyes follow you, or the ships that aren't there.
     let turn = wrap((s.watch?.ids.includes(m.group) ? -Math.PI / 2 : look) - m.yaw);
     if ((d < 9 || s.watch || ['alert', 'dread'].includes(m.mode)) && (Math.abs(turn) < 1.9 || s.watch) && !m.flinch) { j.turn = clamp(turn, -1.15, 1.15) - (j.twist || 0) * 0.8; if (d < 9 && !m.sitting) j.nod = (j.nod || 0) * 0.5; }
-    m.happy = m.id === 'dog' && d < 8;
+    m.happy = m.id === 'dog' && d < 8 || m.group === 'hound' && !!s.done.hounds;
     m.hold = m.arms !== 'fists' ? m.arms : m.mode !== 'home' && m.look.hold === 'cup' ? null : undefined;
     settle(m.j, j, 1 - Math.exp(-dt * (m.swing > 0 ? 15 : 7)));
   }
@@ -356,11 +456,13 @@ export class Sim {
   direct(dt) {
     const s = this.state, p = this.you;
     this.battle += dt;
-    if (!s.barred && this.battle > 24 && !this.spears) { this.spears = true; this.tell('note', 'They’ve got into the armory. They have spears!'); }
-    if (s.barred) this.spears = false;
+    if (!this.spears) {
+      if (!s.stored && this.battle > 7) { this.spears = true; this.tell('note', 'They’re pulling the spears down off the walls!'); }
+      else if (s.stored && !s.barred && this.battle > 24 && alive(s, 'goat') && !s.clubbed) { this.spears = true; this.tell('note', 'Melanthius has got into the armory. They have spears!'); }
+    }
     if (this.over || p.dead) return;
     const lost = slain(s) + (s.dead.ant ? 6 : 0) + (s.dead.eur ? 6 : 0);
-    if (lost >= this.nerve && s.place) { this.set(broke(s)); this.tell('broke'); return; }
+    if (lost >= this.nerve && s.place === 'hall') { this.set(broke(s)); this.tell('broke'); return; }
     this.pick = (this.pick || 0) - dt;
     if (this.pick > 0) return;
     this.pick = 0.35;
@@ -379,9 +481,9 @@ export class Sim {
   wound(harm, m) {
     const p = this.you;
     if (p.dead || this.over) return;
-    p.hp -= harm; p.calm = 0; p.shake = 1;
+    p.hp -= harm * (1 - this.favor * 0.03) * (m.group === 'kin' ? 0.8 : 1); p.calm = 0; p.shake = 1;
     this.tell('hurt', m);
-    if (p.hp <= 0) { p.hp = 0; p.dead = true; p.bow = false; this.set(perish(this.state, isRival(m.group) ? 'suitors' : m.id)); }
+    if (p.hp <= 0) { p.hp = 0; p.dead = true; p.bow = false; this.set(perish(this.state, isRival(m.group) ? 'suitors' : m.group)); }
   }
 
   // ---- finding a way through the furniture ----
@@ -404,6 +506,7 @@ export class Sim {
     for (let n = 0; n < queue.length; n++) { const c = queue[n], x = c % w, z = (c / w) | 0, d = D[c] + 1; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = x + a, v = z + b, e = v * w + u; if (u >= 0 && v >= 0 && u < w && v < this.gh && !this.wall[e] && D[e] > d) { D[e] = d; queue.push(e); } } }
   }
   route(m, p) {
+    if (Math.max(m.z, p.z) > 43 || Math.max(m.x, p.x) > 35) return [p.x, p.z];
     if (Math.hypot(p.x - m.x, p.z - m.z) < 2.6 && trace([m.x, m.y + 0.65, m.z], [p.x, p.y + 0.65, p.z], false) > 1) return [p.x, p.z];
     const [i, k] = this.cell(m.x, m.z);
     let best = 1e9, to = [p.x, p.z];
@@ -446,13 +549,14 @@ export class Sim {
     return { point: a.map((v, i) => v + (b[i] - v) * f), who: hit?.m || null, far: skip + (reach - skip) * f };
   }
   // The first person a line from a to b goes through.
-  meet(a, b, but = null) {
+  meet(a, b, but = null, only = null) {
     let best = null;
     const x0 = Math.min(a[0], b[0]) - 0.8, x1 = Math.max(a[0], b[0]) + 0.8, z0 = Math.min(a[2], b[2]) - 0.8, z1 = Math.max(a[2], b[2]) + 0.8;
     for (const m of this.men) {
-      if (m.gone || m.dead || m === but || m.x < x0 || m.x > x1 || m.z < z0 || m.z > z1) continue;
+      if (m.gone || m.dead || m === but || only && m !== only || m.x < x0 || m.x > x1 || m.z < z0 || m.z > z1) continue;
       const f = [Math.sin(m.yaw), -Math.cos(m.yaw)], size = m.look.size || 1;
       const try1 = (c, d, r, part) => { const [w, t] = near(a, b, c, d); if (w < r && (!best || t < best.t)) best = { m, t, part }; };
+      if (m.group === 'hound') { try1([m.x - f[0] * 0.4, m.y + 0.5, m.z - f[1] * 0.4], [m.x + f[0] * 0.5, m.y + 0.6, m.z + f[1] * 0.5], 0.24, 'body'); continue; }
       if (m.id === 'dog') { try1([m.x - f[0] * 0.5, m.y + 0.2, m.z - f[1] * 0.5], [m.x + f[0] * 0.6, m.y + 0.25, m.z + f[1] * 0.6], 0.24, 'body'); try1([m.x + f[0] * 0.75, m.y + 0.45, m.z + f[1] * 0.75], [m.x + f[0] * 0.75, m.y + 0.46, m.z + f[1] * 0.75], 0.16, 'head'); continue; }
       const hip = (m.sitting ? m.sitting + 0.1 : m.j.hip) * size, lean = m.j.lean + (m.j.tip || 0) * -1, sx = f[0] * Math.sin(lean), sz = f[1] * Math.sin(lean), up = Math.cos(lean);
       const at = (h, o = 0) => [m.x + sx * h + f[0] * o, m.y + hip + up * h, m.z + sz * h + f[1] * o];
@@ -488,7 +592,7 @@ export class Sim {
         // Through the first ring, straight enough: the bow knows the way to the last.
         const s = this.state;
         if (s.contest && !s.won && !a.true && a.p[2] > AXES.from && b[2] <= AXES.from && Math.abs(b[0] - AXES.x) < AXES.hole && Math.abs(b[1] - AXES.y) < AXES.hole && Math.abs(a.v[0] / a.v[2]) < 0.15) { a.true = true; a.v = [0, 0, -Math.hypot(...a.v)]; b[0] = AXES.x; b[1] = AXES.y; this.tell('ring'); }
-        const t = trace(a.p, b), hit = this.meet(a.p, t < 1 ? a.p.map((q, i) => q + (b[i] - q) * t) : b, a.through);
+        const t = trace(a.p, b), hit = this.meet(a.p, t < 1 ? a.p.map((q, i) => q + (b[i] - q) * t) : b, a.through, a.only);
         if (hit) {
           if (hit.m.id === 'athena') { a.through = hit.m; this.strike(hit.m, a, 'body'); continue; }
           a.p = a.p.map((q, i) => q + (b[i] - q) * hit.t * Math.min(1, t));
@@ -513,22 +617,23 @@ export class Sim {
     if (m.hp <= 0) this.fell(m, { a, part });
     else {
       m.flinch = 0.7; m.swing = 0;
-      if (!this.state.foes.includes(m.id) && !(isRival(m.group) && this.state.war)) { this.remember(); this.set(strike(this.state, m.group, { fatal: false, one: m.id })); }
+      if (!this.state.foes.includes(m.id) && !(isRival(m.group) && this.state.war) && m.group !== 'kin') { this.remember(); this.set(strike(this.state, m.group, { fatal: false, one: m.id })); }
     }
   }
   // Somebody dies. by: whoever did it, if it wasn't you.
   fell(m, { a = null, by = null } = {}) {
     if (m.dead) return;
     if (!this.state.war && !this.state.foes.length) this.remember();
+    if (m.group === 'kin' && !this.state.foes.includes('kin')) return;
     const f = a ? Math.cos(Math.atan2(a.v[0], -a.v[2]) - m.yaw) : by ? -1 : 0; // shot from the front, or behind?
-    this.lay(m, { fall: m.id === 'dog' ? 'stand' : m.sitting ? m.home.table !== undefined ? 'slump' : 'limp' : f < -0.35 ? 'dead0' : f > 0.35 ? 'dead1' : 'dead2' });
+    this.lay(m, { fall: m.look.dog ? 'stand' : m.sitting ? m.home.table !== undefined ? 'slump' : 'limp' : f < -0.35 ? 'dead0' : f > 0.35 ? 'dead1' : 'dead2' });
     this.tell('die', m);
     // The men beside him think twice.
     for (const o of this.men) if (o.mode === 'foe' && isRival(o.group) && Math.hypot(o.x - m.x, o.z - m.z) < 4) { o.wait = Math.max(o.wait, 0.5 + this.r() * 0.9); o.swing = 0; }
     const next = strike(this.state, m.group, { fatal: true, one: m.id });
     next.dead[m.id] = { x: +m.x.toFixed(2), z: +m.z.toFixed(2), y: +m.y.toFixed(2), yaw: +m.yaw.toFixed(2), sit: m.sitting, fall: m.fall };
     // In the thick of it, only the names you know are worth stopping for.
-    const quiet = this.state.war && crowd[m.group] > 1;
+    const quiet = (this.state.war || this.state.foes.includes('kin')) && crowd[m.group] > 1;
     if (quiet) next.log.shift();
     this.set(next, quiet);
   }
@@ -550,13 +655,15 @@ export class Sim {
       if (off < 1.25 && (!best || score < best.score)) best = { id, score, at: [x, y, z], talk };
     };
     for (const m of this.men) {
-      if (m.gone || m.dead || m.mode === 'flee' || m.mode === 'yield' || s.foes.includes(m.id) || m.id === 'athena' && s.met) continue;
+      if (m.gone || m.dead || m.mode === 'flee' || m.mode === 'yield' || m.mode === 'leave' || s.foes.includes(m.id) || m.group === 'kin' || m.group === 'hound' || m.id === 'athena' && s.met) continue;
       if (s.war && cast[m.group]?.[2] === 'hall') continue;
       const named = homes[m.id];
+      if (['goat', 'irus', 'maid', 'seer', 'bard', 'laertes'].includes(m.id) && Math.hypot(m.x - p.x, m.z - p.z) < 3 && !choices(s, m.id).length) continue;
       if (named) offer(isRival(m.id) ? 'suitors' : m.id, m.x, m.y + (m.id === 'dog' ? 0.6 : 1.4), m.z, 2.7, m.id !== 'dog');
       else if (Math.hypot(m.x - p.x, m.z - p.z) < 1.5) offer('suitors', m.x, m.y + 1.2, m.z, 1.5, true);
     }
-    for (const id in spots) { if (id === 'bow' && this.armed) continue; const [x, y, z, r] = spots[id]; offer(id, x, y, z, r, false); }
+    if (s.place === 'hall' && scenes(s).some((q) => q.who === 'act' && !q.auto)) offer('act', 0, HALL + 1.2, -7.4, 3, false);
+    for (const id in spots) { if (id === 'bow' && this.armed || ['cave', 'gifts', 'orchard'].includes(id) && !choices(s, id).length) continue; const [x, y, z, r] = spots[id]; offer(id, x, y, z, r, false); }
     return best;
   }
   // Where the story would send you next.
@@ -564,9 +671,9 @@ export class Sim {
     const g = goal(this.state);
     if (!g) return null;
     const m = g.at && this.by[g.at], at = !g.at ? null : m && !m.gone ? [m.x, m.y + 2.1, m.z] : spots[g.at] ? [spots[g.at][0], spots[g.at][1] + 0.9, spots[g.at][2]] : landmarks[g.at];
-    return { text: g.text, at };
+    return { text: g.text, at, book: g.book };
   }
 }
-function isKind(s, id) { return id === 'nurse' || cast[id]?.[2] !== 'hall' || !alive(s, id); }
+function isKind(s, id) { return cast[id]?.[2] !== 'hall' || !alive(s, id); }
 const smoothDraw = (d) => clamp((d - 0.35) / 0.55, 0, 1);
 export { HIP };

@@ -23,14 +23,16 @@ const rough = (x, z) => noise(x, z) * 0.6 + noise(x * 2.3 + 5, z * 2.3) * 0.28 +
 // ---- the lie of the land ----------------------------------------------------------------
 
 export const YARD = 10, HALL = 10.6; // how high the courtyard and the hall floor are
-export const SUN = (() => { const v = [-0.86, 0.36, 0.33], l = Math.hypot(...v); return v.map((a) => a / l); })();
 export const rooms = { hall: [-20, -48, 20, -6], room: [20, -41, 34, -25], yard: [-20, -6, 20, 30] };
 export const START = { x: 8, z: 107.5, yaw: -0.35 };
 const ROADS = [
   [[3, 104], [-1, 92], [-4, 80], [5, 66], [-4, 52], [0, 40], [0, 26]],
   [[-3, 84], [-20, 87], [-42, 89], [-60, 92], [-70, 99]],
   [[-60, 92], [-76, 90], [-90, 86]],
+  [[3, 100], [13, 91], [30, 84]], [[31, 80], [20, 73], [5, 66]], // to the pig farm and back
+  [[-2, 47], [9, 53], [21, 57]], // to Laertes
 ];
+export const HUT = [37, 82], CAVE = [27.4, 99], FARM = [41, 55], SPRING = [-5.6, 46.6];
 export function toRoad(x, z) {
   let best = 1e9;
   for (const road of ROADS) for (let i = 0; i < road.length - 1; i++) {
@@ -53,6 +55,7 @@ export function ground(x, z) {
   // The palace stands on a level terrace.
   const flat = smooth(-46, -33, x) * smooth(54, 43, x) * smooth(-68, -56, z) * smooth(46, 34, z);
   h = mix(h, YARD, flat);
+  h = mix(h, 2.7, smooth(13.5, 10, Math.hypot(x - HUT[0], z - HUT[1])));
   // Cliffs down to the sea in the west, further out round the harbor.
   const edge = mix(-38, -112, smooth(44, 74, z)) + 4 * Math.sin(z * 0.13), wide = mix(7, 16, smooth(60, 80, z));
   h = mix(-7, h, smooth(edge - wide, edge, x + (rough(x * 0.2, z * 0.2) - 0.5) * 5));
@@ -66,6 +69,8 @@ export function placeAt(x, z) {
   if (within(rooms.hall)) return 'hall';
   if (within(rooms.room)) return 'room';
   if (within(rooms.yard)) return 'yard';
+  if (Math.hypot(x - HUT[0], z - HUT[1]) < 11.6) return 'hut';
+  if (x > 9 && x < 47 && z > 43 && z < 70) return 'farm';
   if (x < -44 && z > 62) return 'sea';
   if (z > 80) return 'beach';
   return 'road';
@@ -156,18 +161,34 @@ export const homes = {
   swine: { x: -7.5, z: 9, yaw: 2.4, sit: 0 },
   cattle: { x: 15.2, z: 9.4, yaw: 3.6, sit: 0 },
   dog: { x: -14.2, z: 8, yaw: 2.2, sit: 0 },
+  hound1: { x: 32.6, z: 86.6, yaw: -2.3, sit: 0 }, hound2: { x: 40.2, z: 87.6, yaw: 2.6, sit: 0 },
+  goat: { x: 12.4, z: -36.8, yaw: Math.PI, sit: 0 }, irus: { x: -2.7, z: -8.8, yaw: Math.PI, sit: 0 }, maid: { x: -6.3, z: -39.7, yaw: Math.PI, sit: 0 },
+  seer: { x: -2.6, z: -32.4, yaw: 2.2, sit: 0 }, bard: { x: -16.8, z: -40.4, yaw: 2.2, sit: 0.46 }, laertes: { x: 21.4, z: 56.7, yaw: -1.9, sit: 0 },
 };
+// And where the same people are at other hours. Keys: place, then the hour if it matters.
+export const stations = {
+  swine: { hut: { x: 38.4, z: 80.2, yaw: 3.4 }, farm: { x: 17.4, z: 60.6, yaw: -1.7 } },
+  cattle: { farm: { x: 15.4, z: 56.8, yaw: -1.6 } },
+  son: { hut: { x: 34.4, z: 80.8, yaw: 2.6 }, farm: { x: 18.4, z: 57.6, yaw: -1.7 }, hall3: { x: 3.4, z: -22.4, yaw: -2.6 }, hall5: { x: 3.4, z: -22.4, yaw: -1.4 } },
+  penelope: { hall3: { x: -3.35, z: -20, yaw: Math.PI / 2, sit: 0.5 }, hall5: { x: -3.35, z: -20, yaw: Math.PI / 2, sit: 0.5 }, room: { x: 30.1, z: -36.4, yaw: 2.4 } },
+  nurse: { hall3: { x: -1.7, z: -23.4, yaw: 2.6 }, hall5: { x: 3.2, z: -17.6, yaw: -2.2 } },
+  goat: { road: { x: -0.4, z: 45.6, yaw: Math.PI } },
+  irus: { yard: { x: -5.6, z: 28.4, yaw: 0.2 } },
+};
+export const kinHomes = Array.from({ length: 13 }, (_, i) => i ? { x: 2.4 + ((i * 37) % 11) * 0.62, z: 49 + ((i * 5) % 13) * 0.95, yaw: Math.PI / 2 + 0.2, sit: 0 } : { x: 9.6, z: 54.6, yaw: Math.PI / 2 + 0.1, sit: 0 });
+// Where you find yourself when the hours have gone by.
+export const arrivals = { hut: { x: 35.6, z: 85.2, yaw: 0.1 }, road: { x: 3.6, z: 62.4, yaw: -0.5 }, hearth: { x: 0.3, z: -14.6, yaw: 0 }, porch: { x: 0, z: 7, yaw: 0 }, lane: { x: 3.6, z: 50.6, yaw: 1.9 }, beach: START };
 // Things to walk up to that aren't people: where, and how near you need to be.
 export const spots = {
   gifts: [15.5, 1.6, 98, 3.2], orchard: [14, 7.4, 58, 4.5], altar: [0, 11.1, 15, 2.6],
   bow: [0, 13.4, -47.4, 2.6], gate: [19.6, 11.6, 12, 2.8],
   loom: [31.6, 11.8, -38, 2.8], chest: [32.4, 11.0, -29.4, 2.3],
-  shrine: [-92, 0, 79.4, 3.6], ship: [-66, 1.8, 121, 5],
+  shrine: [-92, 0, 79.4, 3.6], ship: [-66, 1.8, 121, 5], cave: [25.4, 2.2, 99, 3.3],
 };
 spots.shrine[1] = ground(-92, 80) + 1.8;
 spots.gifts[1] = ground(15.5, 98) + 0.7;
 spots.orchard[1] = ground(14, 58) + 1.3;
-export const landmarks = { yard: [0, 12, 31], hall: [0, 13, -5], mark: [3.6, 12, -9], suitors: [7, 12, -36] };
+export const landmarks = { hut: [36, 5.4, 82], door: [0, 12.6, -8], farm: [21, 11, 57], kin: [6, 11, 54], yard: [0, 12, 31], hall: [0, 13, -5], mark: [3.6, 12, -9], suitors: [7, 12, -36] };
 // The twelve axes: the line an arrow has to take through the rings in their heads.
 export const AXES = { x: 3.6, y: HALL + 1.42, from: -13.5, step: -1.7, count: 12, hole: 0.3 };
 
@@ -314,7 +335,7 @@ export function build(b = new Builder()) {
   for (const x of [-3.6, 3.6]) banner(x * 1.35, F + 6.4, -47.95, 2.6, 4.6, 0);
   for (const x of [-11.5, 11.5]) banner(x, F + 6.4, -47.95, 2.6, 4.6, 0);
   for (const z of [-12, -20, -42]) banner(19.95, F + 6.4, z, 2.4, 4.4, Math.PI / 2);
-  for (const x of [-15.5, 15.5]) shield(b, x, F + 4.6, -47.9);
+  b.as('wood', () => { b.box(-17.1, F, -40.7, -16.5, F + 0.42, -40.1, C.oak); });
 
   // Four long tables and the wreck of a feast.
   for (const x of [-14, -8, 8, 14]) {
@@ -394,13 +415,6 @@ export function build(b = new Builder()) {
   // ---- the beach ----
   const gx = 15.5, gz = 98, gy = ground(gx, gz);
   olive(b, 17.6, ground(17.6, 95.6), 95.6, 1.35, r); post(17.6, 95.6, 0.45, 0, 6);
-  for (const [x, z, s] of [[14.4, 97.4, 0.9], [16.9, 98.4, 1.1], [15.2, 99.3, 0.7]]) jar(x, z, ground(x, z) - 0.06, s, s > 1 ? C.gold : C.clay);
-  b.as('metal', () => { // a cauldron on a tripod, and gold plate in the sand
-    for (let k = 0; k < 3; k++) { const a = k * 2.1; b.bar([gx + Math.sin(a) * 0.42, gy, gz + Math.cos(a) * 0.42], [gx + Math.sin(a) * 0.28, gy + 0.75, gz + Math.cos(a) * 0.28], 0.035, 0.03, C.bronze); }
-    b.loft([[0.5, 0.1], [0.55, 0.32], [0.75, 0.45], [0.95, 0.4], [1.0, 0.45], [0.96, 0.34], [0.7, 0.01]], C.gold, { n: 14, x: gx, y: gy, z: gz });
-    for (const [x, z, t] of [[14.9, 98.6, 0.5], [16.2, 97.2, -0.4], [15.9, 99.1, 0.3]]) b.with(M.chain(M.move(x, ground(x, z) + 0.07, z), M.rotX(t * 0.5), M.rotZ(t)), () => b.loft([[0, 0.12], [0.03, 0.34], [0.06, 0.36], [0.03, 0.1], [0.03, 0.01]], C.gold, { n: 14 }));
-  });
-  b.as('cloth', () => { b.ball(16.5, gy + 0.1, 99.2, 0.55, C.navy, 9, 5, 0.22, 0.4); b.ball(14.1, gy + 0.05, 98.5, 0.5, C.crimson, 9, 5, 0.2, 0.38); });
   post(gx, gz, 0.5, gy, gy + 1);
   // Driftwood, and an upturned fishing boat.
   for (const [x, z, t, l] of [[-4, 107, 0.5, 2.6], [20, 106, -0.9, 3.4], [-16, 104, 0.1, 2]]) { const y = ground(x, z) + 0.1; b.as('wood', () => b.bar([x, y, z], [x + Math.cos(t) * l, ground(x + Math.cos(t) * l, z + Math.sin(t) * l) + 0.16, z + Math.sin(t) * l], 0.15, 0.08, '#b09a86', 7).bar([x + Math.cos(t) * l * 0.5, y, z + Math.sin(t) * l * 0.5], [x + Math.cos(t) * l * 0.5 + 0.4, y + 0.6, z + Math.sin(t) * l * 0.5 - 0.3], 0.07, 0.03, '#b09a86', 5)); }
@@ -430,8 +444,62 @@ export function build(b = new Builder()) {
   { const [a, c] = turn(0, 0.7); post(a, c, 1.7, sy, sy + 5); }
   solid(-94, sy - 1, 76.5, -90, sy + 0.42, 80);
 
+  // ---- the pig farm ----
+  {
+    const [hx, hz] = HUT, y = 2.7;
+    const ring = 10.4, gap = (x, z) => toRoad(x, z) < 2.1;
+    b.as('stone', () => { for (let k = 0; k < 84; k++) { const a = (k / 84) * Math.PI * 2, x = hx + Math.sin(a) * ring, z = hz + Math.cos(a) * ring; if (gap(x, z)) continue; const h = 1.15 + 0.2 * noise(k * 0.8, 3); b.with(M.chain(M.move(x, y - 0.3, z), M.rotY(a)), () => b.box(-0.42, 0, -0.3 - r() * 0.05, 0.42, h, 0.3 + r() * 0.05, pick('#a99a86', '#b8a78e', '#978a7c'))); post(x, z, 0.42, y - 1, y + h); if (k % 3 === 0) b.as('leaf', () => leafy(b, x, y + h, z, 0.42, '#6d7a3c', r, 10)); } });
+    // His house: round, built of stone, with a steep thatch.
+    const ux = 41.2, uz = 78.2;
+    b.as('stone', () => b.sheet([0, 0.6, 1.2, 1.8, 2.3].map((h) => Array.from({ length: 23 }, (_, i) => { const a = -2.25 + 0.28 + (i / 22) * (Math.PI * 2 - 0.56); return [ux + Math.sin(a) * 2.7, y - 0.2 + h, uz + Math.cos(a) * 2.7]; })), '#c4b193', { around: () => [ux, y + 1, uz] }));
+    b.as('ground', () => b.loft([[1.85, 3.35], [2.0, 3.45], [2.9, 2.35], [4.0, 1.1], [4.7, 0.32], [4.95, 0.02]], (i, j) => j ? pick('#b08d4c', '#a07f42', '#bb9a57') : '#7d6234', { n: 22, x: ux, y, z: uz, bend: (a, j) => 1 + 0.025 * Math.sin(a * 11 + j) }));
+    b.as('plain', () => b.with(M.chain(M.move(ux + Math.sin(-2.25) * 2.45, y, uz + Math.cos(-2.25) * 2.45), M.rotY(-2.25)), () => b.box(-0.75, 0, -0.1, 0.75, 1.95, 0.05, '#1d1512')));
+    b.as('wood', () => b.with(M.chain(M.move(ux + Math.sin(-2.25) * 2.75, y, uz + Math.cos(-2.25) * 2.75), M.rotY(-2.25)), () => { b.box(-0.9, 0, -0.1, -0.74, 2.05, 0.12, C.oak); b.box(0.74, 0, -0.1, 0.9, 2.05, 0.12, C.oak); b.box(-1, 2.0, -0.12, 1, 2.2, 0.14, C.oak); }));
+    post(ux, uz, 2.85, y - 1, y + 5);
+    // A fire with a pig on the spit, logs to sit on, and a table.
+    b.as('stone', () => { for (let k = 0; k < 9; k++) b.ball(hx + Math.sin(k * 0.7) * 0.72, y + 0.05, hz + 0.4 + Math.cos(k * 0.7) * 0.72, 0.19, C.rock, 6, 4, 0.15); }); b.as('fire', () => b.ball(hx, y + 0.08, hz + 0.4, 0.42, '#ff8a30', 8, 4, 0.08)); fire(hx, y + 0.2, hz + 0.4, 1.0); post(hx, hz + 0.4, 0.8, y, y + 0.5);
+    b.as('wood', () => { for (const q of [-1, 1]) b.bar([hx + q * 1.1, y, hz + 0.4], [hx + q * 1.05, y + 1.1, hz + 0.4], 0.05, 0.04, C.oak, 5); b.bar([hx - 1.3, y + 1.05, hz + 0.4], [hx + 1.3, y + 1.05, hz + 0.4], 0.025, 0.025, C.oak, 5); }); b.as('plain', () => { b.with(M.chain(M.move(hx, y + 1.05, hz + 0.4), M.rotZ(Math.PI / 2)), () => b.loft([[-0.55, 0.06], [-0.4, 0.2], [0, 0.24], [0.35, 0.2], [0.6, 0.09], [0.62, 0.01]], '#a8572c', { n: 12 })); });
+    b.as('wood', () => { b.bar([34.2, y + 0.2, 84.0], [35.4, y + 0.2, 86.0], 0.22, 0.2, C.trunk, 8); b.bar([39.2, y + 0.2, 84.6], [38.4, y + 0.2, 86.4], 0.2, 0.22, C.trunk, 8); b.box(39.8, y + 0.68, 82.2, 41.2, y + 0.76, 83.0, C.wood); for (const q of [39.9, 41.05]) b.box(q, y, 82.3, q + 0.08, y + 0.68, 82.9, C.oak); });
+    solid(39.8, y, 82.2, 41.2, y + 0.76, 83.0); post(34.8, 85, 0.6, y, y + 0.4); post(38.8, 85.5, 0.6, y, y + 0.4); feast(b, 40.2, y + 0.76, 82.6, () => 0.8); feast(b, 40.8, y + 0.76, 82.5, () => 0.95);
+    // The sties, and the pigs.
+    for (let k = 0; k < 4; k++) { const x = 32.2 + k * 2.1, z = 74.6 - Math.abs(k - 1.5) * 0.2; b.as('stone', () => { b.box(x - 1, y - 0.2, z - 0.9, x - 0.85, y + 0.8, z + 0.9, '#a99a86'); b.box(x + 0.85, y - 0.2, z - 0.9, x + 1, y + 0.8, z + 0.9, '#a99a86'); b.box(x - 1, y - 0.2, z - 0.95, x + 1, y + 0.8, z - 0.8, '#a99a86'); }); b.as('ground', () => { b.quad([x - 1.1, y + 0.85, z + 0.5], [x + 1.1, y + 0.85, z + 0.5], [x + 1.1, y + 1.15, z - 1.0], [x - 1.1, y + 1.15, z - 1.0], '#a07f42'); }); solid(x - 1, y - 0.2, z - 0.95, x + 1, y + 1, z + 0.4); }
+    for (const [x, z, t, q] of [[32.4, 76.6, 0.4, 1], [34.6, 76.9, 2.4, 0.9], [36.8, 76.4, -0.7, 1.05], [38.0, 77.4, 1.4, 0.6], [31.2, 79.2, 1.9, 0.95], [30.6, 80.4, 0.9, 0.55], [43.6, 84.4, -1.2, 1]]) { pig(b, x, y, z, t, q, pick('#d8a088', '#8a6a5c', '#c98f78', '#5f4a44')); post(x, z, 0.45 * q, y, y + 0.7); }
+    olive(b, 44.2, y, 87.4, 1.25, r); post(44.2, 87.4, 0.45, y, y + 3); jar(38.9, 78.4, y, 0.9); jar(38.2, 77.9, y, 0.7);
+  }
+
+  // ---- the cave of the nymphs ----
+  {
+    const y = ground(25.4, 99);
+    for (const [x, z, s] of [[29.6, 99.2, 3.3], [27.6, 95.9, 2.3], [27.4, 102.2, 2.2], [31.6, 102, 2.8], [31.4, 96.4, 2.6], [28.4, 99, 2.7]]) { rock(b, x, ground(x, z) - 0.5, z, s, r, 12); post(x, z, s * 0.92, -2, y + s * 0.9); }
+    b.with(M.move(28.2, y + 2.7, 99), () => b.as('ground', () => b.loft([[-1.0, 2.6], [0, 2.4], [0.7, 1.5], [1.0, 0.02]], '#7f7078', { n: 13, bend: (a, j) => 1 + 0.12 * Math.sin(a * 3 + j) })));
+    b.as('plain', () => { const P = []; for (let k = 0; k <= 12; k++) { const a = (k / 12) * Math.PI; P.push([25.92 - Math.sin(a) * 0.12, y - 0.1 + Math.pow(Math.sin(a), 0.75) * 2.3, 99 - Math.cos(a) * 1.35]); } for (let k = 0; k < 12; k++) b.tri([25.9, y - 0.1, 99], P[k], P[k + 1], '#120e18', [-1, 0, 0]); });
+    for (let k = 0; k <= 9; k++) { const a = (k / 9) * Math.PI; rock(b, 26.0, y - 0.5 + Math.pow(Math.sin(a), 0.8) * 2.5, 99 - Math.cos(a) * 1.75, 0.62 + r() * 0.2, r); }
+    b.as('metal', () => b.with(M.move(25.2, ground(25.2, 99) + 0.03, 100.2), () => b.loft([[0, 0.7], [0.015, 0.68], [0.016, 0.01]], '#4f9aa8', { n: 14 })));
+    jar(25.1, 97.4, ground(25.1, 97.4), 0.8, '#c9b89c'); jar(24.7, 98.0, ground(24.7, 98), 0.55, '#c9b89c'); jar(25.3, 101.2, ground(25.3, 101.2), 0.65, '#c9b89c');
+    b.as('leaf', () => { for (let k = 0; k < 9; k++) { const x = 26.6 + r() * 0.7, h = y + 2.75 + r() * 0.35, z = 97.4 + k * 0.4; b.ball(x, h, z, 0.36, '#43592c', 8, 5, 0.26); leafy(b, x, h, z, 0.42, '#5f7a3c', r, 26, 0.75); } });
+    olive(b, 24.3, ground(24.3, 94.4), 94.4, 1.5, r); post(24.3, 94.4, 0.5, 0, 6);
+  }
+
+  // ---- the spring by the road ----
+  {
+    const [x, z] = SPRING, y = ground(x, z);
+    b.as('stone', () => { b.box(x - 1.1, y - 0.5, z - 1.3, x + 0.9, y + 0.55, z + 1.3, C.stone); b.box(x - 1.5, y - 0.5, z - 1.5, x - 0.9, y + 1.9, z + 1.5, C.pale); b.box(x - 1.65, y + 1.9, z - 1.65, x - 0.75, y + 2.1, z + 1.65, C.stone); });
+    b.as('metal', () => { b.box(x - 0.85, y + 0.56, z - 1.1, x + 0.7, y + 0.575, z + 1.1, '#4f9aa8'); for (const q of [-0.6, 0.6]) { b.ball(x - 0.88, y + 1.25, z + q, 0.17, C.bronze, 9, 6); b.bar([x - 0.8, y + 1.2, z + q], [x - 0.35, y + 0.58, z + q], 0.03, 0.045, '#a9dbe0', 6); } });
+    solid(x - 1.5, y - 0.5, z - 1.5, x + 0.9, y + 0.55, z + 1.5);
+    for (const q of [-3, 3.1]) { olive(b, x - 2.4, ground(x - 2.4, z + q), z + q, 1.1, r, '#7f9a48'); post(x - 2.4, z + q, 0.35, y - 1, y + 3); }
+  }
+
+  // ---- Laertes' farm ----
+  house(b, FARM[0], FARM[1], 1.35, 6.4, 4.8, r);
+  { const y = (x, z) => ground(x, z); jar(37.4, 53.6, y(37.4, 53.6), 1.1); jar(37.2, 52.2, y(37.2, 52.2), 0.85);
+    b.as('wood', () => { for (let k = 0; k < 6; k++) { const z = 47 + k * 2.2, h = y(44.8, z); b.bar([44.8, h - 0.2, z], [44.8, h + 1.7, z], 0.05, 0.045, C.trunk, 5); if (k) b.bar([44.8, y(44.8, z - 2.2) + 1.65, z - 2.2], [44.8, h + 1.65, z], 0.03, 0.03, C.trunk, 4); } });
+    b.as('leaf', () => { for (let k = 0; k < 26; k++) { const z = 47 + r() * 11, x = 44.8 + (r() - 0.5) * 0.5; leafy(b, x, y(44.8, z) + 1.25 + r() * 0.6, z, 0.42, pick('#6f8a3c', '#89983f', '#5f6f34'), r, 12); if (k % 3 === 0) for (let q = 0; q < 6; q++) b.ball(x + (r() - 0.5) * 0.12, y(44.8, z) + 1.0 - q * 0.05, z + (r() - 0.5) * 0.12, 0.045, '#5a2a55', 5, 3); } });
+    b.as('wood', () => { b.bar([22.4, y(22.4, 56.2), 56.2], [22.55, y(22.4, 56.2) + 1.2, 56.1], 0.025, 0.025, C.wood, 5); }); b.as('metal', () => b.box(22.26, y(22.4, 56.2) - 0.1, 56.17, 22.54, y(22.4, 56.2) + 0.28, 56.21, C.bronze));
+    b.as('ground', () => b.loft([[0, 0.75], [0.12, 0.5], [0.16, 0.01]], '#6b4a34', { n: 11, x: 20.6, y: y(20.6, 56.4), z: 56.2 })); b.as('wood', () => b.bar([20.6, y(20.6, 56.2), 56.2], [20.65, y(20.6, 56.2) + 1.5, 56.15], 0.035, 0.02, C.trunk, 5)); b.as('leaf', () => { for (let k = 0; k < 4; k++) leafy(b, 20.6 + (r() - 0.5) * 0.4, y(20.6, 56.2) + 1.3 + r() * 0.5, 56.2 + (r() - 0.5) * 0.4, 0.3, '#86a044', r, 12); });
+  }
+
   // ---- things that grow, and rocks ----
-  const clear = (x, z, room) => toRoad(x, z) > room && placeAt(x, z) !== 'hall' && !(x > -25 && x < 39 && z > -52 && z < 37) && Math.hypot(x + 92, z - 79) > 8 && ![[-50, 78], [-58, 73], [-46, 68], [-66, 78], [17.6, 95.6], [15, 98]].some(([a, c]) => Math.hypot(x - a, z - c) < 5.5);
+  const clear = (x, z, room) => toRoad(x, z) > room && placeAt(x, z) !== 'hall' && !(x > -25 && x < 39 && z > -52 && z < 37) && Math.hypot(x + 92, z - 79) > 8 && ![[-50, 78], [-58, 73], [-46, 68], [-66, 78], [17.6, 95.6], [15, 98], CAVE, [30, 99], SPRING].some(([a, c]) => Math.hypot(x - a, z - c) < 5.5) && Math.hypot(x - HUT[0], z - HUT[1]) > 13 && Math.hypot(x - FARM[0], z - FARM[1]) > 7 && !(x > 9 && x < 47 && z > 44.5 && z < 69 && room > 3);
   const grow = (n, x0, z0, x1, z1, room, fn) => { for (let k = 0, tries = 0; k < n && tries < n * 8; tries++) { const x = mix(x0, x1, r()), z = mix(z0, z1, r()), y = ground(x, z); if (y < 1.7 || !clear(x, z, room) || Math.abs(ground(x + 1, z) - y) > 0.9 || Math.abs(ground(x, z + 1) - y) > 0.9) continue; fn(x, y, z); k++; } };
   // Laertes' orchard, in rows beside the road.
   for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) { const x = 12 + i * 6.2 + (r() - 0.5), z = 47 + j * 6.4 + (r() - 0.5); olive(b, x, ground(x, z), z, 0.95 + r() * 0.25, r, j % 2 ? C.olive2 : '#7d8f3c'); post(x, z, 0.3, 0, 30); }
@@ -440,18 +508,59 @@ export function build(b = new Builder()) {
   for (const [x, z] of [[-7.5, 36], [7.5, 36], [-7, 43], [6.6, 43.4], [-9.5, 50], [5.5, 51], [-23, 34], [24, 33], [25, 18], [25, 4], [25, -12], [-24.5, 24], [-24.8, 10], [-25, -2]]) cypress(b, x, ground(x, z), z, 1 + r() * 0.35, r);
   grow(38, 24, -120, 120, 95, 5, (x, y, z) => cypress(b, x, y, z, 0.8 + r() * 0.7, r));
   grow(26, -30, -110, 40, -56, 5, (x, y, z) => cypress(b, x, y, z, 0.8 + r() * 0.7, r));
-  grow(110, -105, 36, 60, 98, 2.4, (x, y, z) => { const s = 0.3 + r() * 0.5, c = pick(C.olive, C.olive2, '#6a7a3a', '#a08f48'); b.as('leaf', () => { b.ball(x, y + s * 0.4, z, s, c, 7, 4, s * 0.7); b.ball(x + s * 0.7, y + s * 0.25, z + s * 0.3, s * 0.65, c, 6, 4, s * 0.5); }); });
-  const tuft = (x, y, z, c) => { for (let k = 0; k < 4; k++) { const a = r() * 6.3, h = 0.16 + r() * 0.32, w = 0.045; b.tri([x + Math.cos(a) * w, y - 0.03, z + Math.sin(a) * w], [x - Math.cos(a) * w, y - 0.03, z - Math.sin(a) * w], [x + Math.sin(a) * h * 0.6, y + h, z + Math.cos(a) * h * 0.6], c, [0, 1, 0]); } };
-  b.as('grass', () => { grow(2600, -60, 34, 46, 99, 1.7, (x, y, z) => tuft(x, y, z, pick('#a59b49', '#c4ab58', '#8c8d42'))); grow(500, -106, 66, -60, 98, 1.7, (x, y, z) => tuft(x, y, z, pick('#a59b49', '#c4ab58', '#8c8d42'))); });
+  grow(110, -105, 36, 60, 98, 2.4, (x, y, z) => { const s = 0.3 + r() * 0.5, c = pick(C.olive, C.olive2, '#6a7a3a', '#a08f48'); b.as('leaf', () => { b.ball(x, y + s * 0.3, z, s * 0.82, shade(c, 0.6), 7, 4, s * 0.55); leafy(b, x, y + s * 0.4, z, s, c, r, 46, 0.7); leafy(b, x + s * 0.7, y + s * 0.25, z + s * 0.3, s * 0.65, c, r, 24, 0.7); }); });
+  const tuft = (x, y, z, c) => { const base = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); for (let k = 0; k < 6; k++) { const a = r() * 6.3, h = 0.14 + r() * 0.34, w = 0.022 + r() * 0.014, ox = x + (r() - 0.5) * 0.34, oz = z + (r() - 0.5) * 0.34, g = 0.8 + r() * 0.4; b.tri([ox + Math.cos(a) * w, y - 0.04, oz + Math.sin(a) * w], [ox - Math.cos(a) * w, y - 0.04, oz - Math.sin(a) * w], [ox + Math.sin(a) * h * 0.5, y + h, oz + Math.cos(a) * h * 0.5], base.map((v) => v * g), [0, 1, 0]); } };
+  b.as('grass', () => { grow(6800, -42, 34, 50, 97, 1.5, (x, y, z) => tuft(x, y, z, pick('#a59b49', '#c4ab58', '#8c8d42'))); grow(1000, -106, 66, -60, 98, 1.7, (x, y, z) => tuft(x, y, z, pick('#a59b49', '#c4ab58', '#8c8d42'))); });
   b.as('grass', () => grow(90, -100, 74, -78, 96, 1.6, (x, y, z) => { for (let k = 0; k < 6; k++) { const a = r() * 6.3, q = r() * 0.35, u = x + Math.sin(a) * q, w = z + Math.cos(a) * q, h = 0.3 + r() * 0.3; b.tri([u - 0.03, y, w], [u + 0.03, y, w], [u, y + h, w], k % 2 ? '#8b62a8' : '#6f7c45', [0, 1, 0]); } }));
+  b.as('grass', () => { // poppies, asphodel and little yellow daisies, in drifts
+    grow(620, -40, 36, 50, 96, 1.4, (x, y, z) => { const v = noise(x * 0.13 + 30, z * 0.13), c = v < 0.42 ? '#d8402a' : v < 0.58 ? '#f2ead8' : '#e8b93a', n = 1 + Math.floor(r() * 3); for (let k = 0; k < n; k++) { const u = x + (r() - 0.5) * 0.7, w = z + (r() - 0.5) * 0.7, h = 0.2 + r() * 0.22, s = 0.045 + r() * 0.03; b.tri([u - 0.008, y, w], [u + 0.008, y, w], [u, y + h, w], '#6f7c45', [0, 1, 0]); for (let q = 0; q < 4; q++) { const a = q * 1.571 + u; b.tri([u, y + h, w], [u + Math.sin(a - 0.6) * s, y + h + 0.03, w + Math.cos(a - 0.6) * s], [u + Math.sin(a + 0.6) * s, y + h + 0.03, w + Math.cos(a + 0.6) * s], c, [0, 1, 0]); } } });
+  });
+  for (let k = 0; k < 240; k++) { // pebbles and shells along the tide line
+    const x = mix(-14, 46, r()), z = shoreline(x) - 0.6 - r() * r() * 9, s = 0.025 + r() * r() * 0.09; b.as('rock', () => b.ball(x, ground(x, z) + s * 0.25, z, s, pick('#b9a99a', '#8d8088', '#e6d6bf', '#6f6872'), 6, 3, s * 0.55));
+  }
   for (let k = 0; k < 150; k++) { // rocks: in the surf, on the headlands, under the cliffs
     const x = mix(-118, 78, r()), z = k < 70 ? shoreline(x) + (r() - 0.6) * 12 : mix(40, 104, r()), y = ground(x, z);
     if (Math.hypot(x - 6, z - 104) < 17 || toRoad(x, z) < 7 || (x > -78 && x < -57 && z > 96) || !clear(x, z, 3) || y < -2.4) continue;
     const s = 0.35 + r() * r() * 2.4; rock(b, x, y, z, s, r); if (s > 0.5) post(x, z, s * 0.85, y - 1, y + s * 0.75);
   }
-  for (const [x, z, s] of [[42, 100, 5], [48, 106, 4], [38, 108, 2.6], [54, 98, 6], [-36, 60, 3], [-43, 54, 4], [-101, 88, 3], [-104, 82, 4], [-98, 94, 2.4], [30, 111, 1.8]]) { rock(b, x, ground(x, z) - s * 0.15, z, s, r); post(x, z, s * 0.9, -2, ground(x, z) + s * 0.6); }
+  for (const [x, z, s] of [[42, 100, 5], [48, 106, 4], [38, 108, 2.6], [56, 98, 6], [-36, 60, 3], [-43, 54, 4], [-101, 88, 3], [-104, 82, 4], [-98, 94, 2.4], [33, 111, 1.8]]) { rock(b, x, ground(x, z) - s * 0.15, z, s, r); post(x, z, s * 0.9, -2, ground(x, z) + s * 0.6); }
   far(b, r);
   return b;
+}
+
+// Things that come and go with the story: each a little model of its own.
+export function extras() {
+  const make = (fn) => { const b = new Builder(); fn(b); return b; };
+  const pot = (b, x, z, y, s, color) => b.as(color === C.gold ? 'metal' : 'plain', () => b.loft([[0, 0.14], [0.06, 0.16], [0.3, 0.33], [0.52, 0.37], [0.72, 0.29], [0.84, 0.13], [1.0, 0.12], [1.05, 0.19], [1.06, 0.1]].map(([h, q]) => [h * s, q * s]), (i, j) => j === 3 || j === 5 || j === 1 ? C.ink : color, { n: 14, x, y, z }));
+  return {
+    gifts: make((b) => { // what the Phaeacians left: a cauldron on a tripod, plate, cloaks
+      const gx = 15.5, gz = 98, gy = ground(gx, gz);
+      for (const [x, z, s, c] of [[14.4, 97.4, 0.9, C.clay], [16.9, 98.4, 1.1, C.gold], [15.2, 99.3, 0.7, C.clay], [17.3, 97.3, 0.8, C.clay]]) pot(b, x, z, ground(x, z) - 0.06, s, c);
+      b.as('metal', () => {
+        for (let k = 0; k < 3; k++) { const a = k * 2.1; b.bar([gx + Math.sin(a) * 0.42, gy, gz + Math.cos(a) * 0.42], [gx + Math.sin(a) * 0.28, gy + 0.75, gz + Math.cos(a) * 0.28], 0.035, 0.03, C.bronze); }
+        b.loft([[0.5, 0.1], [0.55, 0.32], [0.75, 0.45], [0.95, 0.4], [1.0, 0.45], [0.96, 0.34], [0.7, 0.01]], C.gold, { n: 16, x: gx, y: gy, z: gz });
+        for (const [x, z, t] of [[14.9, 98.6, 0.5], [16.2, 97.2, -0.4], [15.9, 99.1, 0.3], [16.6, 99.6, 0.1]]) b.with(M.chain(M.move(x, ground(x, z) + 0.07, z), M.rotX(t * 0.5), M.rotZ(t)), () => b.loft([[0, 0.12], [0.03, 0.34], [0.06, 0.36], [0.03, 0.1], [0.03, 0.01]], C.gold, { n: 14 }));
+      });
+      b.as('cloth', () => { b.ball(16.5, gy + 0.1, 99.2, 0.55, C.navy, 11, 6, 0.22, 0.4); b.ball(14.1, gy + 0.05, 98.5, 0.5, C.crimson, 11, 6, 0.2, 0.38); b.ball(14.2, gy + 0.2, 98.5, 0.4, '#d9c49a', 11, 6, 0.14, 0.3); });
+    }),
+    arms: make((b) => { // the spears and shields on the walls of the hall
+      const F = HALL;
+      for (const x of [-15.5, 15.5]) shield(b, x, F + 4.6, -47.9);
+      for (const x of [-18.2, -13, 13, 18.2]) { b.as('metal', () => b.loft([[1.5, 0.16, 0.18], [1.72, 0.2, 0.22], [1.9, 0.14, 0.17], [1.98, 0.02]], C.bronze, { n: 12, x, y: F + 0.6, z: -47.66 })); b.as('cloth', () => b.box(x - 0.02, F + 2.4, -47.86, x + 0.02, F + 2.78, -47.46, C.crimson)); }
+      for (const [z0, n] of [[-30.4, 9], [-23.6, 9], [-16.8, 9]]) { // racks along the east wall
+        b.as('wood', () => { for (const y of [1.0, 1.9]) b.box(19.72, F + y, z0 - 0.3, 19.9, F + y + 0.1, z0 + n * 0.32, C.oak); });
+        for (let k = 0; k < n; k++) { const z = z0 + k * 0.32; b.as('wood', () => b.bar([19.7, F + 0.05, z], [19.82, F + 2.5, z], 0.02, 0.018, '#9a6b3c', 5)); b.as('metal', () => b.bar([19.82, F + 2.5, z], [19.84, F + 2.88, z], 0.05, 0.002, '#c9ccd2', 4)); }
+      }
+    }),
+    chair: make((b) => { // Penelope's chair, drawn up to the fire, and a stool for a guest
+      b.with(M.chain(M.move(-3.35, HALL, -20), M.rotY(-Math.PI / 2)), () => {
+        b.as('wood', () => { b.box(-0.36, 0.4, -0.32, 0.36, 0.48, 0.36, C.wood); b.box(-0.36, 0.44, 0.3, 0.36, 1.35, 0.38, C.oak); for (const q of [-1, 1]) { b.box(q * 0.36, 0, -0.32, q * 0.3, 0.7, -0.26, C.oak); b.box(q * 0.36, 0, 0.3, q * 0.3, 0.7, 0.36, C.oak); b.box(q * 0.38, 0.68, -0.34, q * 0.29, 0.73, 0.36, C.wood); } b.box(-0.3, 0, -0.75, 0.3, 0.12, -0.45, C.oak); });
+        b.as('cloth', () => b.box(-0.34, 0.48, -0.3, 0.34, 0.53, 0.3, '#e9e0cc')); b.as('metal', () => { b.box(-0.38, 1.3, 0.28, 0.38, 1.38, 0.4, '#e9dcc0'); });
+      });
+      b.with(M.chain(M.move(-2.5, HALL, -16.9), M.rotY(0.5)), () => { b.as('wood', () => { b.box(-0.28, 0.32, -0.28, 0.28, 0.4, 0.28, C.wood); for (const q of [-1, 1]) for (const w of [-1, 1]) b.bar([q * 0.22, 0, w * 0.22], [q * 0.18, 0.34, w * 0.18], 0.035, 0.03, C.oak, 5); }); b.as('cloth', () => b.ball(0, 0.42, 0, 0.33, '#efe6d2', 10, 5, 0.07)); });
+      b.as('metal', () => b.loft([[0, 0.24], [0.05, 0.3], [0.2, 0.36], [0.22, 0.38], [0.2, 0.33], [0.07, 0.01]], C.bronze, { n: 16, x: -1.2, y: HALL, z: -23.0 }));
+    }),
+  };
 }
 
 function land(b) {
@@ -479,23 +588,53 @@ function land(b) {
   });
 }
 
+// A handful of leaves on the outside of a ball: each its own small blade.
+function leafy(b, x, y, z, w, c, r, n, tall = 1) {
+  const base = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16) / 255);
+  for (let k = 0; k < n; k++) {
+    const u = r() * 2 - 1, t = r() * 6.283, q = Math.sqrt(1 - u * u), N = [Math.sin(t) * q, u, Math.cos(t) * q], d = w * (0.82 + r() * 0.36), s = w * (0.15 + r() * 0.12);
+    const p = [x + N[0] * d, y + N[1] * d * tall, z + N[2] * d], g = r() * 6.283, k1 = Math.cos(g), k2 = Math.sin(g), hue = 0.72 + r() * 0.5 + u * 0.14, col = [base[0] * hue * (1 + (r() - 0.4) * 0.18), base[1] * hue, base[2] * hue * (0.9 + r() * 0.3)];
+    // Two directions across the leaf, roughly along the skin of the ball.
+    let ax = -N[2], az = N[0]; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; const bx = N[1] * az, by = N[2] * ax - N[0] * az, bz = -N[1] * ax;
+    const L = [(ax * k1 + bx * k2) * s + N[0] * s * 0.35, by * k2 * s + N[1] * s * 0.35, (az * k1 + bz * k2) * s + N[2] * s * 0.35], W = [(-ax * k2 + bx * k1) * s * 0.42, by * k1 * s * 0.42, (-az * k2 + bz * k1) * s * 0.42];
+    const A = [p[0] - L[0], p[1] - L[1], p[2] - L[2]], B = [p[0] + W[0], p[1] + W[1], p[2] + W[2]], D = [p[0] + L[0], p[1] + L[1], p[2] + L[2]], E = [p[0] - W[0], p[1] - W[1], p[2] - W[2]];
+    b.tri(A, B, D, col, N); b.tri(A, D, E, col, N);
+  }
+}
 function olive(b, x, y, z, s, r, leaf = r() < 0.5 ? C.olive : C.olive2) {
   const t = r() * 6.3, lean = 0.35 * s, a = [x + Math.sin(t) * lean, y + 1.15 * s, z + Math.cos(t) * lean];
-  b.as('wood', () => {
-    b.bar([x, y - 0.4, z], a, 0.3 * s, 0.19 * s, C.trunk, 7);
-    for (let k = 0; k < 3; k++) { const q = t + 1 + k * 2.1; b.bar(a, [a[0] + Math.sin(q) * 0.85 * s, a[1] + 0.95 * s, a[2] + Math.cos(q) * 0.85 * s], 0.14 * s, 0.06 * s, C.trunk, 5); b.bar([x, y + 0.1, z], [x + Math.sin(q) * 0.55 * s, y - 0.15, z + Math.cos(q) * 0.55 * s], 0.15 * s, 0.05 * s, C.trunk, 5); }
+  b.as('bark', () => {
+    b.bar([x, y - 0.4, z], [x + Math.sin(t) * lean * 0.3, y + 0.55 * s, z + Math.cos(t) * lean * 0.3], 0.34 * s, 0.22 * s, C.trunk, 9).bar([x + Math.sin(t) * lean * 0.3, y + 0.5 * s, z + Math.cos(t) * lean * 0.3], a, 0.23 * s, 0.19 * s, C.trunk, 9);
+    for (let k = 0; k < 3; k++) { const q = t + 1 + k * 2.1, e = [a[0] + Math.sin(q) * 0.85 * s, a[1] + 0.95 * s, a[2] + Math.cos(q) * 0.85 * s]; b.bar(a, e, 0.14 * s, 0.07 * s, C.trunk, 6); for (const w of [-0.6, 0.7]) b.bar(e, [e[0] + Math.sin(q + w) * 0.6 * s, e[1] + 0.35 * s, e[2] + Math.cos(q + w) * 0.6 * s], 0.06 * s, 0.025 * s, C.trunk, 4); b.bar([x, y + 0.1, z], [x + Math.sin(q) * 0.6 * s, y - 0.15, z + Math.cos(q) * 0.6 * s], 0.17 * s, 0.05 * s, C.trunk, 5); }
   });
-  b.as('leaf', () => { for (let k = 0; k < 7; k++) { const q = t + k * 1.05, d = k ? 0.95 * s : 0, w = (0.75 + r() * 0.35) * s; b.loft([[-0.55 * w, 0.02], [-0.42 * w, 0.7 * w], [0, w], [0.4 * w, 0.72 * w], [0.6 * w, 0.02]], leaf, { n: 9, x: a[0] + Math.sin(q) * d, y: a[1] + (k ? 1.05 + r() * 0.5 : 1.75) * s, z: a[2] + Math.cos(q) * d, bend: (g, j) => 1 + 0.16 * Math.sin(g * 3 + k + j) }); } });
+  b.as('leaf', () => { for (let k = 0; k < 9; k++) { const q = t + k * 0.79, d = k ? (0.8 + r() * 0.35) * s : 0, w = (0.55 + r() * 0.3) * s, u = a[0] + Math.sin(q) * d, v = a[1] + (k ? 0.95 + r() * 0.75 : 1.8) * s, o = a[2] + Math.cos(q) * d; b.ball(u, v, o, w * 0.8, shade(leaf, 0.66), 9, 6, w * 0.58); leafy(b, u, v, o, w, leaf, r, 62, 0.74); } });
 }
+const shade = (c, k) => '#' + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(c.slice(i, i + 2), 16) * k)).toString(16).padStart(2, '0')).join('');
 function cypress(b, x, y, z, s, r) {
   const h = (6.5 + r() * 2.5) * s, w = 0.85 * s, q = r() * 6;
-  b.as('wood', () => b.bar([x, y - 0.3, z], [x, y + 0.9 * s, z], 0.16 * s, 0.14 * s, C.trunk, 6));
-  b.as('leaf', () => b.loft([[0.5 * s, 0.05], [0.8 * s, w * 0.8], [h * 0.3, w], [h * 0.6, w * 0.74], [h * 0.85, w * 0.36], [h, 0.02]], C.cypress, { n: 9, x, y, z, bend: (a, j) => 1 + 0.12 * Math.sin(a * 4 + j * 2 + q) }));
+  b.as('bark', () => b.bar([x, y - 0.3, z], [x, y + 0.9 * s, z], 0.16 * s, 0.14 * s, C.trunk, 6));
+  const at = (v) => v < 0.12 ? 0.55 + v * 3.7 : Math.pow(1 - (v - 0.12) / 0.88, 0.8);
+  b.as('leaf', () => {
+    b.loft([[0.5 * s, 0.05], [0.8 * s, w * 0.72], [h * 0.3, w * 0.88], [h * 0.6, w * 0.62], [h * 0.85, w * 0.28], [h, 0.02]], shade(C.cypress, 0.8), { n: 8, x, y, z, bend: (a, j) => 1 + 0.12 * Math.sin(a * 4 + j * 2 + q) });
+    const base = [47 / 255, 74 / 255, 53 / 255];
+    for (let k = 0; k < 190; k++) { // upright sprays
+      const v = Math.pow(r(), 1.2), a = r() * 6.283, R = w * at(v) * 0.92, e = y + 0.55 * s + v * (h - 0.8 * s), l = (0.42 + r() * 0.45) * s * (1 - v * 0.4), sn = Math.sin(a), cs = Math.cos(a), g = 0.78 + r() * 0.5, m = 0.07 * s;
+      const p = [x + sn * R, e, z + cs * R]; b.tri([p[0] + cs * m, p[1], p[2] - sn * m], [p[0] - cs * m, p[1], p[2] + sn * m], [p[0] + sn * 0.1 * s - sn * R * 0.12, p[1] + l, p[2] + cs * 0.1 * s - cs * R * 0.12], [base[0] * g * 1.1, base[1] * g, base[2] * g * 0.85], [sn * 0.9, 0.42, cs * 0.9]);
+    }
+  });
   post(x, z, 0.4 * s, y - 1, y + h);
 }
-function rock(b, x, y, z, s, r) {
+function rock(b, x, y, z, s, r, n = 9) {
   const q = r() * 9, c = r() < 0.5 ? C.rock : '#7f7078';
-  b.loft([[-0.5 * s, s * 0.9], [0.05 * s, s], [0.5 * s, s * 0.78], [0.75 * s, s * 0.42], [0.8 * s, 0.01]], c, { n: 7, x, y, z, bend: (a, j) => 1 + 0.2 * Math.sin(a * 2 + q + j) + 0.12 * Math.sin(a * 5 + q * 3) });
+  b.as('rock', () => b.loft([[-0.5 * s, s * 0.9], [0.05 * s, s], [0.3 * s, s * 0.94], [0.55 * s, s * 0.7], [0.75 * s, s * 0.4], [0.8 * s, 0.01]], c, { n, x, y, z, bend: (a, j) => 1 + 0.17 * Math.sin(a * 2 + q + j) + 0.11 * Math.sin(a * 5 + q * 3) + 0.06 * Math.sin(a * 9 + j * 3) }));
+}
+function pig(b, x, y, z, t, s, c) {
+  b.with(M.chain(M.move(x, y, z), M.rotY(t), M.scale(s)), () => b.as('plain', () => {
+    const rows = [[-0.62, 0.36, 0.06, 0.06], [-0.55, 0.38, 0.12, 0.12], [-0.38, 0.44, 0.19, 0.2], [0, 0.44, 0.24, 0.25], [0.35, 0.45, 0.22, 0.24], [0.52, 0.46, 0.1, 0.12]].map(([q, h, w, k]) => Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * Math.PI * 2; return [Math.sin(a) * w, h + Math.cos(a) * k, q]; }));
+    b.sheet(rows, c, { wrap: true, around: (j) => [0, rows[j][0][1] - 0.15, rows[j][0][2]] });
+    b.loft([[0, 0.07], [0.05, 0.075], [0.055, 0.01]], shade(c, 0.8), { n: 8, x: 0, y: 0.32, z: -0.64 });
+    for (const k of [-1, 1]) { b.tri([k * 0.05, 0.56, -0.42], [k * 0.16, 0.54, -0.42], [k * 0.13, 0.66, -0.52], shade(c, 0.85)); b.ball(k * 0.085, 0.47, -0.52, 0.016, C.ink, 5, 4); for (const q of [-0.32, 0.3]) b.bar([k * 0.13, 0.32, q], [k * 0.13, 0, q - 0.02], 0.055, 0.035, shade(c, 0.85), 6); }
+  }));
 }
 function shield(b, x, y, z) {
   b.with(M.chain(M.move(x, y, z), M.rotX(Math.PI / 2)), () => { b.as('metal', () => b.loft([[0, 0.85], [0.06, 0.85], [0.12, 0.7], [0.13, 0.69], [0.2, 0.3], [0.26, 0.01]], (i, j) => j === 2 ? C.red : C.bronze, { n: 20 })); });
@@ -552,7 +691,7 @@ function goddess(b) {
   });
 }
 
-// Other islands, a long way off, with somebody else's palace on one of them.
+// Other islands, a long way off.
 function far(b, r) {
   const hill = (cx, cz, w, h, d, c, seed) => {
     const t = Math.atan2(cx, -cz), rows = [];
@@ -562,6 +701,5 @@ function far(b, r) {
   b.as('plain', () => {
     hill(-760, 40, 330, 120, 90, '#6f6a92', 1); hill(-900, -380, 380, 190, 90, '#7a74a0', 4); hill(-620, 470, 260, 90, 80, '#75699a', 8);
     hill(-260, 860, 420, 110, 90, '#776fa0', 12); hill(380, 820, 380, 130, 90, '#7a74a0', 17); hill(-560, -560, 260, 150, 80, '#6a658e', 21); hill(700, 420, 300, 170, 80, '#746e98', 25);
-    for (let k = 0; k < 9; k++) b.box(-700 + k * 3, 24 + (k % 3) * 4, -30 + k * 8, -690 + k * 3, 36 + ((k * 7) % 5) * 4, -23 + k * 8, '#f0cfa6');
   });
 }

@@ -2,10 +2,12 @@
 // picture, and the panels for talking and choosing.
 
 import { store, settings, saveSettings, registerOffline, lockViewport, unlockAudio, haptic } from '../../shared/arcade.js';
-import { cast, crowd, names, places, items, here, alive, attention, hint, hostile, rivals, slain, total } from './world.js';
-import { build, fires, floorAt, ground, HALL, SUN, AXES, START, rooms } from './island.js';
+import { cast, crowd, names, places, items, here, alive, attention, hint, hostile, openBook, rivals, slain, total, upgrade, whereIs } from './world.js';
+import { BOOKS, homerNext, roman, scenes } from './story.js';
+import { build, fires, floorAt, ground, HALL, AXES, START, arrivals, extras, rooms } from './island.js';
 import { M, Renderer, Builder, along } from './gl.js';
-import { defineParts, drawPerson, drawBow, drawDog } from './people.js';
+import { LOOKS, defineParts, drawPerson, drawBow, drawDog, joints } from './people.js';
+import { SKIES } from './skies.js';
 import { Sim, WAKE } from './sim.js';
 import { play as sound, ambience } from './sound.js';
 import { icon } from './icons.js';
@@ -24,15 +26,18 @@ let savedOK = true, sim, R, lost = false;
 const LINES = ['Ten years of war.', 'Ten years of sea.', 'And then, sand.'];
 const say = $('#wake p');
 function boot() {
-  const saved = store.get(KEY, null), old = saved?.v === 3 ? saved : null;
+  const saved = store.get(KEY, null), old = saved?.v === 3 || saved?.v === 4 ? { ...saved, state: upgrade(saved.state) } : null;
   if (!old) say.textContent = LINES[0], say.classList.add('on');
   // Give the first words a chance to be seen before the island is built.
   setTimeout(() => {
     try {
       const world = build(new Builder());
       R = new Renderer(stage);
-      R.setWorld(world, SUN, [-122, -64, 74, 134]);
-      world.data = null;
+      hourNow = old?.state.hour || 0;
+      R.setWorld(world, SKIES[hourNow], [-122, -64, 74, 134]);
+      world.buf = null;
+      const more = extras();
+      for (const name in more) R.defineExtra(name, more[name]);
       const n = 256, area = [-170, -170, 340, 320], heights = [];
       for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) heights.push(ground(area[0] + ((i + 0.5) / n) * area[2], area[1] + ((k + 0.5) / n) * area[3]));
       R.setSea(heights, n, area);
@@ -54,11 +59,23 @@ function boot() {
 function newVoyage() {
   $('#ending').hidden = true; $('#endchip').hidden = true;
   bubbles.length = 0; $('#bubbles').innerHTML = ''; tellNext(null, true);
-  sim.history = []; sim.load(null); store.set(KEY, null);
+  sim.history = []; sim.load(null); store.set(KEY, null); fade = 0; $('#card').hidden = true;
   $('#wake').classList.remove('open'); $('#wake').hidden = false;
   refresh();
 }
-function save() { if (sim?.awake) savedOK = store.set(KEY, { v: 3, ...sim.save(), where: names[sim.state.place] }); }
+// Any book of the poem, from its first line.
+function openAt(book) {
+  if (book <= 13) return newVoyage();
+  const state = openBook(book), at = { beach: START, hut: arrivals.hut, hall: arrivals.hearth, yard: arrivals.porch, road: arrivals.lane }[state.place] || arrivals.porch;
+  $('#ending').hidden = true; $('#endchip').hidden = true; say.classList.remove('on'); $('#wake').classList.add('open');
+  bubbles.length = 0; $('#bubbles').innerHTML = '';
+  sim.history = []; sim.load({ state, x: at.x, z: at.z, yaw: at.yaw, bow: state.bag.includes('bow') });
+  refresh(); card(`Book ${roman(book)}`, BOOKS[book]); tellNext(state.log[0].text, true); save();
+}
+let fade = 0, cardT = 0, hourNow = 0;
+function card(small, big) { fade = 1; cardT = 3; const el = $('#card'); el.innerHTML = `<div class="eyebrow">${small}</div><b>${big}</b>`; el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
+const HOUR_NAMES = ['First light', 'The next evening', 'Another day', 'That night', 'The feast of Apollo', 'After', 'The next morning'];
+function save() { if (sim?.awake) savedOK = store.set(KEY, { v: 4, ...sim.save(), fork: sim.fork, where: names[sim.state.place] }); }
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); keys.clear(); } });
 stage.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; save(); location.reload(); });
@@ -219,6 +236,14 @@ function hear(what, d) {
       else if (d.reactions.filter((r) => hostile(r)).length > 4) sound('roar');
       refresh(); save(); break;
     }
+    case 'hour': { const h = homerNext(sim.state); if (h) card(`Book ${roman(h.book)}`, BOOKS[h.book]); else card('Ithaca', HOUR_NAMES[d]); refresh(); break; }
+    case 'scene': { // somebody won't wait to be asked
+      const m = sim.by[d.who], p = sim.you;
+      if (busy()) break;
+      if (m) { p.yaw += wrap(Math.atan2(m.x - p.x, p.z - m.z) - p.yaw); p.face = p.yaw; p.pitch = -0.06; }
+      show(d.who); break;
+    }
+    case 'charge': sound('swing', reach(d)); break;
     case 'war': sound('roar'); break;
     case 'broke': sound('gasp'); break;
     case 'note': note(d); break;
@@ -236,20 +261,22 @@ function hear(what, d) {
     case 'hurt': sound('hurt'); haptic(); break;
     case 'owl': sound('owl'); for (let i = 0; i < 20; i++) puff(d.x, d.y, d.z, 1.3, [1, 0.9, 0.6], 0.14, 0.8); break;
     case 'undo': refresh(); tellNext(null, true); break;
-    case 'end': setTimeout(() => { if (sim.over) showEnding(); }, sim.you.dead ? 2600 : ['Cast out', 'The open sea', 'A different home'].includes(d.title) ? 400 : 6500); break;
+    case 'end': setTimeout(() => { if (sim.over) showEnding(); }, sim.you.dead ? 2600 : ['Cast out', 'The open sea', 'A different home', 'The man with the oar'].includes(sim.state.ending) ? 400 : sim.state.broken && sim.state.place === 'hall' ? 6500 : 3000); break;
   }
 }
 
 function refresh() {
   if (!sim) return;
   const s = sim.state;
-  $('#region').textContent = s.place === 'sea' || s.place === 'beach' ? 'Coast of Ithaca' : s.place === 'road' ? 'Ithaca' : 'Palace of Odysseus';
+  $('#region').textContent = s.place === 'sea' || s.place === 'beach' ? 'Coast of Ithaca' : ['road', 'hut', 'farm'].includes(s.place) ? 'Ithaca' : 'Palace of Odysseus';
   $('#location').textContent = names[s.place];
   hudKey = '';
 }
 for (const b of document.querySelectorAll('nav button')) b.innerHTML = icon(b.dataset.view);
 
-const VERBS = { suitors: 'Speak to the suitors', dog: 'Kneel by Argos', bow: 'Your bow', gate: 'The armory doors', loom: 'Look at the loom', chest: 'The cedar chest', shrine: 'Pray at the shrine', ship: 'The ship', gifts: 'Look through the treasure', orchard: 'Your father’s orchard', altar: 'The altar of Zeus', athena: 'Speak to the shepherd' };
+const VERBS = { suitors: 'Speak to the suitors', dog: 'Kneel by Argos', bow: 'Your bow', gate: 'The armory doors', loom: 'Look at the loom', chest: 'The cedar chest', shrine: 'Pray at the shrine', ship: 'The ship', gifts: 'Look through the treasure', orchard: 'Your father’s orchard', altar: 'The altar of Zeus', athena: 'Speak to the shepherd', cave: 'Look into the cave', hound: 'Calm the dogs' };
+const sceneOf = (id) => scenes(sim.state).find((q) => q.who === id);
+const verb = (id) => id === 'act' ? sceneOf('act')?.title || 'Wait here' : id === 'suitors' && sceneOf(id)?.title || VERBS[id] || 'Speak to ' + names[id];
 let target = null;
 function use() { if (target && !busy()) { const at = target.at, p = sim.you; p.yaw += wrap(Math.atan2(at[0] - p.x, p.z - at[2]) - p.yaw); p.face = p.yaw; p.pitch = -0.08; show(target.id); } }
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
@@ -262,14 +289,14 @@ function drawHud(dt, cam) {
   hud.classList.toggle('quiet', !sim.awake || !$('#ending').hidden);
   target = free && !(p.bow && (drawing || p.aiming > 0)) ? sim.reach() : null;
   const aiming = free && p.bow, guide = free && !sim.over ? sim.guide() : null;
-  const label = target ? VERBS[target.id] || 'Speak to ' + names[target.id] : '';
+  const label = target ? verb(target.id) : '';
   const sneaky = s.hiddenBow ? 'Bow hidden' : '';
-  const key = [label, guide?.text, s.exposed, sneaky, sim.armed, p.bow, sim.over, slain(s), touch, sim.awake].join('|');
+  const key = [label, guide?.text, s.suspicion, s.exposed, sneaky, sim.armed, p.bow, sim.over, slain(s), touch, sim.awake].join('|');
   if (key !== hudKey) {
     hudKey = key;
     $('#prompt').hidden = !label; $('#prompt').innerHTML = `<kbd>E</kbd>${label}`;
-    $('#goal').textContent = guide?.text || '';
-    $('#state').innerHTML = `<span>${icon(s.exposed ? 'crown' : 'mask')}${s.exposed ? 'King of Ithaca' : 'Disguised as a beggar'}</span>` + (sim.armed ? `<span>${icon('bow')}${sneaky || (touch ? (p.bow ? 'Bow in hand' : 'Bow on your back') : `<kbd>B</kbd>${p.bow ? 'Put the bow away' : 'Take out the bow'}`)}</span>` : '') + (slain(s) ? `<span class="red">${slain(s)} of ${total} suitors dead</span>` : '');
+    $('#goal').innerHTML = guide?.text ? (guide.book ? `<small>${icon('lyre')}Book ${roman(guide.book)}</small>` : '') + guide.text : '';
+    $('#state').innerHTML = `<span>${icon(s.exposed ? 'crown' : 'mask')}${s.exposed ? 'King of Ithaca' : 'Disguised as a beggar'}</span>` + (s.suspicion && !s.exposed ? `<span class="wary" title="How suspicious they are">${icon('eye')}${'<i></i>'.repeat(Math.min(7, s.suspicion))}${'<i class="no"></i>'.repeat(Math.max(0, 7 - s.suspicion))}</span>` : '') + (sim.armed ? `<span>${icon('bow')}${sneaky || (touch ? (p.bow ? 'Bow in hand' : 'Bow on your back') : `<kbd>B</kbd>${p.bow ? 'Put the bow away' : 'Take out the bow'}`)}</span>` : '') + (slain(s) ? `<span class="red">${slain(s)} of ${total} suitors dead</span>` : '');
     $('#endchip').hidden = !sim.over || p.dead; $('#endchip').textContent = s.ending || '';
     $('#tBow').hidden = $('#tDraw').hidden = !sim.armed; $('#tDraw').classList.toggle('off', !p.bow);
   }
@@ -292,7 +319,7 @@ function drawHud(dt, cam) {
   // A marker over where the story would have you go, or at the edge if it's behind you.
   const pin = $('#pin');
   let shown = false;
-  if (guide?.at && !target && !(p.aiming > 0 && p.bow)) {
+  if (guide?.at && !target && cardT <= 0 && !(p.aiming > 0 && p.bow)) {
     const d = Math.hypot(guide.at[0] - p.x, guide.at[2] - p.z);
     if (d > 3.5) {
       const q = project(guide.at), m = 46;
@@ -323,8 +350,37 @@ function project([x, y, z]) {
 // ---- panels -----------------------------------------------------------------------------
 
 let stack = [], actions = [];
-const portrait = (id) => `<i aria-hidden="true" class="portrait ${id} ${(cast[id] || id === 'dog') && !alive(sim.state, id) ? 'gone' : ''}"></i>`;
+const faces = new Map(), sitters = [];
+const portrait = (id) => { if (!faces.has(id) && !sitters.includes(id)) sitters.push(id); return `<i aria-hidden="true" data-face="${id}" class="portrait ${(cast[id] || id === 'dog') && !alive(sim.state, id) ? 'gone' : ''}"${faces.has(id) ? ` style="background-image:url(${faces.get(id)})"` : ''}></i>`; };
+// Paints whoever is next in line, up in the clear air where there's room.
+function sit() {
+  const id = sitters.shift();
+  if (!id) return;
+  const m = sim.by[id] || sim.men.find((m) => m.group === (id === 'suitors' ? 'ant' : id)), dog = id === 'dog', look = m?.look || LOOKS.beggar;
+  const side = Math.min(R.w, R.h), eye = dog ? [0.62, 240.75, -1.75] : [0.2, 240 + (look.size || 1) * 1.63, -0.95], fov = 2 * Math.atan(Math.tan(dog ? 0.27 : 0.21) * R.h / side), yaw = dog ? Math.PI - 0.4 : Math.PI + 0.21;
+  const pose = { ...joints(), turn: 0.16, nod: 0.03 };
+  R.aim(SKIES[6]);
+  R.setLook({ view: M.view(eye, dog ? Math.PI + 0.55 : yaw, dog ? -0.18 : -0.015, 0), eye, fov, time: 1.7, lights: [[0.9, 241.9, -1.1, 4, 0.5, 0.4, 0.3]], lids: 1, blur: 0, hurt: 0, grey: 0 });
+  R.clearParts();
+  if (dog) drawDog(R, { x: 0, y: 240, z: 0, yaw: 0, j: pose, who: m.who, look, happy: false }, 0.4);
+  else drawPerson(R, { x: 0, y: 240, z: 0, yaw: 0, j: pose, who: m ? m.who : 0, look, hold: null });
+  R.render([...rooms.hall, ...rooms.room]);
+  const c = document.createElement('canvas'); c.width = c.height = 200;
+  c.getContext('2d').drawImage(stage, (R.w - side) / 2, (R.h - side) / 2, side, side, 0, 0, 200, 200);
+  faces.set(id, c.toDataURL('image/jpeg', 0.85));
+  for (const el of document.querySelectorAll(`[data-face="${id}"]`)) el.style.backgroundImage = `url(${faces.get(id)})`;
+  R.aim(SKIES[hourNow]);
+}
 const subjects = {
+  goat: 'He supplies the goats for the feast, and he’s fatter than any of them.',
+  irus: 'He runs errands for the suitors, and eats what they drop. This is his doorway.',
+  maid: 'Penelope brought her up like a daughter. She spends her nights with Eurymachus.',
+  seer: 'A stranger with ink-stained fingers. Telemachus gave him a passage from Pylos.',
+  bard: 'He sings for the suitors because they make him.',
+  laertes: 'He’s wearing goatskin and patched gloves, and digging round a pear tree.',
+  kin: 'They’ve come straight from the funerals.',
+  hound: 'Four of them guard the pigs. They haven’t met you.',
+  cave: 'Stone looms, stone jars, and bees. You used to make offerings here to the nymphs.',
   athena: 'A boy with a crook and very old grey eyes. There are no sheep.',
   penelope: 'Queen of Ithaca, your wife. For twenty years she has kept faith with a man the world believes dead.',
   son: 'Your son was a baby when you left for Troy. Now he stands alone between the suitors and the throne.',
@@ -342,59 +398,64 @@ const subjects = {
   orchard: 'Pears, apples and figs, in rows. Somebody has kept them pruned.',
   altar: 'Smoke rises straight up. Strangers have always been safe here.',
 };
-const titles = { act: 'Act', identity: 'Odysseus', restart: 'Begin again?', help: 'How to play', hint: 'Athena’s counsel', inventory: 'Inventory' };
+const titles = { act: 'Act', identity: 'Odysseus', restart: 'Begin again?', books: 'Books of the poem', help: 'How to play', hint: 'Athena’s counsel', inventory: 'Inventory' };
 const cap = (w) => w[0].toUpperCase() + w.slice(1);
 const section = (t) => '<h3>' + t + '</h3>', para = (t) => '<p>' + t + '</p>';
 function options(id) {
   // The bow and the fight happen out in the world, with your own hands.
   return sim.options(id).filter((o) => o.id !== 'shoot').map((o) => {
     const n = actions.push(o) - 1;
-    return `<button class="row" data-index="${n}">${icon(o.icon)}<span>${o.label}${o.note ? '<small>' + o.note + '</small>' : ''}</span>${n < 9 && !touch ? `<kbd>${n + 1}</kbd>` : icon('right')}</button>`;
+    return `<button class="row${o.homer ? ' homer' : ''}" data-index="${n}">${icon(o.icon)}<span>${o.label}${o.note ? '<small>' + o.note + '</small>' : ''}${o.homer ? '<em>' + icon('lyre') + 'As in the Odyssey</em>' : ''}</span>${n < 9 && !touch ? `<kbd>${n + 1}</kbd>` : icon('right')}</button>`;
   }).join('');
 }
-const link = (id, label = names[id], glyph = 'right', small = '') => `<button class="row" data-view="${id}">${cast[id] || id === 'suitors' ? portrait(id) : icon(glyph)}<span>${label}${small ? '<small>' + small + '</small>' : ''}</span>${icon('right')}</button>`;
+const link = (id, label = names[id], glyph = 'right', small = '') => `<button class="row" data-view="${id}">${cast[id.replace('memory-', '')] || id === 'suitors' ? portrait(id.replace('memory-', '')) : icon(glyph)}<span>${label}${small ? '<small>' + small + '</small>' : ''}</span>${icon('right')}</button>`;
 function person(id) {
   const s = sim.state, p = s.people[id], gone = s.fallen[id] || 0;
   if (!alive(s, id)) return crowd[id] > 1 ? 'All dead' : 'Dead';
   return (id === 'athena' ? 'Not what he seems' : p.known ? 'Recognizes you' : 'Sees a beggar') + ' · ' + p.mood + (gone && crowd[id] > 1 ? ' · ' + gone + ' dead' : '');
 }
-const bio = (id) => `<div class="bio">${portrait(id)}<div>${names[id]}<small>${cast[id][1]} · ${names[cast[id][2]]}</small><small class="${hostile(sim.state.people[id]) || !alive(sim.state, id) ? 'red' : ''}">${person(id)}</small></div></div>`;
+const bio = (id) => `<div class="bio">${portrait(id)}<div>${names[id]}<small>${cast[id][1]} ${whereIs(sim.state, id) ? ' · ' + names[whereIs(sim.state, id)] : ''}</small><small class="${hostile(sim.state.people[id]) || !alive(sim.state, id) ? 'red' : ''}">${person(id)}</small></div></div>`;
 const reactions = (e) => e.reactions.map(({ who, mood, quote }) => `<p class="quote"><strong>${names[who]}</strong> · ${mood}<br>${quote}</p>`).join('');
+// The way back into the poem, whenever you've left it.
+const homeward = (s) => !s.strayed ? '' : sim.fork ? `<button class="row homer" data-view="rejoin">${icon('lyre')}<span>Back to Homer’s story<small>To just before “${s.strayed}”</small></span>${icon('right')}</button>` : link('books', 'Back to Homer’s story', 'lyre', 'Pick a book to go on from');
 function show(view, back = false) {
   if (!sim) return;
   if (!modal.open) stack = [];
   if (!back) stack.push(view);
   actions = [];
-  const s = sim.state;
+  const s = sim.state, scene = sceneOf(view);
   let title = titles[view] || names[view] || cap(view), body = '';
+  if (scene?.title) title = scene.title;
   const seen = '<div class="note">' + icon('eye') + attention(s) + '</div>';
   switch (view) {
     case 'act':
-      body = seen + (options(view) || para(s.war ? 'It’s too late for talking.' : 'Nothing to be done here but walk on.')) + (sim.armed && s.place === 'hall' && !s.war ? options('bow').replace('<button', section('The bow') + '<button') : '');
+      body = (scene ? para(scene.text(s)) : seen) + (options(view) || para(s.war ? 'It’s too late for talking.' : 'Nothing to be done here but walk on.')) + (sim.armed && s.place === 'hall' && !s.war ? options('bow').replace('<button', section('The bow') + '<button') : '');
       break;
     case 'inventory':
       body = s.bag.map((item) => { const [name, desc, glyph] = items[item]; return `<div class="row">${icon(glyph)}<span>${name}<small>${desc}</small></span></div>`; }).join('') || para('You carry nothing.');
       break;
     case 'people':
       body = para('The 108 suitors include Antinous, Eurymachus and Amphinomus. The other 105 sit with their countrymen.' + (slain(s) ? ' ' + slain(s) + ' are dead.' : ''));
-      for (const place of ['hall', 'room', 'yard']) body += section(names[place]) + here(place).map((id) => link('memory-' + id, names[id], 'people', person(id))).join('');
+      for (const place of ['hall', 'room', 'yard', 'hut', 'farm', 'road', 'beach']) if (here(s, place).length) body += section(names[place]) + here(s, place).map((id) => link('memory-' + id, names[id], 'people', person(id))).join('');
       break;
     case 'journal':
-      body = s.log.map((e) => `<details><summary>${e.title}</summary><small>${names[e.place]}</small>${para(e.text)}${reactions(e)}</details>`).join('');
+      body = para((s.favor > 7 ? 'Athena is at your shoulder.' : s.favor > 3 ? 'Athena is pleased with you.' : s.favor > 0 ? 'Athena is watching.' : 'You can’t feel Athena anywhere near.') + (s.strayed ? '' : ' So far, you’ve done everything as Homer tells it.')) + s.log.map((e) => `<details><summary>${e.title}</summary><small>${names[e.place]}</small>${para(e.text)}${reactions(e)}</details>`).join('');
       break;
     case 'menu':
-      body = link('help', 'How to play', 'journal') + link('hint', 'Ask Athena for a hint', 'star') + (sim.history.length ? link('undo', 'Turn back time', 'undo', 'Undo the last thing you did') : '') +
+      body = link('help', 'How to play', 'journal') + link('hint', 'Ask Athena for a hint', 'star') + homeward(s) + link('books', 'Books of the poem', 'lyre', 'Start from any part of the Odyssey') + (sim.history.length ? link('undo', 'Turn back time', 'undo', 'Undo the last thing you did') : '') +
         link('sound', 'Sound: ' + (settings.sound ? 'on' : 'off'), 'talk') + link('view', 'View: ' + (first ? 'through his eyes' : 'over his shoulder'), 'eye') + link('restart', 'Start again on the beach', 'restart') + '<a class="row" href="../../">' + icon('left') + '<span>Back to Arcade</span></a><small>' + (savedOK ? 'Progress saves automatically on this device.' : 'Saving unavailable.') + '</small>';
       break;
     case 'restart': body = para('This will erase your current voyage and its journal.') + link('new', 'Wake up on the beach', 'restart') + link('cancel', 'Keep playing', 'left'); break;
     case 'help':
       body = para('You’re Odysseus, home after twenty years and dressed as a beggar. 108 men are eating your food and courting your wife. What you do about it is up to you.') +
+        para('The lyre marks what Odysseus does in the Odyssey. Follow it and you’ll play the poem from the beach to the end. Do anything else whenever you like: “Back to Homer’s story” in the menu returns you to the moment you left it.') +
         (touch ? `<div class="keys"><b>Left thumb</b><span>Walk. Push right to the edge to run</span><b>Right thumb</b><span>Look around</span>${icon('act')}<span>Things you can do in this place</span>${icon('bow')}<span>Take out the bow or put it away</span>${icon('aim')}<span>Hold to draw, slide to aim, let go to shoot</span></div>` :
           '<div class="keys"><kbd>W A S D</kbd><span>Walk. Hold <b>Shift</b> to run, <b>Space</b> to jump</span><kbd>E</kbd><span>Speak or use</span><kbd>F</kbd><span>Things you can do in this place</span><kbd>B</kbd><span>Take out the bow or put it away</span><kbd>Mouse</kbd><span>Hold to draw, let go to shoot. Right button eases the string</span><kbd>V</kbd><span>Change the view</span><kbd>H</kbd><span>Hint</span><kbd>U</kbd><span>Turn back time</span></div>') +
         para('Your bow hangs on the far wall of the great hall. A full draw flies true. Once you have it you can shoot anybody, and everybody who sees it will act accordingly.') +
         para('Whispers are private. Public deeds aren’t. A distraction gives you a few seconds when nobody is looking.');
       break;
-    case 'hint': body = para(hint(s)); break;
+    case 'hint': body = para(hint(s)) + homeward(s); break;
+    case 'books': body = para('Start from any book, with everything up to there done the way Homer tells it. This replaces your current voyage.') + Object.keys(BOOKS).map((n) => `<button class="row" data-book="${n}">${icon('scroll')}<span>${BOOKS[n]}<small>Book ${roman(+n)}</small></span>${icon('right')}</button>`).join(''); break;
     default:
       if (view.startsWith('memory-')) {
         const id = view.slice(7);
@@ -403,11 +464,11 @@ function show(view, back = false) {
       } else {
         if (cast[view]) body += bio(view);
         if (view === 'dog') body += `<div class="bio">${portrait('dog')}<div>Argos<small>Your hound</small></div></div>`;
-        const desc = view === 'bow' ? 'Your great horn bow hangs on its old pegs above the feast. The quiver is beside it, full.' : view === 'chest' && (s.gift || s.bag.includes('pin')) ? 'Only the velvet lining remains.' : subjects[view];
+        const desc = scene ? scene.text(s) : view === 'bow' ? 'Your great horn bow hangs on its old pegs above the feast. The quiver is beside it, full.' : view === 'chest' && (s.gift || s.bag.includes('pin')) ? 'Only the velvet lining remains.' : subjects[view];
         if (desc) body += para(desc);
         const list = options(view);
-        body += (['shrine', 'ship', 'orchard', 'gifts', 'altar', 'athena'].includes(view) ? '' : seen) + (list || para('There is nothing more to do here.'));
-        if (view === 'suitors') body += link('act', 'Things you can do at the feast', 'wine');
+        body += (['shrine', 'ship', 'orchard', 'gifts', 'altar', 'athena', 'cave', 'laertes', 'kin', 'swine'].includes(view) || scene || s.place !== 'hall' ? '' : seen) + (list || para('There is nothing more to do here.'));
+        if (view === 'suitors' && !scene) body += link('act', 'Things you can do at the feast', 'wine');
       }
   }
   drawing = false; keys.clear();
@@ -421,6 +482,7 @@ function show(view, back = false) {
 }
 function goBack() { stack.pop(); if (stack.length) show(stack.at(-1), true); else modal.close(); }
 function undo() { modal.close(); $('#ending').hidden = true; if (sim.undo()) { note('Athena turns back the evening.'); save(); } else note('There is nothing to undo.'); }
+function rejoin() { modal.close(); $('#ending').hidden = true; if (sim.rejoin()) { bubbles.forEach((b) => b.el.remove()); bubbles.length = 0; note('Back where Homer left you.'); save(); } }
 $('#back').innerHTML = icon('left'); $('#back').onclick = goBack;
 $('#close').innerHTML = icon('close'); $('#close').onclick = () => modal.close();
 modal.addEventListener('cancel', (e) => { e.preventDefault(); goBack(); });
@@ -430,10 +492,12 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || !sim) return;
   if (b.dataset.index != null) { const c = actions[b.dataset.index]; modal.close(); return sim.act(c); }
+  if (b.dataset.book) { modal.close(); return openAt(+b.dataset.book); }
   if (b.dataset.ending != null) return showEnding();
   const view = b.dataset.view;
   if (!view) return;
   if (view === 'undo') undo();
+  else if (view === 'rejoin') rejoin();
   else if (view === 'cancel') modal.close();
   else if (view === 'new') { modal.close(); newVoyage(); }
   else if (view === 'walk') { $('#ending').hidden = true; grab(); }
@@ -448,13 +512,15 @@ function showEnding() {
   modal.close();
   if (locked()) document.exitPointerLock();
   tellNext(null, true);
-  const gone = ['The open sea', 'A different home', 'Cast out'].includes(s.ending), dark = sim.you.dead || s.dead.penelope || s.dead.son;
-  $('#ending .picture').className = 'picture ' + (gone ? 'sea' : dark || slain(s) ? 'war' : '');
-  $('#endKind').textContent = sim.you.dead ? 'You are dead' : 'An ending';
+  const gone = ['The open sea', 'A different home', 'Cast out', 'The man with the oar'].includes(s.ending), dark = sim.you.dead || s.dead.penelope || s.dead.son;
+  // The picture is the view from where it ended.
+  const pic = $('#ending .picture'), views = { sea: { eye: [-50, 5, 104], yaw: -2.2, pitch: 0.03 }, home: { eye: [9, 17, 62], yaw: -0.16, pitch: -0.02 }, hall: { eye: [2.2, 13.4, -12], yaw: 0.02, pitch: -0.1 }, farm: { eye: [10, 13.4, 64], yaw: 1.9, pitch: -0.05 } };
+  pic.style.backgroundImage = `url(${snapshot(views[gone ? 'sea' : dark ? 'hall' : s.place === 'farm' ? 'farm' : 'home'])})`;
+  $('#endKind').textContent = sim.you.dead ? 'You are dead' : s.ending === 'The Odyssey' ? 'As Homer tells it' : 'An ending';
   $('#endTitle').textContent = s.ending;
   $('#endText').textContent = s.log[0].text;
   const b = (view, label, glyph) => `<button data-view="${view}">${icon(glyph)}${label}</button>`;
-  $('#endMoves').innerHTML = (sim.history.length ? b('undo', 'Turn back time', 'undo') : '') + (!sim.you.dead && !gone ? b('walk', 'Keep walking', 'travel') : '') + b('new', 'Wake on the beach', 'restart');
+  $('#endMoves').innerHTML = (s.strayed && sim.fork ? b('rejoin', 'Back to Homer’s story', 'lyre') : '') + (sim.history.length ? b('undo', 'Turn back time', 'undo') : '') + (!sim.you.dead && !gone ? b('walk', 'Keep walking', 'travel') : '') + b('new', 'Wake on the beach', 'restart');
   $('#ending').hidden = false;
   save();
 }
@@ -465,6 +531,7 @@ const motes = [];
 function puff(x, y, z, speed, c, size, life, up = 0) { if (motes.length < 260) motes.push({ x, y, z, vx: (Math.random() - 0.5) * speed, vy: Math.random() * speed * 0.7 + up, vz: (Math.random() - 0.5) * speed, c, size, life, t: 0 }); }
 function splash(x, z, n) { for (let i = 0; i < n; i++) puff(x + (Math.random() - 0.5) * 0.3, 0.05, z + (Math.random() - 0.5) * 0.3, 1.6, [0.85, 0.93, 0.95], 0.05, 0.4, 1); }
 function drawFx(t, dt, eye) {
+  const still0 = eye[2] < 0 && eye[2] > -50 && Math.abs(eye[0]) < 21;
   for (const [x, y, z, size] of fires) {
     const d = Math.hypot(x - eye[0], z - eye[2]);
     if (d > 90) continue;
@@ -476,14 +543,27 @@ function drawFx(t, dt, eye) {
     R.sprite(x, y + 0.35, z, 1.5 * size, 1.5 * size, [0.22, 0.085, 0.02, 0]);
     if (d < 30 && Math.random() < dt * 3 * size) puff(x, y + 0.4, z, 0.5, [1, 0.55, 0.15], 0.018, 1.4, 1);
   }
-  // Late sun slanting in between the columns of the hall.
-  const p = sim.you;
-  if (eye[0] > -40 && eye[0] < 22 && eye[2] > -60 && eye[2] < 6) {
+  // Sun or moon slanting in between the columns of the hall.
+  const sky = R.skyNow, SUN = sky.dir, beam = sky.sun.map((c, i) => c * [0.0235, 0.021, 0.0155][i] * (sky.night ? 1.6 : 1));
+  if (SUN[0] < -0.3 && eye[0] > -40 && eye[0] < 22 && eye[2] > -60 && eye[2] < 6) {
     for (let i = 0; i < 6; i++) for (const h of [13.1, 15.4]) {
       const z = -43.3 + i * 6.6, l = (h - HALL) / SUN[1];
-      R.streak([-19.6, h, z], [-19.6 - SUN[0] * l, h - SUN[1] * l, z - SUN[2] * l], 1.25, [0.05, 0.028, 0.011, 0]);
+      R.streak([-19.6, h, z], [-19.6 - SUN[0] * l, h - SUN[1] * l, z - SUN[2] * l], 1.25, [...beam, 0]);
     }
     for (let i = 0; i < 46; i++) { const q = i * 7.13, x = -19 + ((q * 3.1 + t * 0.12) % 26), y = HALL + 0.4 + ((q * 1.7 + t * 0.05 * (1 + (i % 3))) % 4.6), z = -46 + ((q * 5.3) % 39); R.sprite(x, y, z, 0.013, 0.013, [0.5, 0.36, 0.16, 0], 2); }
+  }
+  // Woodsmoke, and in the dark a glow in the air over every big fire.
+  for (const [x, y, z, size] of fires) if (size > 1.6 && Math.hypot(x - eye[0], z - eye[2]) < 120) for (let i = 0; i < 9; i++) {
+    const k = (t * 0.07 + i / 9 + x) % 1, r = 0.25 + k * 1.6, a = 0.1 * Math.sin(k * Math.PI) * (sky.night ? 0.5 : 1), c = sky.night ? 0.16 : 0.62;
+    if (y + 1 + k * 7 < HALL + 7.6 || y < HALL || y > HALL + 2) R.sprite(x + Math.sin(k * 5 + i) * 0.3 + k * k * 1.6, y + 0.9 + k * 7, z + Math.cos(k * 4 + i) * 0.25, r, r, [c * a, c * a * 0.95, c * a * 0.92, a], 0);
+  }
+  if (!still0 && eye[1] < 30) for (let i = 0; i < 14; i++) { // butterflies by day, fireflies by night
+    const q = i * 9.7, bx = Math.round(eye[0] / 14) * 14 + ((q * 5.1) % 28) - 14 + Math.sin(t * 0.7 + q) * 1.6, bz = Math.round(eye[2] / 14) * 14 + ((q * 3.7) % 28) - 14 + Math.cos(t * 0.53 + q) * 1.6;
+    if (bz < 32 && bz > -52 && Math.abs(bx) < 37) continue;
+    const g = ground(bx, bz); if (g < 3) continue;
+    const by = g + 0.7 + 0.45 * Math.sin(t * 1.3 + q);
+    if (sky.night) { const a = Math.max(0, Math.sin(t * 1.7 + q * 3)); R.sprite(bx, by, bz, 0.05, 0.05, [0.75 * a, 0.85 * a, 0.25 * a, 0], 2); }
+    else { const w = 0.028 + 0.03 * Math.abs(Math.sin(t * 17 + q)), c = i % 3 ? [0.96, 0.93, 0.82] : [0.93, 0.6, 0.2]; R.sprite(bx, by, bz, w, 0.045, [...c, 0.95], 2); }
   }
   for (let i = motes.length - 1; i >= 0; i--) {
     const m = motes[i];
@@ -505,7 +585,7 @@ function frame(now) {
   const real = Math.min(0.25, (now - last) / 1000 || 0.016), dt = Math.min(0.05, real);
   last = now;
   // If the machine can't keep up, draw fewer pixels.
-  if (!fixed && sim.awake && !document.hidden) { slow += real; if (++frames === 50) { const f = slow / 50; if (f > 0.027 && quality > 0.5) { quality *= 0.82; fit(); } frames = 0; slow = 0; } }
+  if (!fixed && sim.awake && !document.hidden) { slow += real; if (++frames === 50) { const f = slow / 50; if (f > 0.027 && quality > 0.5) { if (quality < 0.8 && R.fine) R.fine = false; else quality *= 0.82; fit(); } frames = 0; slow = 0; } }
   const p = sim.you, on = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0), still = busy();
   if (!still) {
     if (cancel) { p.draw = 0; cancel = false; }
@@ -533,10 +613,18 @@ function frame(now) {
   if (override) ({ eye, yaw, pitch } = override);
   const tall = innerHeight > innerWidth, fov = mix(tall ? 1.25 : 1.05, tall ? 0.95 : 0.74, sim.awake && p.bow ? zoom : 0);
 
-  // Six nearest fires light the place.
-  const t = sim.time, near = fires.map((f) => [Math.hypot(f[0] - p.x, f[2] - p.z) / f[3], f]).sort((a, b) => a[0] - b[0]).slice(0, 6);
+  // The eight fires that matter most to what you're looking at.
+  const t = sim.time, ax = eye[0] + Math.sin(yaw) * 9, az = eye[2] - Math.cos(yaw) * 9, near = fires.map((f) => [(Math.hypot(f[0] - ax, f[2] - az) + Math.hypot(f[0] - p.x, f[2] - p.z) * 0.35) / Math.sqrt(f[3]), f]).sort((a, b) => a[0] - b[0]).slice(0, 8);
+  const lampers = sim.men.filter((m) => m.look.hold === 'lamp' && !m.gone && !m.dead && m.hands && Math.hypot(m.x - p.x, m.z - p.z) < 14);
+  for (const m of lampers) near[near.length - 1] = [0, [m.hands[1][12], m.hands[1][13] - 0.45, m.hands[1][14], 0.35]];
+  if (sim.state.hour !== hourNow) { hourNow = sim.state.hour; R.setSky(SKIES[hourNow]); }
+  const s = sim.state;
+  R.shown.clear(); if (!s.hidden && !s.met || !s.hidden && s.hour === 0) R.shown.add('gifts'); if (!s.stored) R.shown.add('arms'); if (s.hour === 3 || s.hour === 5) R.shown.add('chair');
+  if (sitters.length) sit();
+  if (cardT > 0 && (cardT -= real) <= 0) $('#card').hidden = true;
+  if (cardT < 1.2) fade = Math.max(0, fade - real * 0.8);
   const lights = near.map(([, [x, y, z, s]], i) => { const f = 0.88 + 0.12 * Math.sin(t * 11 + i * 3) * Math.sin(t * 7.3 + i); return [x, y + 0.55, z, 6 + s * 4, 1.25 * f, 0.62 * f, 0.22 * f]; });
-  R.setLook({ view: M.view(eye, yaw, pitch, roll), eye, fov, time: t, lights, lids: open, blur, hurt: clamp((60 - p.hp) / 60, 0, 1) * 0.7 + p.shake * 0.35, grey: Math.max(p.dead ? 0.8 : 0, smooth(0, 0.7, grief) * 0.7) });
+  R.setLook({ view: M.view(eye, yaw, pitch, roll), eye, fov, time: t, lights, lids: open, blur, fade, hurt: clamp((60 - p.hp) / 60, 0, 1) * 0.7 + p.shake * 0.35, grey: Math.max(p.dead ? 0.8 : 0, smooth(0, 0.7, grief) * 0.7) });
 
   R.clearParts();
   drawPeople(up, now, eye);
@@ -545,8 +633,18 @@ function frame(now) {
   drawHud(dt, eye);
 
   // And what you can hear from here.
-  const shore = Math.max(0, 1 - Math.max(0, ground(p.x, p.z) - 0.5) / 9), indoors = sim.state.place === 'hall' || sim.state.place === 'room', toHall = Math.max(0, 1 - Math.hypot(Math.max(0, Math.abs(p.x) - 18), Math.max(0, p.z + 6)) / 40), quiet = sim.state.war || sim.state.broken || sim.state.dead.penelope ? 0.12 : sim.men[1]?.gone ? 0 : 1;
+  const shore = Math.max(0, 1 - Math.max(0, ground(p.x, p.z) - 0.5) / 9), indoors = sim.state.place === 'hall' || sim.state.place === 'room', toHall = Math.max(0, 1 - Math.hypot(Math.max(0, Math.abs(p.x) - 18), Math.max(0, p.z + 6)) / 40), quiet = sim.state.war || sim.state.broken || sim.state.dead.penelope ? 0.12 : sim.by.dul1.gone ? 0 : sim.state.hour === 4 ? 1.2 : 1;
   ambience({ surf: clamp(shore, indoors ? 0.05 : 0.12, 1), wind: indoors ? 0.3 : 1, crowd: toHall * toHall * quiet, fire: indoors ? 1 : 0.2, mood: sim.fighting ? 'war' : sim.state.dead.penelope || sim.state.dead.son ? 'grief' : 'calm', wake: smooth(0, 3, w) });
+}
+
+// A picture of the island from somewhere else, for the last page.
+function snapshot({ eye, yaw, pitch }) {
+  const t = sim.time, lights = fires.map((f) => [Math.hypot(f[0] - eye[0], f[2] - eye[2]), f]).sort((a, b) => a[0] - b[0]).slice(0, 8).map(([, [x, y, z, s]]) => [x, y + 0.55, z, 6 + s * 4, 1.25, 0.62, 0.22]);
+  R.setLook({ view: M.view(eye, yaw, pitch, 0), eye, fov: innerHeight > innerWidth ? 0.5 : 0.8, time: t, lights, lids: 1, blur: 0, hurt: 0, grey: 0 });
+  R.clearParts(); drawPeople(1, 0, eye); drawFx(t, 0, eye); R.render([...rooms.hall, ...rooms.room]);
+  const c = document.createElement('canvas'), h = Math.min(R.h, R.w * 0.42); c.width = Math.min(1520, R.w); c.height = Math.round(c.width * h / R.w);
+  c.getContext('2d').drawImage(stage, 0, (R.h - h) / 2, R.w, h, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.88);
 }
 
 // Through his own eyes you see two forearms and the bow, held where the aim is.
@@ -589,6 +687,13 @@ function drawPeople(up, now, eye) {
   if (!sim.armed) { const m = M.chain(M.move(0.05, HALL + 2.95, -47.74), M.rotY(Math.PI / 2), M.scale(1.45)); R.add('bow', m, sim.props); R.add('string', M.mul(m, M.chain(M.move(0, -0.76, 0.05), M.rotX(-Math.PI / 2), M.scale(1, 1, 1.52))), sim.props); R.add('quiver', M.chain(M.move(0.62, HALL + 2.75, -47.95), M.rotZ(0.35), M.scale(1.2)), sim.props); }
   if (s.contest && !s.won) for (let i = 0; i < AXES.count; i++) { const at = M.move(AXES.x, AXES.y, AXES.from + i * AXES.step); R.add('axe', at, sim.props); R.add('axeFoot', M.move(AXES.x, HALL, AXES.from + i * AXES.step), sim.props); }
   if (s.barred) R.add('tie', M.chain(M.move(19.75, 10, 12), M.scale(1, 1, 1)), sim.props);
+  if (!R.skyNow.night) for (let i = 0; i < 9; i++) { // gulls, round the headland and the harbour
+    const c = i % 3 ? [2 + i * 5, 118 + (i * 7) % 12] : [-66, 104], r = 13 + i * 3.1, a = t * (0.16 + (i % 4) * 0.02) * (i % 2 ? 1 : -1) + i * 2.3, x = c[0] + Math.cos(a) * r, z = c[1] + Math.sin(a) * r, y = 9 + (i * 3.7) % 9 + Math.sin(t * 0.5 + i) * 1.2, turn = i % 2 ? 1 : -1;
+    const yaw = Math.atan2(-Math.sin(a) * turn, -Math.cos(a) * turn), m = M.chain(M.move(x, y, z), M.rotY(-yaw), M.rotZ(-0.3 * turn));
+    const flap = Math.sin(t * 0.6 + i * 2) > 0.1 ? Math.sin(t * 8 + i) * 0.5 : 0.12;
+    R.add('gull', m, sim.gullRow);
+    for (const q of [1, -1]) R.add('gullWing', M.chain(m, M.move(q * 0.05, 0.03, 0), M.rotY(0), M.scale(q, 1, 1), M.rotZ(flap)), sim.gullRow);
+  }
   if (sim.owl) {
     const o = sim.owl, k = o.t, x = o.x + k * k * 0.25, y = o.y + k * 1.5, z = o.z - k * k * 0.55, m = M.chain(M.move(x, y, z), M.rotY(-0.4), M.rotX(-0.35));
     R.add('owl', m, sim.owlRow);
