@@ -3,7 +3,7 @@
 
 import { soundCard, settings } from '../../../shared/arcade.js';
 
-let wind, skis, scrape, hum, on = false;
+let wind, skis, scrape, grind, hum, on = false;
 
 function start() {
   const card = soundCard();
@@ -20,6 +20,7 @@ function start() {
   wind = noise('bandpass', 400, .6);
   skis = noise('highpass', 2600, .4);
   scrape = noise('bandpass', 1150, 1.4);
+  grind = noise('bandpass', 2900, 5);
   const o = a.createOscillator(), g = a.createGain();
   o.type = 'triangle'; o.frequency.value = 74; g.gain.value = 0; o.connect(g).connect(out); o.start();
   hum = { g };
@@ -45,10 +46,22 @@ export function rush(speed, edge, air, lift, hard = 1, slip = 0) {
   hum.g.gain.setTargetAtTime(lift ? .09 : 0, t, .3);
 }
 
+// Along a rail: steel sings, wood rumbles, plastic hisses. k is how fast, 0 for off.
+export function slideOn(kind, k) {
+  if (!on || !grind) return;
+  const t = soundCard().a.currentTime, [f, q, v] = { rail: [2900, 9, 1.5], log: [430, 2, 1], box: [1500, 1.2, .3] }[kind] || [430, 2, 0];
+  grind.b.Q.setTargetAtTime(q, t, .02);
+  grind.b.frequency.setTargetAtTime(f * (.8 + k * .5) * (.94 + Math.random() * .12), t, .03);
+  grind.g.gain.setTargetAtTime(settings.sound ? k * v * (.7 + Math.random() * .5) : 0, t, .03);
+}
+
 // ---- the tune: four chords, a walking bass, brushes, and a vibraphone ----------
 
 const CHORDS = [[48, 64, 67, 71, 74], [45, 60, 64, 67, 71], [50, 65, 69, 72, 76], [43, 59, 62, 65, 69]];
 const RIFF = [[0, 3], [3, 4], [4, 3], [6, 2], [8, 3], [11, 1], [12, 2], [14, 3]];
+let hot = 0;
+// On fire, the drummer wakes up.
+export function heat(v) { hot = v; }
 let timer = 0, step = 0, next = 0, bus = null;
 
 export function music(play) {
@@ -78,7 +91,13 @@ export function music(play) {
       if (s % 4 === 0) note([c[0], c[0] + 7, c[0] + 12, c[0] + 7 + (bar % 2 ? -2 : 0)][s / 4] - 12, t, beat * 3.4, 'triangle', .3);
       if (s === 0 || s === 6 || (bar % 2 && s === 10)) for (let i = 1; i < 5; i++) note(c[i], t + i * .008, .5, 'sine', .05, .7);
       if (s % 2 === 0) brush(t, s % 8 === 4 ? .16 : .05, s % 8 === 4 ? 1800 : 6500);
-      if (bar % 8 > 3) for (const [at, i] of RIFF) if (at === s && (bar * 7 + s) % 5) note(c[i % 5] + 12 + (bar % 8 === 7 && s > 8 ? 2 : 0), t, .35, 'sine', .085, .9);
+      if (hot) {
+        if (s % 4 === 0) thump(a, bus, t, 150, .16, .9);
+        if (s % 8 === 4) burst(a, bus, t, .13, .5, 'highpass', 1500);
+        brush(t, s % 4 === 2 ? .2 : .08, 7500);
+        if (s % 2 === 0) note(c[0] + (s % 8 === 6 ? 7 : 0), t, .12, 'sawtooth', .07, .16);
+      }
+      if (hot || bar % 8 > 3) for (const [at, i] of RIFF) if (at === s && (bar * 7 + s) % 5) note(c[i % 5] + 12 + (bar % 8 === 7 && s > 8 ? 2 : 0), t, .35, 'sine', .085, .9);
       step++;
       next += beat;
     }

@@ -75,6 +75,7 @@ export class Mountain {
     this.paint();
     this.edges();
     this.addKickers();
+    this.addRails();
     this.addTreats();
     this.homesNear = this.sort(this.homes.map((h) => {
       const [x, z, a, b, turn, tall] = h, t = turn * Math.PI / 180;
@@ -420,6 +421,45 @@ export class Mountain {
     this.kickersNear = this.sort(all, (k) => [k.x + k.sx * 5, k.z + k.sz * 5], 14);
   }
 
+  // Things to slide along, off to one side of the run: logs on most trails, and
+  // steel rails and boxes in the terrain parks. Each has a little ramp of snow
+  // to get you on.
+  addRails() {
+    const all = [], o = [];
+    for (const t of this.trails) {
+      if (t.glade || t.level === 3 && !t.park || !t.name || t.length < 200) continue;
+      for (let i = t.park ? 4 : 9 + Math.floor(hash(t.id, 51) * 26), n = 0; i < t.p.length - 10; i += 2) {
+        const pick = hash(t.id, i, 52), long = (t.park ? 15 : 13) + hash(t.id, i, 53) * 15, far = Math.ceil(long / 6) + 1;
+        if (i + far + 2 >= t.p.length) break;
+        const a = t.p[i], b = t.p[i + far], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, sx = (b[0] - a[0]) / d, sz = (b[1] - a[1]) / d, mid = t.p[i + (far >> 1)];
+        if (Math.abs((mid[0] - a[0]) * sz - (mid[1] - a[1]) * sx) > 1.2) continue;
+        const side = (hash(t.id, i, 54) < .5 ? -1 : 1) * t.half * (t.park ? .15 + .4 * hash(t.id, i, 55) : .42), x = a[0] + sz * side, z = a[1] - sx * side;
+        const steps = Math.round(long / 5), y = [];
+        for (let k = 0; k <= steps; k++) y.push(this.ground(x + sx * long * k / steps, z + sz * long * k / steps) + .62);
+        const r = { x, z, sx, sz, long, y, steps, kind: t.park ? (pick < .55 ? 'rail' : 'box') : 'log', id: all.length, t };
+        // Downhill all the way, clear of the snow, the trees and every landing.
+        let ok = (y[0] - y[steps]) / long > .07 && (y[0] - y[steps]) / long < .52;
+        for (let u = -8; ok && u <= long + 10; u += 1.5) {
+          const X = x + sx * u, Z = z + sz * u, ci = Math.floor(X / TREE), cj = Math.floor(Z / TREE);
+          if (u >= 0 && u <= long) { const gap = railTop(r, u) - this.ground(X, Z); if (gap < .3 || gap > 1.15) ok = false; }
+          for (let p = ci - 1; ok && p <= ci + 1; p++) for (let q = cj - 1; q <= cj + 1; q++) if (this.treeIn(p, q, o) && Math.hypot(o[0] - X, o[1] - Z) < 2.4) ok = false;
+          for (const k of this.kickersNear.get(key(X, Z)) || []) if (Math.hypot(k.x - X, k.z - Z) < 14) ok = false;
+        }
+        // Nothing solid where you'd come off the end.
+        for (const l of this.lines) for (const w of l.towers) { const u = (w.x - x) * sx + (w.z - z) * sz; if (u > -12 && u < long + 55 && Math.abs((w.x - x) * sz - (w.z - z) * sx) < 5) ok = false; }
+        for (const k of this.kickers) { const u = (x - k.x) * k.sx + (z - k.z) * k.sz, w = (x - k.x) * k.sz - (z - k.z) * k.sx; if (u > -long - 14 && u < 46 && Math.abs(w) < 6) { ok = false; break; } }
+        if (!ok || all.some((q) => Math.hypot(q.x - x, q.z - z) < (t.park ? 34 : 90))) continue;
+        all.push(r);
+        i += t.park ? 7 : 40;
+        if (++n > 9) break;
+      }
+    }
+    this.rails = all;
+    this.ramps = all.map((r) => ({ x: r.x - r.sx * 4.6, z: r.z - r.sz * 4.6, sx: r.sx, sz: r.sz, long: 4.4, wide: 1.5, tall: .5 }));
+    this.railsNear = this.sort(all, (r) => [r.x + r.sx * r.long / 2, r.z + r.sz * r.long / 2], 24);
+    this.kickersNear = this.sort([...this.kickers, ...this.ramps], (k) => [k.x + k.sx * 5, k.z + k.sz * 5], 14);
+  }
+
   addTreats() {
     const all = [];
     for (const t of this.trails) {
@@ -438,6 +478,7 @@ export class Mountain {
       const d = k.long + 3 + n * 4.5;
       all.push({ x: k.x + k.sx * d, z: k.z + k.sz * d, kind: 0, up: k.tall + 1.2 + 1.5 * Math.sin((n + 1) / 6 * Math.PI) });
     }
+    for (const r of this.rails) for (let n = 0; n < 3; n++) { const u = r.long * (.3 + n * .27); all.push({ x: r.x + r.sx * u, z: r.z + r.sz * u, kind: 0, up: 1.75 }); }
     for (const t of all) t.y = this.ground(t.x, t.z) + (t.up || 1);
     this.treats = all;
     this.treatsNear = this.sort(all, (t) => [t.x, t.z], 3);
@@ -481,6 +522,10 @@ export class Mountain {
 }
 
 export const key = (x, z) => Math.floor(x / CELL) * 65536 + Math.floor(z / CELL);
+
+// The top of a rail, u metres along it, and how steeply it climbs there.
+export function railTop(r, u) { const k = Math.max(0, Math.min(r.steps - 1e-6, u / r.long * r.steps)), i = Math.floor(k); return r.y[i] + (r.y[i + 1] - r.y[i]) * (k - i); }
+export function railTilt(r, u) { const i = Math.max(0, Math.min(r.steps - 1, Math.floor(u / r.long * r.steps))); return (r.y[i + 1] - r.y[i]) / (r.long / r.steps); }
 
 // How far a kicker lifts you at a spot (0 if you're not on it).
 export function kickerLift(k, x, z) {

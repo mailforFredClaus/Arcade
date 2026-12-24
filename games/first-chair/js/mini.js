@@ -75,6 +75,8 @@ export class Mini {
     }
     g.restore();
 
+    // Whoever you're racing.
+    for (const r of at.pack || []) { const [x, y] = spot(r.x, r.z); if (Math.hypot(x - R, y - R) < R - 6) { g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fillStyle = '#1f6fe0'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke(); } }
     // You.
     g.save(); g.translate(cx, cy); g.rotate(-wrap(at.h - this.h));
     g.beginPath(); g.moveTo(0, -12); g.lineTo(9, 9); g.lineTo(0, 4.5); g.lineTo(-9, 9); g.closePath();

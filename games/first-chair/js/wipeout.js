@@ -107,6 +107,6 @@ export const chart = (broken) => `<svg class="chart" viewBox="10 2 100 214" role
 
 const RANKS = [[0, 'Walked it off'], [2000, 'That\'ll leave a mark'], [5000, 'Somebody call ski patrol'], [9000, 'Toboggan ride down'], [15000, 'Airlifted'], [23000, 'Legend of the first-aid hut']];
 export const rank = (pts) => RANKS.filter(([n]) => pts >= n).pop()[1];
-const WHAT = { snow: 'the snow', tree: 'a tree', tower: 'a lift tower', lance: 'a snow gun', snowgun: 'a snow gun', cat: 'a snowcat', rack: 'the ski rack', hut: 'ski patrol\'s hut', board: 'the trail map', lodge: 'a building' };
+const WHAT = { snow: 'the snow', tree: 'a tree', tower: 'a lift tower', lance: 'a snow gun', snowgun: 'a snow gun', cat: 'a snowcat', rack: 'the ski rack', hut: 'ski patrol\'s hut', board: 'the trail map', log: 'a log', rail: 'a steel rail', box: 'a box', lodge: 'a building' };
 const PART = ['backside', 'ribs', 'face', 'shoulder', 'shoulder', 'elbow', 'elbow', 'hand', 'hand', 'hip', 'hip', 'knee', 'knee', 'foot', 'foot'];
 export const worstHit = (w) => `${PART[w.i][0].toUpperCase()}${PART[w.i].slice(1)} into ${WHAT[w.what] || 'something'}`;

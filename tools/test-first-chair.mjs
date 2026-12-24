@@ -11,7 +11,7 @@ import { cpus } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { unpack } from '../games/first-chair/js/data.js';
 import { Mountain } from '../games/first-chair/js/mountain.js';
-import { Run, blank, makeCourse, trial, medals, raceable } from '../games/first-chair/js/engine.js';
+import { Run, blank, makeCourse, pilot, trial, medals, raceable } from '../games/first-chair/js/engine.js';
 import { RESORTS } from '../games/first-chair/resorts/index.js';
 
 const PI2 = Math.PI / 2;
@@ -36,6 +36,19 @@ function check(id) {
   }
   need(flat <= m.kickers.length * .05, `${flat} of ${m.kickers.length} kickers give no air`);
   need(hurt <= m.kickers.length * .05, `${hurt} of ${m.kickers.length} kickers can't be landed`);
+
+  // Every log and rail can be got on to, and ridden to the end by somebody
+  // paying attention.
+  let shy = 0, thrown = 0;
+  for (const r of m.rails) {
+    const q = new Run(m, { x: r.x - r.sx * 12, z: r.z - r.sz * 12, face: Math.atan2(r.sx, r.sz), seed: r.id + 1 }), c = blank(), g = m.slope(q.x, q.z, [0, 0]);
+    q.vx = r.sx * 13; q.vz = r.sz * 13; q.vy = q.vx * g[0] + q.vz * g[1];
+    let on = false;
+    for (let i = 0; i < 720 && !(on && !q.rail) && !(q.down > 0); i++) { c.steer = q.rail && Math.abs(q.tip) > .22 ? -Math.sign(q.tip) : 0; q.step(c); on ||= !!q.rail; }
+    if (!on) shy++; else if (q.down > 0) thrown++;
+  }
+  need(shy <= m.rails.length * .06, `${shy} of ${m.rails.length} rails can't be got on to`);
+  need(thrown <= m.rails.length * .04, `${thrown} of ${m.rails.length} rails can't be ridden`);
 
   let n = 0, falls = 0, missed = 0, gates = 0, slow = 0;
   const stuck = [];
@@ -75,7 +88,7 @@ function moves() {
   c.steer = 0;
   // Carving pays: linked turns keep up with standing still on an easy slope,
   // fill the boost, and count up. A slide gets round a corner a carve can't.
-  const hill = (grade) => { const y = (x, z) => -z * grade, none = new Map(); return { height: y, ground: y, land: y, slope: (x, z, o) => { o[0] = 0; o[1] = -grade; return o; }, surface: (x, z, ch) => (ch ? 0 : 1), treeIn: () => false, trailAt: () => null, outside: () => 0, masts: none, solidNear: none, propsNear: none, homesNear: none, treatsNear: none, named: none }; };
+  const hill = (grade) => { const y = (x, z) => -z * grade, none = new Map(); return { height: y, ground: y, land: y, slope: (x, z, o) => { o[0] = 0; o[1] = -grade; return o; }, surface: (x, z, ch) => (ch ? 0 : 1), treeIn: () => false, trailAt: () => null, outside: () => 0, masts: none, solidNear: none, propsNear: none, homesNear: none, railsNear: new Map(), treatsNear: none, named: none }; };
   const down = (steer, secs = 20) => { const q = new Run(hill(.15), { x: 0, z: 0 }), k = blank(); q.vz = 8; q.vy = -1.2; for (let i = 0; i < 120 * secs; i++) { steer(q, k); q.step(k); } return q; };
   let side = 1;
   const plain = down(() => {}), turns = down((q, k) => { if (q.h * side > .62) side = -side; k.steer = side; });
@@ -147,6 +160,31 @@ function moves() {
   for (let i = 0; i < 120 * 12; i++) { bowl.step(blank()); over = Math.max(over, pins.filter((n) => n.body).length); }
   if (!(bowl.down > 0) || over < 2) bad.push(`${over} of three people knocked over`);
   if (pins.some((n) => n.body || n.down || !Number.isFinite(n.x + n.y + n.z))) bad.push('somebody never got back up');
+  // A flip with a spin in it has a name of its own.
+  const air = fresh(); air.airT = 1;
+  for (const [half, turns, name] of [[2, 1, 'Cork 720'], [1, 1, 'Rodeo 540'], [-1, -1, 'Misty 540'], [2, 2, 'Double cork 1080'], [3, 0, '540'], [0, 1, 'Backflip']]) { const got = air.named(half, turns, 1).parts.join(' + '); if (got !== name) bad.push(`${name} came out as ${got}`); }
+  // A full tank and a chain of three sets you alight; falling puts you out.
+  const hot = fresh(); hot.stoke = 1; hot.trick('One', 100); hot.trick('Two', 100);
+  if (hot.fire) bad.push('on fire too soon');
+  hot.trick('Three', 100);
+  if (!(hot.fire > 0)) bad.push('a chain of three with a full tank did nothing');
+  hot.step({ ...blank(), boost: true });
+  if (hot.stoke < 1) bad.push('boost isn\'t free on fire');
+  hot.crash('Caught an edge');
+  if (hot.fire) bad.push('still on fire after a fall');
+  // Holding a turn on a rail throws you off it, and hurts.
+  const r0 = m.rails[0], edge = new Run(m, { x: r0.x, z: r0.z, face: Math.atan2(r0.sx, r0.sz) }); edge.vx = r0.sx * 12; edge.vz = r0.sz * 12;
+  for (let i = 0; i < 480 && !(edge.down > 0); i++) edge.step({ ...blank(), steer: edge.rail ? 1 : 0 });
+  if (!(edge.down > 0) || !edge.body.fall.hits) bad.push('nobody falls off a rail');
+  // Rivals: three of them, off with you, all home, and they can be knocked over.
+  const field = makeCourse(m, t.p, { id: 'r', name: 'r', level: t.level, half: t.half }), me = new Run(m, { x: field.p[0][0], z: field.p[0][1], course: field }), hands = blank();
+  me.rails = false; me.against([{ name: 'a', skill: .8 }, { name: 'b', skill: .85 }, { name: 'c', skill: .9 }]);
+  for (let i = 0; i < 120 * 300 && !(field.done && me.rivals.every((q) => q.course.done)); i++) { if (field.done) Object.assign(hands, blank(), { brake: 1 }); else pilot(me, hands, .9); me.step(hands); }
+  if (!field.done || me.rivals.some((q) => !q.course.done)) bad.push('somebody never finished the race');
+  if (!(me.rank >= 1 && me.rank <= 4)) bad.push(`came ${me.rank} out of four`);
+  const foe = me.rivals[0], [ux, uz] = me.forward; me.down = foe.down = 0; me.rail = null; me.air = foe.air = false; foe.hitT = 0; Object.assign(foe, { x: me.x + ux * .8, z: me.z + uz * .8, y: me.y, vx: 0, vz: 0 }); me.vx = ux * 12; me.vz = uz * 12;
+  me.elbows(foe);
+  if (!(foe.down > 0)) bad.push('rivals can\'t be knocked over');
   // Out of bounds, he comes for you. Standing still, he gets you.
   let x = 0, z = 0;
   for (let a = 0; a < 40 && !x; a++) { const u = Math.sin(a) * (m.w - 200), w = Math.cos(a) * (m.d - 200); if (m.outside(u, w) > 260) { x = u; z = w; } }
