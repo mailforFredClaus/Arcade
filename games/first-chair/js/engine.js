@@ -9,9 +9,14 @@
 // fling you out of it. Turns linked like that fill the boost and keep a chain
 // of tricks alive until the next jump. Brake into a turn and the tails let go
 // instead (`skid`), for corners too tight to carve.
+//
+// Between jumps there are logs and rails (`rail`): get on from the little ramp
+// or drop on from the air, keep your balance (`tip`), and turn the skis across.
+// Fill the boost with a chain going and you catch fire (`fire`): the boost
+// costs nothing, and everything counts for half as much again.
 
-import { even, key, TREE } from './mountain.js';
-import { Body } from './ragdoll.js';
+import { even, key, railTilt, railTop, TREE } from './mountain.js';
+import { Body, PELVIS } from './ragdoll.js';
 
 export const DT = 1 / 120;
 const PULL = 1.32;             // the hill pulls harder than a real one: it's an arcade
@@ -32,6 +37,8 @@ export class Run {
     this.g = [0, 0];
     this.seed = seed;
     this.taken = new Set();
+    this.fire = 0;
+    this.rails = true;          // the practice skier stays off them
     this.flat = new Map();
     this.course = course;
     this.score = 0;
@@ -74,6 +81,7 @@ export class Run {
     this.skid = 0; this.skidT = 0; this.skew = 0; this.side = 1;
     this.knees = 0; this.kneeV = 0; this.rise = 0; this.wobble = 0; this.light = 0;
     this.body = null; this.lying = false; this.fallT = 0;
+    this.rail = null; this.tip = 0; this.offRail = 0;
     this.stale = false; this.hang = 0; this.tricky = false; this.popped = false;
   }
 
@@ -81,17 +89,19 @@ export class Run {
 
   step(c) {
     this.t += DT;
-    if (this.chainT > 0 && !this.air && (this.chainT -= DT) <= 0) this.chain = 0;
+    if (this.fire > 0 && !this.air && !this.rail && (this.fire -= DT) <= 0) { this.fire = 0; this.stoke = Math.min(this.stoke, .5); this.say('cool'); }
+    if (this.chainT > 0 && !this.air && !this.rail && (this.chainT -= DT) <= 0) this.chain = 0;
     if (this.linkT > 0 && !this.air && (this.linkT -= DT) <= 0) this.links = 0;
     if (this.light > 0) this.light = Math.max(0, this.light - DT);
     if (this.wobble > 0) this.wobble = Math.max(0, this.wobble - DT);
     if (c.bail && this.down <= 0 && !this.course && this.speed > 3) this.crash(this.air ? 'Let go on purpose' : 'Threw it all away');
     if (this.down > 0) this.tumble(c);
-    else if (this.air) this.fly(c);
-    else this.ride(c);
+    else if (this.rail) this.grind(c);
+    else { if (this.air) this.fly(c); else this.ride(c); if (this.down <= 0) this.mount(); }
     for (const n of this.others) if (n.body) { n.body.step(this.m, DT, null, (type, d) => { if (type === 'bone') this.say('ouch', d); }); n.x = n.body.x; n.z = n.body.z; n.y = n.body.y - .35; }
     this.around();
     if (this.course) this.race();
+    if (this.rivals) this.pack();
     this.ski();
   }
 
@@ -125,6 +135,8 @@ export class Run {
       this.h += clamp(off, -1, 1) * Math.min(.55, steep * 1.5) * DT;
     }
 
+    if (Math.abs(c.steer) < .6) this.lure(v);
+
     // Along the skis, and across them, lying in the slope.
     let fx = Math.sin(this.h), fz = Math.cos(this.h), fy = fx * g[0] + fz * g[1];
     const fl = Math.hypot(fx, fy, fz);
@@ -153,11 +165,12 @@ export class Run {
     if (mogul > .05) rub += mogul * Math.max(0, v - 9) * .32 * (1 - .8 * lean);
     this.boosting = 0;
     if (c.boost && this.stoke > 0) {
-      this.stoke = Math.max(0, this.stoke - DT / 3.2);
+      if (!this.fire) this.stoke = Math.max(0, this.stoke - DT / 3.2);
       this.boosting = 1;
       vf += 13 * DT;
       drag *= .55;
     }
+    if (this.fire > 0) drag *= .8;
     if (c.brake > 0) rub += c.brake * (5 + v * .28) * (1 - .74 * this.skid);
     vf -= drag * DT;
     vf = Math.abs(vf) <= rub * DT ? 0 : vf - Math.sign(vf) * rub * DT;
@@ -221,6 +234,7 @@ export class Run {
       this.linkSide = dir; this.linkT = 2.6;
       this.stoke = Math.min(1, this.stoke + .012 + .026 * k);
       if (this.chain) this.chainT = Math.max(this.chainT, 4);
+      if (this.fire > 0) this.fire = Math.min(12, this.fire + .5);
       if (this.links > 1) this.score += 10 * Math.min(10, this.links);
       this.say('carve', { k, links: this.links, side: dir });
       if (this.links % 5 === 0) {
@@ -335,8 +349,7 @@ export class Run {
   land(g) {
     this.y = this.m.height(this.x, this.z);
     const len = Math.hypot(g[0], g[1], 1), vn = (-this.vx * g[0] + this.vy - this.vz * g[1]) / len;
-    const half = Math.round(this.spin / PI), offS = Math.abs(this.spin - half * PI), turns = Math.round(this.flip / TAU), offF = Math.abs(this.flip - turns * TAU);
-    const air = this.airT;
+    const { half, offS, turns, offF } = this.whole(), air = this.airT;
     this.air = false;
     this.airBest = Math.max(this.airBest, air);
     if (offF > 1.05 || offS > .95 || vn < -23) {
@@ -352,15 +365,8 @@ export class Run {
     if (half % 2) this.back = !this.back;
     const heavy = vn < -14.5, loose = this.grabbing || offS > .5 || offF > .6 || heavy;
     const clean = !loose && offS < .25 && offF < .3 && this.still > .1;
+    let { parts, pts } = this.named(half, turns, air);
     this.spin = 0; this.flip = 0; this.grabbing = 0;
-    const parts = [];
-    let pts = 0;
-    if (turns) { parts.push(`${Math.abs(turns) > 1 ? ['', '', 'Double ', 'Triple ', 'Quad '][Math.min(4, Math.abs(turns))] : ''}${turns > 0 ? 'Backflip' : 'Front flip'}`); pts += 450 * Math.abs(turns) ** 1.35; }
-    if (half) { parts.push(String(Math.abs(half) * 180)); pts += 120 * Math.abs(half) ** 1.4; }
-    if (this.grabT > .2) { parts.push(`${this.grabName} grab`); pts += 80 + 170 * this.grabT; }
-    if (air > .75) pts += air * 90;
-    if (parts.length > 1) pts *= 1 + .3 * (parts.length - 1);
-    if (this.wasBack && parts.length) { parts[0] = `Switch ${parts[0]}`; pts *= 1.25; }
     if (loose) {
       // Only just: arms going round, and some speed gone.
       this.wobble = .7;
@@ -379,13 +385,132 @@ export class Run {
     this.say('land', { hard: -vn, air, clean, loose: !!loose });
   }
 
+  // How much of a spin and a flip that was, and how far from square.
+  whole() {
+    const half = Math.round(this.spin / PI), turns = Math.round(this.flip / TAU);
+    return { half, offS: Math.abs(this.spin - half * PI), turns, offF: Math.abs(this.flip - turns * TAU) };
+  }
+
+  // What to call it, and what it's worth. A flip with a spin in it goes off its
+  // axis and gets a name of its own: a cork, a rodeo, a misty, a bio.
+  named(half, turns, air) {
+    const parts = [], n = Math.abs(turns), h = Math.abs(half), times = ['', '', 'Double ', 'Triple ', 'Quad '][Math.min(4, n)];
+    let pts = 450 * n ** 1.35 + 120 * h ** 1.4;
+    if (n && h) { const s = turns > 0 ? (h === 1 ? 'Rodeo' : 'Cork') : h === 1 ? 'Misty' : 'Bio'; parts.push(`${times}${times ? s.toLowerCase() : s} ${h * 180 + n * 360}`); pts *= 1.5; }
+    else if (n) parts.push(times + (turns > 0 ? times ? 'backflip' : 'Backflip' : times ? 'front flip' : 'Front flip'));
+    else if (h) parts.push(String(h * 180));
+    if (this.grabT > .2) { parts.push(`${this.grabName} grab`); pts += 80 + 170 * this.grabT; }
+    if (air > .75) pts += air * 90;
+    if (parts.length > 1) pts *= 1.3;
+    if (this.wasBack && parts.length) { parts[0] = `Switch ${parts[0]}`; pts *= 1.25; }
+    return { parts, pts };
+  }
+
+  // ---- on a rail ----
+
+  // Lined up for one? Then the skis find their own way for the last few metres.
+  lure(v) {
+    if (!this.rails || v < 4 || this.t < this.offRail) return;
+    for (const r of this.m.railsNear.get(key(this.x, this.z)) || []) {
+      const dx = this.x - r.x, dz = this.z - r.z, u = dx * r.sx + dz * r.sz, w = dx * r.sz - dz * r.sx, off = wrap(Math.atan2(r.sx, r.sz) - this.h);
+      if (u < -13 || u > 0 || Math.abs(w) > 2.4 || Math.abs(off) > .5) continue;
+      this.h += clamp(off - Math.atan2(w, Math.max(3, -u)) * 1.3, -.5, .5) * 5 * DT;
+      const k = 1 - Math.exp(-3 * DT), s = (this.vx * r.sz - this.vz * r.sx) * k;
+      this.vx -= r.sz * s; this.vz += r.sx * s;
+      return;
+    }
+  }
+
+  // Is there one to get on, right here? From the front you're helped on to it;
+  // anywhere else you have to come down on top.
+  mount() {
+    const m = this.m, near = m.railsNear.get(key(this.x, this.z));
+    if (!near || !this.rails || this.t < this.offRail) return;
+    for (const r of near) {
+      const dx = this.x - r.x, dz = this.z - r.z, u = dx * r.sx + dz * r.sz, w = dx * r.sz - dz * r.sx;
+      if (u < -1.2 || u > r.long || Math.abs(w) > 1.25) continue;
+      const v = this.vx * r.sx + this.vz * r.sz, over = Math.abs(this.vx * r.sz - this.vz * r.sx), gap = this.y - railTop(r, u), up = this.vy - v * railTilt(r, u);
+      const front = u < 1.6 && gap > -.95 && gap < .6, above = this.air && gap < .42 && gap > -.5 && up < 1.5 && u < r.long - 1.5;
+      if (v > 3 && over < v * .8 && (front || above)) return this.board(r, u, w, v);
+      // Into the side of it: over you go, more or less on your feet.
+      if (!this.air && Math.abs(w) < .35 && u > 0 && gap < -.3 && this.speed > 4) {
+        this.offRail = this.t + 1; this.wobble = .6; this.vx *= .85; this.vz *= .85; this.vy = Math.max(this.vy, 0) + 2.8;
+        this.say('clip', { r }); this.leave(false);
+        return;
+      }
+    }
+  }
+
+  board(r, u, w, v) {
+    const { half, offS, turns, offF } = this.whole(), air = this.air ? this.airT : 0;
+    if (offF > 1 || offS > 1.2) { this.offRail = this.t + 1; return this.crash(`Missed the ${r.kind}`); }
+    const { parts, pts } = this.named(half, turns, air);
+    if (half % 2) this.back = !this.back;
+    if (parts.length) this.trick(`${parts.join(' + ')} on`, pts, { air, clean: offS < .3 && offF < .3 });
+    this.air = false; this.airT = 0; this.spin = this.flip = this.vspin = this.vflip = 0; this.grabbing = 0; this.edge = this.coil = this.skid = this.snap = 0;
+    this.stale = this.wasJump;
+    this.rail = { r, u: Math.max(0, u), from: u, w, lift: this.y - railTop(r, u), v: Math.max(v, 5), t: 0, way: 0, across: 0, swaps: 0, since: 0, run: 0, ph: this.rnd() * 6 };
+    this.tip = clamp(w * .16, -.2, .2) + (this.rnd() < .5 ? -.05 : .05);
+    this.kneeV = 3;
+    this.say('rail', { kind: r.kind });
+  }
+
+  grind(c) {
+    const q = this.rail, r = q.r, tilt = railTilt(r, q.u), len = Math.hypot(1, tilt);
+    q.t += DT; q.since += DT;
+    // Skis across, whichever way you steer, and round to the other side for more.
+    const way = Math.abs(c.steer) > .3 ? Math.sign(c.steer) : 0;
+    if (way && way !== q.way) { if (q.way && q.since > .3) { q.swaps++; this.say('swap'); } if (!q.way || q.since > .3) { q.way = way; q.since = 0; } }
+    this.skew += (q.way * 1.35 - this.skew) * Math.min(1, DT * 9);
+    q.across += Math.abs(this.skew) / 1.35 * DT;
+    // It gets harder to stay on the longer you're there.
+    const shaky = 1 + Math.min(2.4, q.t * .9), wide = r.kind === 'box' ? .6 : 1;
+    this.tip += (this.tip * shaky + c.steer * 1.5 * Math.min(1, .25 + q.t * 1.6) + .3 * Math.sin(q.t * 2.6 + q.ph)) * wide * DT;
+    if (c.boost && this.stoke > 0) { if (!this.fire) this.stoke = Math.max(0, this.stoke - DT / 3.2); q.v += 11 * DT; this.boosting = 1; } else this.boosting = 0;
+    q.v = Math.max(3.5, q.v - (tilt / len * G * PULL + .5 + q.v * q.v * .004) * DT);
+    q.u += q.v / len * DT; q.run += q.v * DT;
+    q.w *= 1 - Math.min(1, DT * 12); q.lift *= 1 - Math.min(1, DT * 14);
+    this.x = r.x + r.sx * q.u + r.sz * q.w; this.z = r.z + r.sz * q.u - r.sx * q.w; this.y = railTop(r, q.u) + q.lift;
+    this.vx = r.sx * q.v / len; this.vz = r.sz * q.v / len; this.vy = this.rise = q.v * tilt / len;
+    this.h += wrap(Math.atan2(r.sx, r.sz) - this.h) * Math.min(1, DT * 12);
+    this.lean = this.tip * .5; this.slide = 0; this.speed = q.v; this.dist += q.v * DT; this.top = Math.max(this.top, q.v);
+    this.stoke = Math.min(1, this.stoke + DT * .07);
+    this.bend(0);
+    this.stale = this.stale && c.jump;
+    const jump = c.jump && !this.stale, pop = this.wasJump && !jump;
+    if (jump) this.load = Math.min(1, this.load + DT / .35);
+    this.crouch += ((jump ? 1 : .42) - this.crouch) * Math.min(1, DT * 10);
+    this.wasJump = jump;
+    if (Math.abs(this.tip) > 1) {
+      const side = Math.sign(this.tip), kind = r.kind;
+      this.rail = null; this.offRail = this.t + 1.5;
+      this.vx += r.sz * side * 1.5; this.vz -= r.sx * side * 1.5; this.vy += 1.2;
+      this.crash(`Straddled the ${kind}`);
+      // It's exactly as bad as it sounds.
+      this.body?.hit(PELVIS, 9 + this.rnd() * 5, kind, 1, (type, d) => this.say(type, d));
+      return;
+    }
+    if (pop) { const n = 1 / len; this.dismount(false); this.pop(-tilt * n * r.sx, n, -tilt * n * r.sz, false); this.leave(true, c); } else if (q.u >= r.long) { this.dismount(true); this.vy += 1.9; this.leave(false, c); }
+  }
+
+  dismount(end) {
+    const q = this.rail, r = q.r, all = end && q.from < 3, name = { log: 'Log slide', rail: 'Rail slide', box: 'Box slide' }[r.kind];
+    this.rail = null; this.tip = 0; this.offRail = this.t + .6;
+    if (q.run < 3) return;
+    const pts = (90 + q.run * 15 * (.6 + .7 * q.across / q.t) + q.swaps * 130) * (all ? 1.3 : 1);
+    this.trick(`${q.swaps ? `${q.swaps > 1 ? `${q.swaps} switch-ups` : 'Switch-up'} + ` : ''}${q.swaps ? name.toLowerCase() : name}`, pts, { rail: q.run, clean: all });
+  }
+
   trick(name, pts, more = {}) {
     // Turns keep a chain going; it takes a jump to make it longer.
     if (!more.turns) { this.chain = Math.min(8, this.chain + 1); this.chainT = 6; }
-    pts = Math.round(pts * (1 + Math.max(0, this.chain - 1) * .25) / 10) * 10;
+    pts = Math.round(pts * (1 + Math.max(0, this.chain - 1) * .25) * (this.fire > 0 ? 1.5 : 1) / 10) * 10;
     this.score += pts;
     this.stoke = Math.min(1, this.stoke + .08 + pts / 4500);
     this.say('trick', { name, pts, chain: this.chain, ...more });
+    // A full tank with a chain going: that's you alight.
+    if (this.fire > 0) this.fire = Math.min(12, this.fire + (more.turns ? 1 : 3));
+    else if (this.stoke >= 1 && this.chain >= 3) { this.fire = 9; this.say('fire'); }
   }
 
   // `into` is how you were moving before whatever it was got in the way.
@@ -395,7 +520,7 @@ export class Run {
     const v = Math.hypot(this.vx, this.vy, this.vz), f = Math.min(1, v / 25), chosen = /purpose|away/.test(why), was = this.air || Math.abs(this.flip) > .3;
     this.down = .85 + f * .75;
     this.fell++; this.fallT = 0; this.lying = false; this.held = true;
-    this.chain = 0; this.chainT = 0; this.links = 0; this.linkT = 0; this.coil = 0; this.snap = 0; this.wobble = 0;
+    this.chain = 0; this.chainT = 0; this.fire = 0; this.rail = null; this.links = 0; this.linkT = 0; this.coil = 0; this.snap = 0; this.wobble = 0;
     this.grabbing = 0; this.load = 0; this.wasJump = true;
     // The skis stop and you don't: over you go, forwards or over the edge that caught.
     const edge = /edge/.test(why), rnd = () => this.rnd();
@@ -636,6 +761,61 @@ export class Run {
     }
   }
 
+  // ---- rivals ----
+
+  // Three more down the same course, on the same snow, with the practice skier
+  // at the controls. `skill` 0..1 and a bit.
+  against(who) {
+    this.rivals = who.map(({ name, skill }, i) => {
+      const co = this.course, lane = [-2.4, 2.4, -1][i] || 0, up = 3.5 + i * 2.8, sh = Math.sin(this.h), ch = Math.cos(this.h), r = new Run(this.m, { x: this.x, z: this.z, face: this.h, course: { ...co, gates: co.gates.map((g) => ({ ...g, state: 0 })) }, seed: 31 + i * 77 });
+      // On the start: a little ahead of you, so there's somebody to catch.
+      r.put(this.x + ch * lane + sh * up, this.z - sh * lane + ch * up, this.h);
+      return Object.assign(r, { name, skill, lane: lane * .55, rails: false, hands: blank(), hitT: 0, at: [r.x, r.y, r.z] });
+    });
+    this.rank = 0; this.rankT = 0;
+  }
+
+  pack() {
+    const co = this.course;
+    if (!co.started) return;
+    let place = 1;
+    for (const r of this.rivals) {
+      const q = r.course, gap = (q.near - co.near) * 4;
+      r.at = [r.x, r.y, r.z];
+      // Nobody runs away with it, and nobody gives up.
+      const skill = r.skill * (co.done ? 1 : clamp(1 - gap / (gap > 0 ? 220 : 420), .74, 1.13));
+      if (q.done) Object.assign(r.hands, blank(), { brake: 1 }); else pilot(r, r.hands, skill);
+      if (!q.done && gap < -45 && r.stoke > .1) r.hands.boost = true;
+      r.step(r.hands);
+      for (const e of r.events) if (e.type === 'crash' || e.type === 'bone') this.say(e.type === 'crash' ? 'spill' : 'ouch', { who: r, x: r.x, z: r.z });
+      r.events.length = 0;
+      if (co.done ? q.done && q.clock < co.clock : q.done || q.near > co.near || (q.near === co.near && r.ahead(this))) place++;
+      this.elbows(r);
+    }
+    this.rankT -= DT;
+    if (place !== this.rank && !co.done && this.rankT <= 0) { const was = this.rank; this.rank = place; this.rankT = 1.2; if (was && co.clock > 4) this.say('place', { place, up: place < was }); }
+    if (co.done) this.rank = place;
+  }
+  ahead(o) { const [fx, fz] = o.forward; return (this.x - o.x) * fx + (this.z - o.z) * fz > 0; }
+
+  // Shoulder to shoulder. Arrive fast enough and they go over; so might you.
+  elbows(r) {
+    const dx = r.x - this.x, dz = r.z - this.z, d = Math.hypot(dx, dz) || .01;
+    if (d > 1.05 || Math.abs(r.y - this.y) > 1.5 || r.down > 0 || this.down > 0 || this.t < r.hitT) return;
+    const nx = dx / d, nz = dz / d, into = (this.vx - r.vx) * nx + (this.vz - r.vz) * nz;
+    if (into > 5) {
+      r.hitT = this.t + 2;
+      this.wobble = .5; this.vx *= .9; this.vz *= .9; this.score += 300; this.stoke = Math.min(1, this.stoke + .15);
+      r.crash('Taken out', [r.vx + nx * into * .8, r.vy + 1.5, r.vz + nz * into * .8]);
+      this.say('takeout', { who: r });
+      return;
+    }
+    const s = (1.05 - d) * .5, k = Math.max(0, into) * .6 + .6;
+    if (!this.air) { this.x -= nx * s; this.z -= nz * s; } if (!r.air) { r.x += nx * s; r.z += nz * s; }
+    this.vx -= nx * k; this.vz -= nz * k; r.vx += nx * k; r.vz += nz * k;
+    if (this.t > (this.shoveT || 0)) { this.shoveT = this.t + .6; this.say('shove', { who: r }); }
+  }
+
   // ---- racing ----
 
   setCourse(co) {
@@ -740,6 +920,8 @@ export function pilot(run, c, skill = 1) {
   let ahead = Math.min(p.length - 1, co.near + 2 + Math.round((4 + v * .55) / 4));
   let [tx, tz] = p[ahead];
   if (g && g.at - co.near < 12) { tx = g.x + g.sx * 2; tz = g.z + g.sz * 2; if (Math.hypot(tx - run.x, tz - run.z) < 4) [tx, tz] = p[ahead]; }
+  // Everyone has a line of their own.
+  if (run.lane) { const n = p[Math.min(p.length - 1, ahead + 1)], q = p[ahead], e = Math.hypot(n[0] - q[0], n[1] - q[1]) || 1; tx += (n[1] - q[1]) / e * run.lane; tz -= (n[0] - q[0]) / e * run.lane; }
   // Round anything standing in the way.
   const dx = tx - run.x, dz = tz - run.z, l = Math.hypot(dx, dz) || 1, o = [];
   const [fx, fz] = run.forward;
@@ -757,7 +939,7 @@ export function pilot(run, c, skill = 1) {
   const f = p[Math.min(p.length - 1, co.near + 3 + Math.round(v * 1.5 / 4))], bend = Math.abs(wrap(Math.atan2(f[0] - run.x, f[1] - run.z) - run.h));
   const most = (14 + 19 * skill) / (1 + bend * 2.1);
   c.brake = v > most ? Math.min(1, (v - most) / 4) : 0;
-  c.tuck = v < most - 3 && Math.abs(c.steer) < .4 ? skill : 0;
+  c.tuck = v < most - 3 && Math.abs(c.steer) < .4 ? Math.min(1, skill) : 0;
   return c;
 }
 
@@ -765,6 +947,7 @@ export function pilot(run, c, skill = 1) {
 export function trial(m, course, skill = 1, limit = 600) {
   const co = { ...course, gates: course.gates.map((g) => ({ ...g })) };
   const run = new Run(m, { x: co.p[0][0], z: co.p[0][1], course: co }), c = blank();
+  run.rails = false;
   while (!co.done && run.t < limit) { pilot(run, c, skill); run.step(c); run.events.length = 0; }
   return { time: co.clock, falls: run.fell, missed: co.missed, ok: co.done, run };
 }

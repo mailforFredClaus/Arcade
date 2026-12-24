@@ -419,19 +419,22 @@ It's made for a tablet on its side with a keyboard and an S Pen, though thumbs w
 | Spin and flip, in the air | ← → and ↑ ↓ | Press and drag | Left thumb |
 | Grab, in the air | Space or Shift | Side button | Jump or Boost |
 
-**M** goes to the map, **R** starts again, **P** pauses, and **E** gets on a lift when you're beside one.
+**V** switches to a helmet cam and back (it's in the pause menu too). **M** goes to the map, **R** starts again, **P** pauses, and **E** gets on a lift when you're beside one.
 
 **Skiing it well**
 - **Carve.** Hold a turn and the skis bite, the legs go out to the side and the turn tightens as they load up. When they spark gold, swing into the other turn and they fling you out of it: for a moment there's no weight on them, and they come round quickest just then. Linked turns are quicker than drifting straight down, and each one tops up the boost. A tuck is still quickest where it's steep and straight.
 - **Slide.** Brake while you turn and the tails swing round, for corners too tight to carve. Brake on its own for a stop.
 - **Pop.** Let go of jump right on the lip of a kicker (a moment late still counts) for the highest jumps. A dark ring shows where you'll come down.
+- **Logs and rails.** Most runs have logs lying down the side, and the terrain parks have steel rails and boxes. Ski up the little ramp, or drop on from above. Steer to turn your skis across, then tap against the way you tip (the bar shows how you're doing). Changing sides is a switch-up, and getting all the way to the end is worth more. Losing your balance ends exactly how you'd expect.
+- **Corks.** Spin and flip at the same time and it goes off its axis: rodeos and corks backwards, mistys and bios forwards. They're worth half as much again.
 - **Tricks.** Let go of a spin or a flip and it's brought round for you if you've started it properly. Land with your hands off and you've stomped it: more points, and it throws you on down the hill. Still spinning or grabbing when you touch down only just counts, and costs some speed. To go into a jump already spinning, hold a turn as you load it.
 - **Chains.** Each trick is worth more than the last, for as long as the chain lasts. Carving keeps it alive from one kicker to the next.
+- **Catch fire.** Get the boost to the top with a chain of three going and your skis light. While they burn the boost costs nothing and every trick counts for half as much again. Keep landing tricks to keep it lit; a fall puts it out.
 - Moguls slow you if you run straight at them, so turn.
 
 The game teaches these one at a time as you ski, and lists them under **Moves** when you pause.
 
-**On the way down.** Tricks and turns fill the boost bar, and so do snowflakes, cocoa and passing close to trees. In a race, ski between the gates (a missed one adds two seconds); your best run comes along as a ghost. If you stray off a race course you're put back on it. Stop at the foot of a lift to ride it. Go too far out of bounds and something comes after you.
+**On the way down.** Tricks and turns fill the boost bar, and so do snowflakes, cocoa and passing close to trees. In a race, ski between the gates (a missed one adds two seconds); your best run comes along as a ghost. Dex, Ingrid and Grandpa Joe race you down. They get better as your medals do, they fall over by themselves now and then, and if you run into the back of one fast enough they go flying (**Rivals in races** in Settings turns them off). If you stray off a race course you're put back on it. Stop at the foot of a lift to ride it. Go too far out of bounds and something comes after you.
 
 **Wiping out.** Hit something hard enough, or land badly, and you come apart. Skis, poles, hat and gloves go everywhere, you bounce off whatever is in the way, the picture turns to an X-ray at each break, and the skeleton in the corner keeps count of the bones. Other skiers can be knocked over too (they get up again).
 - You're still in charge, more or less: steer to aim yourself, and tap jump to flop a bit further. Boost gets you up early.

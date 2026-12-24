@@ -223,6 +223,14 @@ export function buildShapes(stage) {
     on(.965, .998, -.955, .955);
     for (const k of [-1, 1]) s.cone(k * 1.03, .97, up(1) - .5, up(1) + .62, .012, .008, 5, '#e8641e');
   });
+  // What rails are made of: a steel tube, a plank, and a log with the bark on,
+  // each a metre long and stretched to fit.
+  add('pipe', (s) => s.turn([[0, 0], [0, 1], [1, 1], [1, 0]], 12));
+  add('plank', (s) => s.box(0, .5, 0, 2, 1, 2, null));
+  add('trunk', (s) => {
+    s.turn([[0, 0, '#c9a06a'], [0, .62, '#c9a06a'], [0, .86, '#a87c4a'], [0, 1, '#4a3324'], [.2, 1.04, '#573c29'], [.5, .98, '#4d3525'], [.8, 1.03, '#5a3e2a'], [1, 1, '#4a3324'], [1, .84, '#a87c4a'], [1, 0, '#c9a06a']], 12);
+    for (const [y, a] of [[.3, 1.9], [.62, 4.1], [.85, 2.6]]) s.ball(Math.sin(a), y, Math.cos(a), .3, .02, .3, '#3a281c', 6);
+  });
   // Snowflakes: six thin arms of ice.
   add('flake', (s) => { for (let i = 0; i < 6; i++) { const q = M.place(0, 0, 0, 0, 0, i * Math.PI / 3); s.at(q).box(0, .24, 0, .035, .46, .05, null); for (const [y, l] of [[.2, .17], [.34, .13]]) for (const k of [-1, 1]) s.at(M.mul(q, M.mul(M.place(0, y, 0, 0, 0, k * -.95), M.place(0, l / 2, 0)))).box(0, 0, 0, .028, l, .04, null); } s.at(null).cone(0, 0, -.03, .03, .07, .07, 6, null); });
   add('cocoa', (s) => { s.cone(0, 0, -.35, .3, .3, .36, 14, '#e8443a').cone(0, 0, .28, .305, .32, .32, 14, '#5b3220').ball(.1, .33, .05, .12, .09, .12, '#ffffff', 8).ball(-.1, .33, -.05, .13, .1, .13, '#fff4ec', 8).ball(-.02, .33, .15, .1, .08, .1, '#ffffff', 8); s.box(.45, .08, 0, .1, .1, .1, '#e8443a').box(.52, -.03, 0, .09, .3, .1, '#e8443a').box(.42, -.15, 0, .16, .09, .1, '#e8443a').box(0, 0, .335, .24, .22, .03, '#ffffff'); });
@@ -261,9 +269,14 @@ export function drawSkier(st, p, look, size = 1.13, plain = false) {
   // the outside leg reaches, the inside one folds, and the shoulders stay level.
   const over = (p.incl ?? (p.lean || 0) * .5) + push * .16, lean = Math.max(-1, Math.min(1, p.lean || 0)), far = Math.abs(over);
   let B = M.place(p.x, p.y, p.z, p.h, p.tip || 0, p.bank || 0, size);
+  // Tipping on a rail is about the line of the rail, whichever way the skis are.
+  if (p.roll) B = M.mul(M.mul(M.place(p.x, p.y, p.z, p.along, 0, p.roll), M.place(0, 0, 0, -p.along)), M.place(0, 0, 0, p.h, p.tip || 0, p.bank || 0, size));
   if (p.tumble) B = M.mul(B, M.mul(M.place(0, .55, 0, p.tumble * .37, p.tumble, p.tumble * .2), M.place(0, -.75, 0)));
   else if (p.spin || p.flip) B = M.mul(B, M.mul(M.place(0, .85, 0, p.spin, -p.flip), M.place(0, -.85, 0)));
   if (p.back) B = M.mul(B, M.place(0, 0, 0, Math.PI));
+  // From inside the helmet you'd hardly see your own skis: bring them out ahead.
+  const own = B;
+  if (p.eyes) B = M.mul(B, M.place(0, .2, .55));
 
   const H = sit ? .52 : lerp(.90, .52, cr) - far * .04, tuck = grab * .3, bend = sit ? -.06 : lerp(.40, 1.28, Math.max(0, cr)) + grab * .5 - (p.brake || 0) * .12;
   const hips = [Math.sin(over) * H, sit ? H : Math.cos(over) * H + tuck, sit ? -.12 : lerp(-.10, -.30, Math.max(0, cr))];
@@ -276,13 +289,13 @@ export function drawSkier(st, p, look, size = 1.13, plain = false) {
     st.put('boot' + Z, F, look.boot ? col(look.boot) : ski);
     const ankle = [f[0] - Math.sin(edge) * .17, f[1] + .03 + Math.cos(edge) * .17, f[2] + .015], hip = [hips[0] + Math.cos(over) * k * .085, hips[1] - Math.sin(over) * k * .085, hips[2]];
     const knee = joint(hip, ankle, .44, .45, sit ? [0, 1, 1] : [k * -.05 + Math.sin(over) * .5, .1, 1]);
-    rod(st, B, hip, knee, .088, pants, 'rod' + Z);
+    if (!p.eyes) rod(st, B, hip, knee, .088, pants, 'rod' + Z);
     rod(st, B, knee, ankle, .064, pants, 'shin' + Z);
   });
-  st.put('ball' + Z, M.mul(B, M.place(hips[0], hips[1], hips[2], 0, bend * .4, -over * .7, .165, .15, .135)), pants);
+  if (!p.eyes) st.put('ball' + Z, M.mul(B, M.place(hips[0], hips[1], hips[2], 0, bend * .4, -over * .7, .165, .15, .135)), pants);
   const C = M.mul(B, T);
-  st.put('torso' + Z, C, jacket);
-  if (look.yoke || plain) st.put('yoke' + Z, C, look.yoke ? col(look.yoke) : pants);
+  if (!p.eyes) st.put('torso' + Z, C, jacket);
+  if (!p.eyes && (look.yoke || plain)) st.put('yoke' + Z, C, look.yoke ? col(look.yoke) : pants);
   if (look.cross) st.put('cross' + Z, C, null);
 
   // Hands out in front where you can see them; under the chin in a tuck; one on
@@ -300,14 +313,15 @@ export function drawSkier(st, p, look, size = 1.13, plain = false) {
       if (grab && i === (p.grabSide || 0)) hand = [feet[1 - i][0] * .8, feet[1 - i][1] + .1, .38];
       else if (grab) hand = [k * .62, 1.2, -.1];
     }
+    if (p.eyes) hand = [hand[0] * 1.15, hand[1] - (p.air ? .34 : .2), hand[2]];
     const el = joint(sh, hand, .27, .26, sit ? [k, -.6, -.3] : [k * .9, -.6, -.5]);
-    rod(st, B, sh, el, .056, jacket, 'sleeve' + Z);
-    rod(st, B, el, hand, .047, jacket, 'cuffed' + Z);
+    if (!p.eyes) rod(st, B, sh, el, .056, jacket, 'sleeve' + Z);
+    if (!p.eyes) rod(st, B, el, hand, .047, jacket, 'cuffed' + Z);
     st.put('mitt' + Z, M.mul(B, M.place(hand[0], hand[1], hand[2], k > 0 ? 0 : Math.PI, 0, 0, .05)), col(look.glove || '#1c212b'));
     if (!p.bare && !p.tumble) st.put('pole' + Z, M.mul(B, M.mul(M.place(hand[0], hand[1], hand[2], k * .1, sit ? .2 : lerp(lerp(.86, 1.42, low) + (p.air ? .35 : 0), -.22, plant), k * .1), M.place(0, -.98, 0))), ski);
   });
   // A scarf, with its ends out behind in the wind.
-  if (!plain && look.scarf) {
+  if (!plain && !p.eyes && look.scarf) {
     const sc = col(look.scarf), go = Math.min(1, (p.v || 0) / 14);
     st.put('scarf' + Z, C, sc);
     [-1, 1].forEach((k) => {
@@ -319,12 +333,14 @@ export function drawSkier(st, p, look, size = 1.13, plain = false) {
       }
     });
   }
-  const hd = M.mul(C, M.place(0, .575, .02, lean * .3 + (p.skew || 0) * .3 + (p.look || 0), -bend * .86, over * .34 - (p.sway || 0) * .6, .63));
+  const hd = M.mul(p.eyes ? M.mul(own, T) : C, M.place(0, .575, .02, lean * .3 + (p.skew || 0) * .3 + (p.look || 0), -bend * .86, over * .34 - (p.sway || 0) * .6, .63));
+  if (p.eyes) return hd;          // seen from inside it
   st.put('head' + Z, hd, null);
   st.put('lens' + Z, hd, col(look.lens || '#ffb02e'), .12);
   if (!look.beard) st.put('buff' + Z, hd, col(look.buff || look.scarf || look.pants));
   if (look.beard) st.put('beard' + Z, hd, col(look.beard));
   st.put('h-' + look.kind + Z, hd, hat);
+  return hd;
 }
 
 export const crowdLook = (i) => ({ jacket: CROWD[i % 8][0], pants: CROWD[i % 8][1], hat: CROWD[(i * 3 + 2) % 8][0], kind: ['helmet', 'helmet', 'pom', 'helmet', 'helmet'][i % 5], yoke: i % 3 ? null : CROWD[i % 8][1], ski: CROWD[(i * 5 + 1) % 8][0], lens: '#ffcf3a' });
