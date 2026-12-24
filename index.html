@@ -101,7 +101,7 @@
         <div class="thumb" aria-hidden="true" style="background: url(games/ithaca/art/hall.webp) 2% center / cover"></div>
         <div>
           <h2>Ithaca</h2>
-          <p>Come home as Odysseus in disguise. Win back your house from 108 suitors. Who sees you matters.</p>
+          <p>Wake up on the beach as Odysseus. Walk up to your house, find your bow and deal with 108 suitors, or anyone else.</p>
           <div class="meta"><span class="pill" id="ithacaTurn">New</span><span class="pill gold">Adventure</span></div>
         </div>
       </a>
@@ -640,8 +640,8 @@
     }
     document.getElementById('msSolved').textContent = `${cleared} cleared`;
 
-    const ithaca = store.get('ithaca', null)?.state;
-    if (ithaca) document.getElementById('ithacaTurn').textContent = ithaca.ending || 'Turn ' + ithaca.turn;
+    const ithaca = store.get('ithaca', null);
+    if (ithaca?.v === 3) document.getElementById('ithacaTurn').textContent = ithaca.state.ending || ithaca.where || 'New';
 
     // Hexit: the board you're on in each mode, and stars from all of them.
     const hx = store.get('hexit', null) || {};

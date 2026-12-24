@@ -2,46 +2,51 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#0e151f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#000000">
   <title>Ithaca • Arcade</title>
   <link rel="manifest" href="../../manifest.webmanifest">
   <link rel="icon" href="art/ship.svg">
   <link rel="stylesheet" href="style.css">
-  <link rel="preload" href="art/hall.webp" as="image">
 </head>
 <body>
-  <main>
-    <header>
-      <h1><img alt="" src="art/ship.svg">Ithaca</h1>
-      <div id="time"></div>
-      <nav>
-        <button data-view="inventory" aria-label="Inventory"></button>
-        <button data-view="people" aria-label="People"></button>
-        <button data-view="journal" aria-label="Journal"></button>
-        <button data-view="menu" aria-label="Menu"></button>
-      </nav>
-    </header>
-    <section id="view" aria-label="Scene">
-      <div id="pan"><div id="painting">
-        <div id="patch"></div>
-        <div id="motes" aria-hidden="true"></div>
-        <div id="spots"></div>
-      </div></div>
-      <div id="caption">
-        <div><div id="region" class="eyebrow"></div><h2 id="location"></h2></div>
-        <div id="status"></div>
-      </div>
-      <button id="left" class="pan" aria-label="Pan left"></button>
-      <button id="right" class="pan" aria-label="Pan right"></button>
-      <div class="rule"></div>
-    </section>
-    <section id="controls">
-      <div aria-live="polite" id="report"></div>
-      <div id="moves"></div>
-    </section>
-  </main>
+  <canvas id="stage" aria-label="Ithaca, seen from behind Odysseus"></canvas>
+  <div id="bubbles" aria-hidden="true"></div>
+
+  <div id="hud" hidden>
+    <div id="where"><div class="eyebrow" id="region"></div><h1 id="location"></h1></div>
+    <nav>
+      <button data-view="inventory" aria-label="Inventory"></button>
+      <button data-view="people" aria-label="People"></button>
+      <button data-view="journal" aria-label="Journal"></button>
+      <button data-view="menu" aria-label="Menu"></button>
+    </nav>
+    <div id="goal"></div>
+    <div id="pin" aria-hidden="true"><i></i><span></span></div>
+    <div id="aim" aria-hidden="true"><i></i><i></i><i></i><b></b><span></span></div>
+    <button id="prompt" hidden></button>
+    <div id="life" hidden><i></i></div>
+    <div id="state"></div>
+    <div id="note" role="status"></div>
+    <button id="endchip" hidden data-ending></button>
+  </div>
+  <button id="story" aria-live="polite" hidden></button>
+
+  <div id="touch" hidden>
+    <div id="stick"><i></i></div>
+    <button id="tAct" aria-label="Act"></button>
+    <button id="tBow" aria-label="Take out or put away the bow"></button>
+    <button id="tJump" aria-label="Jump"></button>
+    <button id="tDraw" aria-label="Hold to draw the bow, let go to shoot"></button>
+  </div>
+
+  <div id="wake"><p></p></div>
+  <button id="skip" hidden>Skip</button>
+  <button id="grab" hidden>Click to look around</button>
+
   <dialog aria-labelledby="heading">
     <div class="titlebar">
       <button id="back" aria-label="Back"></button>
@@ -50,6 +55,10 @@
     </div>
     <div id="content"></div>
   </dialog>
+  <section id="ending" hidden aria-labelledby="endTitle">
+    <div class="picture"></div>
+    <div class="fate"><div class="eyebrow" id="endKind"></div><h2 id="endTitle"></h2><p id="endText"></p><div id="endMoves"></div></div>
+  </section>
   <script type="module" src="game.js"></script>
 </body>
 </html>
