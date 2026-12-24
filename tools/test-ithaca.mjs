@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {alive, broke, cast, choices, crowd, goal, here, hint, hostile, miss, newGame, openBook, perish, play, places, present, rivals, rout, slain, strike, total, upgrade, whereIs, witnesses} from '../games/ithaca/world.js';
+import {alive, broke, cast, choices, crowd, displayName, FLAME_CRY, goal, here, hint, hostile, miss, newGame, openBook, perish, play, places, present, rivals, rout, slain, strike, total, upgrade, whereIs, witnesses} from '../games/ithaca/world.js';
 import {BOOKS, HOMER, PICKS, SCENES, homerNext, scenes} from '../games/ithaca/story.js';
 import {AXES, HALL, START, build, floorAt, homes, placeAt, seats} from '../games/ithaca/island.js';
 import {Sim} from '../games/ithaca/sim.js';
@@ -220,6 +220,84 @@ function shoot(sim,at) {
   for (let i = 0; i < 60; i++) { aim(sim,at()); sim.step(1/60,{x:0,z:0,draw:true}); }
   aim(sim,at()); sim.step(1/60,still); wait(sim,0.7);
 }
+// The box, inventory and footsteps all work without visiting the palace.
+if (part('walk')) {
+  const {sim} = start({state:newGame()});
+  walk(sim,[[11,103]]);
+  sim.you.yaw = 0;
+  assert.equal(sim.reach()?.id,'shoebox');
+  sim.act(sim.options('shoebox')[0]);
+  assert.deepEqual(sim.options('shoebox').map(c=>c.id),['wear','packShoes']);
+  sim.act(sim.options('shoebox')[1]);
+  assert.ok(!sim.you.shoes && !sim.state.strayed && !sim.options('shoebox').length);
+  sim.act(sim.options('sneakers')[0]);
+  assert.ok(sim.state.wearing && sim.you.shoes);
+  assert.equal(sim.state.bag.filter(i=>i==='sneakers').length,1);
+  wait(sim,1); assert.equal(sim.flashes.length,0);
+  sim.step(1/60,{...still,jump:true}); wait(sim,0.45);
+  assert.ok(sim.you.air && !sim.flashes.length);
+  wait(sim,0.4); assert.equal(sim.flashes.length,1);
+  sim.act(sim.options('sneakers')[0]);
+  wait(sim,0.9,{x:0,z:1});
+  assert.ok(!sim.state.wearing && !sim.you.shoes && !sim.flashes.length);
+  assert.ok(sim.undo() && sim.state.wearing && sim.you.shoes);
+}
+if (part('walk')) {
+  const state = run('openBox wear yard',newGame());
+  const yard = {state,x:14,z:12,yaw:0}, forward = {x:0,z:1};
+  const {sim,told} = start(yard);
+  wait(sim,0.8,forward);
+  const {cattle,athena} = sim.state.people, first = sim.flashes[0].side;
+  assert.equal(cattle.mood,'Afraid');
+  assert.equal(cattle.memory[0].quote,FLAME_CRY);
+  assert.ok(sim.by.cattle.startled > 0 && !cattle.known && !athena.sawFlame);
+  assert.ok(sim.state.log[0].text.includes("And yet it doesn't go out or diminish?"));
+  wait(sim,0.5,forward);
+  assert.equal(sim.flashes[0].side,-first);
+  assert.equal(told.filter(([w,e])=>w==='story' && e.firestep).length,1);
+  const saved = start(JSON.parse(JSON.stringify(sim.save()))).sim;
+  assert.ok(saved.you.shoes && saved.state.people.cattle.sawFlame);
+  saved.lightStep(); assert.equal(saved.state.people.cattle.memory.length,1);
+  const distracted = start({...yard,state:{...state,watch:{ids:['cattle']}}}).sim;
+  wait(distracted,0.9,forward);
+  assert.ok(distracted.flashes.length && distracted.state.watch && !distracted.state.people.cattle.sawFlame);
+  const unseen = start(yard).sim;
+  unseen.by.cattle.yaw = 0; unseen.lightStep();
+  assert.ok(!unseen.state.people.cattle.sawFlame);
+  unseen.by.cattle.yaw = Math.PI; unseen.lightStep();
+  assert.ok(unseen.state.people.cattle.sawFlame);
+  const far = start({...yard,x:0,z:18}).sim;
+  far.lightStep(); assert.ok(!far.state.people.cattle.sawFlame);
+  const angry = run('openBox wear hall kiss',newGame());
+  const after = play(angry,{id:'firestep',label:'Fire underfoot',seen:['athena','nurse','ith','ith']});
+  assert.deepEqual(reactions(after),['ith']);
+  assert.ok(after.people.ith.sawFlame && hostile(after.people.ith));
+}
+// Athena walks on, keeps her place across saves, and can show her true form.
+if (part('walk')) {
+  const beach = run('lie counsel',newGame()), road = step(beach,'road');
+  assert.equal(beach.log[0].reactions[0].speaker,'Athena');
+  assert.equal(displayName(road,'athena'),'Mentor');
+  const {sim} = start({state:road,x:0,z:72,yaw:0}), m = sim.by.athena, z = m.z;
+  wait(sim,2); assert.ok(m.z < z - 1);
+  const again = start(JSON.parse(JSON.stringify(sim.save()))).sim;
+  assert.deepEqual(again.save().walker,sim.save().walker);
+  const near = start({state:road,x:3.5,z:67,yaw:0}).sim;
+  wait(near,1); assert.equal(near.reach()?.id,'athena');
+  near.act(near.options('athena').find(c=>c.id==='unveil'));
+  assert.equal(near.by.athena.who,near.goddessRow);
+  assert.equal(displayName(near.state,'athena'),'Athena');
+  assert.ok(!near.state.strayed && near.options('athena').some(c=>c.id==='wisdom'));
+  assert.ok(near.undo() && near.by.athena.who===near.mentorRow);
+  for (const [book,place,name] of [[18,'yard','Mentor'],[19,'yard','Athena'],[23,'yard','Athena'],[24,'farm','Mentor']]) {
+    const s = openBook(book);
+    assert.equal(whereIs(s,'athena'),place);
+    assert.equal(displayName(s,'athena'),name);
+  }
+  const vanished = strike(road,'athena');
+  assert.ok(alive(vanished,'athena') && !whereIs(vanished,'athena'));
+  assert.equal(whereIs({...vanished,hour:2},'athena'),'yard');
+}
 // You wake on the beach, and can walk all the way to the bow.
 if (part('walk')) {
   const {sim,told,y} = start(null);
@@ -346,4 +424,4 @@ if (part('poem')) {
   const again = start(JSON.parse(JSON.stringify({...sim.save(),fork:sim.fork})));
   assert.ok(again.sim.rejoin()); assert.equal(again.sim.state.strayed,null); assert.equal(homerNext(again.sim.state).id,'tap18');
 }
-console.log('Ithaca: the poem from end to end, every other way through it, witnesses, recognition, endings, the walk from the beach and the bow passed.');
+console.log('Ithaca: the poem from end to end, every other way through it, witnesses, recognition, endings, Athena, light-up sneakers, the walk from the beach and the bow passed.');

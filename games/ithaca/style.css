@@ -74,6 +74,10 @@ nav button:hover {border-color:var(--gold);background:#1d2a3a}
 #story:not([hidden]) ~ .none {display:none}
 body.telling #prompt {bottom:calc(var(--b) + 190px)}
 body.telling #life {bottom:auto;top:calc(var(--t) + 74px)}
+/* Keep the footsteps visible while a witness speaks. */
+body.firesteps:not(.touch) #story {top:calc(var(--t) + 66px);bottom:auto}
+body.firesteps:not(.touch).telling #prompt {bottom:26%}
+body.firesteps:not(.touch).telling #life {top:auto;bottom:var(--b)}
 @keyframes rise {from {opacity:0;transform:translateY(10px)}}
 #bubbles {position:fixed;inset:0;overflow:hidden;pointer-events:none}
 .bubble {position:absolute;left:0;top:0;width:max-content;max-width:min(250px,60vw);font:600 15px/1.35 Lora,serif;text-align:center;padding:8px 13px;background:#fdf3dcf2;color:#241812;border:1.5px solid #241812;border-radius:12px;will-change:transform;transition:opacity .3s}

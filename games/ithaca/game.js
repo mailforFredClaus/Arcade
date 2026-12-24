@@ -2,9 +2,9 @@
 // picture, and the panels for talking and choosing.
 
 import { store, settings, saveSettings, registerOffline, lockViewport, unlockAudio, haptic } from '../../shared/arcade.js';
-import { cast, crowd, names, places, items, here, alive, attention, hint, hostile, openBook, rivals, slain, total, upgrade, whereIs } from './world.js';
-import { BOOKS, homerNext, roman, scenes } from './story.js';
-import { build, fires, floorAt, ground, HALL, AXES, START, arrivals, extras, rooms } from './island.js';
+import { displayName, cast, crowd, names, places, items, here, alive, attention, hint, hostile, openBook, rivals, slain, total, upgrade, whereIs } from './world.js';
+import { guise, BOOKS, homerNext, roman, scenes } from './story.js';
+import { spots, build, fires, floorAt, ground, HALL, AXES, START, arrivals, extras, rooms } from './island.js';
 import { M, Renderer, Builder, along } from './gl.js';
 import { LOOKS, defineParts, drawPerson, drawBow, drawDog, joints } from './people.js';
 import { SKIES } from './skies.js';
@@ -212,15 +212,22 @@ function speak(m, text, mad) {
   bubbles.push({ m, el, t: 3 + text.length * 0.045, w: el.offsetWidth / 2 + 10, h: el.offsetHeight + 78 });
 }
 function react(event) {
+  // A single caption carries the whole cry, including when the witness
+  // is behind the player. Don't overlap it with three identical bubbles.
+  if (event.firestep) return;
   const p = sim.you, near = [];
   for (const r of event.reactions) {
+    if (r.who === 'athena' && whereIs(sim.state, 'athena') !== sim.state.place) continue;
     const men = sim.men.filter((m) => m.group === r.who && !m.dead && !m.gone);
     men.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
     if (men[0] && /[“]/.test(r.quote)) near.push([men[0], r, (crowd[r.who] || 1) > 1 ? 30 : 0]);
   }
   near.sort((a, b) => a[2] - b[2] + (Math.hypot(a[0].x - p.x, a[0].z - p.z) - Math.hypot(b[0].x - p.x, b[0].z - p.z)) * 0.3);
   for (const b of bubbles) b.t = Math.min(b.t, 0.2);
-  near.slice(0, 3).forEach(([m, r], i) => setTimeout(() => speak(m, r.quote, hostile(r)), 350 + i * 700));
+  near.slice(0, 3).forEach(([m, r], i) => setTimeout(() => {
+    if (r.who === 'athena' && r.speaker !== displayName(sim.state, 'athena')) return;
+    speak(m, r.quote, hostile(r));
+  }, 350 + i * 700));
 }
 
 const reach = (m) => { const p = sim.you, dx = m.x - p.x, dz = m.z - p.z, d = Math.hypot(dx, dz); return { near: d, pan: d < 0.5 ? 0 : ((dx * Math.cos(p.yaw) + dz * Math.sin(p.yaw)) / d) * 0.8 }; };
@@ -276,9 +283,18 @@ for (const b of document.querySelectorAll('nav button')) b.innerHTML = icon(b.da
 
 const VERBS = { suitors: 'Speak to the suitors', dog: 'Kneel by Argos', bow: 'Your bow', gate: 'The armory doors', loom: 'Look at the loom', chest: 'The cedar chest', shrine: 'Pray at the shrine', ship: 'The ship', gifts: 'Look through the treasure', orchard: 'Your father’s orchard', altar: 'The altar of Zeus', athena: 'Speak to the shepherd', cave: 'Look into the cave', hound: 'Calm the dogs' };
 const sceneOf = (id) => scenes(sim.state).find((q) => q.who === id);
-const verb = (id) => id === 'act' ? sceneOf('act')?.title || 'Wait here' : id === 'suitors' && sceneOf(id)?.title || VERBS[id] || 'Speak to ' + names[id];
+const verb = (id) => id === 'shoebox' ? (sim.state.boxOpen ? 'Take the sneakers' : 'Examine the blue box') :
+  id === 'athena' && guise(sim.state) !== 'shepherd' ? 'Speak to ' + displayName(sim.state,id) : id === 'act' ? sceneOf('act')?.title || 'Wait here' : id === 'suitors' && sceneOf(id)?.title || VERBS[id] || 'Speak to ' + names[id];
 let target = null;
-function use() { if (target && !busy()) { const at = target.at, p = sim.you; p.yaw += wrap(Math.atan2(at[0] - p.x, p.z - at[2]) - p.yaw); p.face = p.yaw; p.pitch = -0.08; show(target.id); } }
+function use() {
+  if (!target || busy()) return;
+  const at = target.at, p = sim.you, box = target.id === 'shoebox';
+  p.yaw += wrap(Math.atan2(at[0] - p.x, p.z - at[2]) - p.yaw);
+  if (box && !first) p.yaw -= 0.25;
+  p.face = p.yaw;
+  p.pitch = box ? -0.76 : -0.08;
+  show(target.id);
+}
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 $('#prompt').onclick = use;
 
@@ -291,12 +307,13 @@ function drawHud(dt, cam) {
   const aiming = free && p.bow, guide = free && !sim.over ? sim.guide() : null;
   const label = target ? verb(target.id) : '';
   const sneaky = s.hiddenBow ? 'Bow hidden' : '';
-  const key = [label, guide?.text, s.suspicion, s.exposed, sneaky, sim.armed, p.bow, sim.over, slain(s), touch, sim.awake].join('|');
+  const key = [label, guide?.text, s.wearing, s.suspicion, s.exposed, sneaky, sim.armed, p.bow, sim.over, slain(s), touch, sim.awake].join('|');
   if (key !== hudKey) {
     hudKey = key;
+    document.body.classList.toggle('firesteps', !!s.wearing);
     $('#prompt').hidden = !label; $('#prompt').innerHTML = `<kbd>E</kbd>${label}`;
     $('#goal').innerHTML = guide?.text ? (guide.book ? `<small>${icon('lyre')}Book ${roman(guide.book)}</small>` : '') + guide.text : '';
-    $('#state').innerHTML = `<span>${icon(s.exposed ? 'crown' : 'mask')}${s.exposed ? 'King of Ithaca' : 'Disguised as a beggar'}</span>` + (s.suspicion && !s.exposed ? `<span class="wary" title="How suspicious they are">${icon('eye')}${'<i></i>'.repeat(Math.min(7, s.suspicion))}${'<i class="no"></i>'.repeat(Math.max(0, 7 - s.suspicion))}</span>` : '') + (sim.armed ? `<span>${icon('bow')}${sneaky || (touch ? (p.bow ? 'Bow in hand' : 'Bow on your back') : `<kbd>B</kbd>${p.bow ? 'Put the bow away' : 'Take out the bow'}`)}</span>` : '') + (slain(s) ? `<span class="red">${slain(s)} of ${total} suitors dead</span>` : '');
+    $('#state').innerHTML = `<span>${icon(s.exposed ? 'crown' : 'mask')}${s.exposed ? 'King of Ithaca' : 'Disguised as a beggar'}</span>` + (s.wearing ? '<span title="Light-up sneakers">' + icon('sneaker') + '</span>' : '') + (s.suspicion && !s.exposed ? `<span class="wary" title="How suspicious they are">${icon('eye')}${'<i></i>'.repeat(Math.min(7, s.suspicion))}${'<i class="no"></i>'.repeat(Math.max(0, 7 - s.suspicion))}</span>` : '') + (sim.armed ? `<span>${icon('bow')}${sneaky || (touch ? (p.bow ? 'Bow in hand' : 'Bow on your back') : `<kbd>B</kbd>${p.bow ? 'Put the bow away' : 'Take out the bow'}`)}</span>` : '') + (slain(s) ? `<span class="red">${slain(s)} of ${total} suitors dead</span>` : '');
     $('#endchip').hidden = !sim.over || p.dead; $('#endchip').textContent = s.ending || '';
     $('#tBow').hidden = $('#tDraw').hidden = !sim.armed; $('#tDraw').classList.toggle('off', !p.bow);
   }
@@ -335,7 +352,9 @@ function drawHud(dt, cam) {
   pin.style.opacity = shown ? 1 : 0;
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i];
-    if ((b.t -= dt) <= 0 || b.m.dead) { b.el.remove(); bubbles.splice(i, 1); continue; }
+    if ((b.t -= dt) <= 0 || b.m.dead || b.m.gone || b.m.id === 'athena' && whereIs(sim.state, 'athena') !== sim.state.place) {
+      b.el.remove(); bubbles.splice(i, 1); continue;
+    }
     const top = b.m.top || [b.m.x, b.m.y + 1.7, b.m.z], q = project([top[0], top[1] + 0.22, top[2]]), far = Math.hypot(top[0] - cam[0], top[1] - cam[1], top[2] - cam[2]);
     const hide = q[2] < 0 || far > 40 || busy() && modal.open === false;
     b.el.style.opacity = hide ? 0 : Math.min(1, b.t * 3);
@@ -351,7 +370,15 @@ function project([x, y, z]) {
 
 let stack = [], actions = [];
 const faces = new Map(), sitters = [];
-const portrait = (id) => { if (!faces.has(id) && !sitters.includes(id)) sitters.push(id); return `<i aria-hidden="true" data-face="${id}" class="portrait ${(cast[id] || id === 'dog') && !alive(sim.state, id) ? 'gone' : ''}"${faces.has(id) ? ` style="background-image:url(${faces.get(id)})"` : ''}></i>`; };
+const portrait = (id) => {
+  // The portrait cache follows the shape the goddess is wearing.
+  if (id === 'athena' && faces.get('guise') !== guise(sim.state)) {
+    faces.delete(id);
+    faces.set('guise',guise(sim.state));
+  }
+  if (!faces.has(id) && !sitters.includes(id)) sitters.push(id);
+  return `<i aria-hidden="true" data-face="${id}" class="portrait ${(cast[id] || id === 'dog') && !alive(sim.state, id) ? 'gone' : ''}"${faces.has(id) ? ` style="background-image:url(${faces.get(id)})"` : ''}></i>`;
+};
 // Paints whoever is next in line, up in the clear air where there's room.
 function sit() {
   const id = sitters.shift();
@@ -412,10 +439,11 @@ const link = (id, label = names[id], glyph = 'right', small = '') => `<button cl
 function person(id) {
   const s = sim.state, p = s.people[id], gone = s.fallen[id] || 0;
   if (!alive(s, id)) return crowd[id] > 1 ? 'All dead' : 'Dead';
-  return (id === 'athena' ? 'Not what he seems' : p.known ? 'Recognizes you' : 'Sees a beggar') + ' · ' + p.mood + (gone && crowd[id] > 1 ? ' · ' + gone + ' dead' : '');
+  return (id === 'athena' ? (guise(s) === 'goddess' ? 'Knows you' : 'Not what he seems') : p.known ? 'Recognizes you' : 'Sees a beggar') + ' · ' + p.mood + (gone && crowd[id] > 1 ? ' · ' + gone + ' dead' : '');
 }
-const bio = (id) => `<div class="bio">${portrait(id)}<div>${names[id]}<small>${cast[id][1]} ${whereIs(sim.state, id) ? ' · ' + names[whereIs(sim.state, id)] : ''}</small><small class="${hostile(sim.state.people[id]) || !alive(sim.state, id) ? 'red' : ''}">${person(id)}</small></div></div>`;
-const reactions = (e) => e.reactions.map(({ who, mood, quote }) => `<p class="quote"><strong>${names[who]}</strong> · ${mood}<br>${quote}</p>`).join('');
+const role = (id) => id === 'athena' ? {shepherd:cast.athena[1], mentor:'Old friend of the king', goddess:'Goddess of wisdom'}[guise(sim.state)] : cast[id][1];
+const bio = (id) => `<div class="bio">${portrait(id)}<div>${displayName(sim.state,id)}<small>${role(id)} ${whereIs(sim.state, id) ? ' · ' + names[whereIs(sim.state, id)] : ''}</small><small class="${hostile(sim.state.people[id]) || !alive(sim.state, id) ? 'red' : ''}">${person(id)}</small></div></div>`;
+const reactions = (e) => e.reactions.map(({ who, mood, quote, speaker }) => `<p class="quote"><strong>${speaker || names[who]}</strong> · ${mood}${e.firestep ? '' : '<br>' + quote}</p>`).join('');
 // The way back into the poem, whenever you've left it.
 const homeward = (s) => !s.strayed ? '' : sim.fork ? `<button class="row homer" data-view="rejoin">${icon('lyre')}<span>Back to Homer’s story<small>To just before “${s.strayed}”</small></span>${icon('right')}</button>` : link('books', 'Back to Homer’s story', 'lyre', 'Pick a book to go on from');
 function show(view, back = false) {
@@ -424,7 +452,7 @@ function show(view, back = false) {
   if (!back) stack.push(view);
   actions = [];
   const s = sim.state, scene = sceneOf(view);
-  let title = titles[view] || names[view] || cap(view), body = '';
+  let title = titles[view] || displayName(s,view) || cap(view), body = '';
   if (scene?.title) title = scene.title;
   const seen = '<div class="note">' + icon('eye') + attention(s) + '</div>';
   switch (view) {
@@ -432,11 +460,12 @@ function show(view, back = false) {
       body = (scene ? para(scene.text(s)) : seen) + (options(view) || para(s.war ? 'It’s too late for talking.' : 'Nothing to be done here but walk on.')) + (sim.armed && s.place === 'hall' && !s.war ? options('bow').replace('<button', section('The bow') + '<button') : '');
       break;
     case 'inventory':
-      body = s.bag.map((item) => { const [name, desc, glyph] = items[item]; return `<div class="row">${icon(glyph)}<span>${name}<small>${desc}</small></span></div>`; }).join('') || para('You carry nothing.');
+      body = s.bag.map((item) => { const [name, desc, glyph] = items[item]; return `<div class="row">${icon(glyph)}<span>${name}${item === 'sneakers' && s.wearing ? ' · Worn' : ''}<small>${desc}</small></span></div>`; }).join('') || para('You carry nothing.');
+      body += options('sneakers');
       break;
     case 'people':
       body = para('The 108 suitors include Antinous, Eurymachus and Amphinomus. The other 105 sit with their countrymen.' + (slain(s) ? ' ' + slain(s) + ' are dead.' : ''));
-      for (const place of ['hall', 'room', 'yard', 'hut', 'farm', 'road', 'beach']) if (here(s, place).length) body += section(names[place]) + here(s, place).map((id) => link('memory-' + id, names[id], 'people', person(id))).join('');
+      for (const place of ['hall', 'room', 'yard', 'hut', 'farm', 'road', 'beach']) if (here(s, place).length) body += section(names[place]) + here(s, place).map((id) => link('memory-' + id, displayName(s,id), 'people', person(id))).join('');
       break;
     case 'journal':
       body = para((s.favor > 7 ? 'Athena is at your shoulder.' : s.favor > 3 ? 'Athena is pleased with you.' : s.favor > 0 ? 'Athena is watching.' : 'You can’t feel Athena anywhere near.') + (s.strayed ? '' : ' So far, you’ve done everything as Homer tells it.')) + s.log.map((e) => `<details><summary>${e.title}</summary><small>${names[e.place]}</small>${para(e.text)}${reactions(e)}</details>`).join('');
@@ -452,6 +481,7 @@ function show(view, back = false) {
         (touch ? `<div class="keys"><b>Left thumb</b><span>Walk. Push right to the edge to run</span><b>Right thumb</b><span>Look around</span>${icon('act')}<span>Things you can do in this place</span>${icon('bow')}<span>Take out the bow or put it away</span>${icon('aim')}<span>Hold to draw, slide to aim, let go to shoot</span></div>` :
           '<div class="keys"><kbd>W A S D</kbd><span>Walk. Hold <b>Shift</b> to run, <b>Space</b> to jump</span><kbd>E</kbd><span>Speak or use</span><kbd>F</kbd><span>Things you can do in this place</span><kbd>B</kbd><span>Take out the bow or put it away</span><kbd>Mouse</kbd><span>Hold to draw, let go to shoot. Right button eases the string</span><kbd>V</kbd><span>Change the view</span><kbd>H</kbd><span>Hint</span><kbd>U</kbd><span>Turn back time</span></div>') +
         para('Your bow hangs on the far wall of the great hall. A full draw flies true. Once you have it you can shoot anybody, and everybody who sees it will act accordingly.') +
+        para('Look for a blue box on the beach near the treasure. Change shoes in Inventory. Look for an old friend walking the Olive Road and the palace courtyard. His eyes may give him away.') +
         para('Whispers are private. Public deeds aren’t. A distraction gives you a few seconds when nobody is looking.');
       break;
     case 'hint': body = para(hint(s)) + homeward(s); break;
@@ -464,7 +494,10 @@ function show(view, back = false) {
       } else {
         if (cast[view]) body += bio(view);
         if (view === 'dog') body += `<div class="bio">${portrait('dog')}<div>Argos<small>Your hound</small></div></div>`;
-        const desc = scene ? scene.text(s) : view === 'bow' ? 'Your great horn bow hangs on its old pegs above the feast. The quiver is beside it, full.' : view === 'chest' && (s.gift || s.bag.includes('pin')) ? 'Only the velvet lining remains.' : subjects[view];
+        const desc = scene ? scene.text(s) :
+          view === 'shoebox' ? (s.boxOpen ? 'Light-up sneakers. White laces, blue cloth, and fire trapped in the soles.' : 'A blue box with two golden wings on the lid. A thin line of light runs along the seam.') :
+          view === 'athena' ? (guise(s) === 'mentor' ? 'Your old friend leans on his stick. He has aged twenty years. His eyes have changed color.' : 'Grey-eyed Athena rests one hand on her spear. A little light hangs in the air around her.') :
+          view === 'bow' ? 'Your great horn bow hangs on its old pegs above the feast. The quiver is beside it, full.' : view === 'chest' && (s.gift || s.bag.includes('pin')) ? 'Only the velvet lining remains.' : subjects[view];
         if (desc) body += para(desc);
         const list = options(view);
         body += (['shrine', 'ship', 'orchard', 'gifts', 'altar', 'athena', 'cave', 'laertes', 'kin', 'swine'].includes(view) || scene || s.place !== 'hall' ? '' : seen) + (list || para('There is nothing more to do here.'));
@@ -491,7 +524,12 @@ document.addEventListener('click', (e) => {
   if (e.target === modal) return modal.close();
   const b = e.target.closest('button');
   if (!b || !sim) return;
-  if (b.dataset.index != null) { const c = actions[b.dataset.index]; modal.close(); return sim.act(c); }
+  if (b.dataset.index != null) {
+    const c = actions[b.dataset.index];
+    if (c.id === 'packShoes' || c.id === 'wear' && !sim.state.bag.includes('sneakers')) sim.you.pitch = -0.24;
+    modal.close();
+    return sim.act(c);
+  }
   if (b.dataset.book) { modal.close(); return openAt(+b.dataset.book); }
   if (b.dataset.ending != null) return showEnding();
   const view = b.dataset.view;
@@ -542,6 +580,27 @@ function drawFx(t, dt, eye) {
     }
     R.sprite(x, y + 0.35, z, 1.5 * size, 1.5 * size, [0.22, 0.085, 0.02, 0]);
     if (d < 30 && Math.random() < dt * 3 * size) puff(x, y + 0.4, z, 0.5, [1, 0.55, 0.15], 0.018, 1.4, 1);
+  }
+  for (const f of sim.flashes) {
+    const a = 1 - (t - f.t) / 0.48;
+    R.sprite(f.x,f.y,f.z,0.81*a,0.52*a,[0.92*a,0.22*a,0.016,0]);
+    for (const side of [-1,0,1]) {
+      R.sprite(f.x + side*0.064, f.y+0.08, f.z, 0.092*a, a*(0.32-Math.abs(side)*0.11),[1,0.53,0.09,a],3);
+    }
+  }
+  const goddess = sim.by.athena;
+  if (!goddess.gone && goddess.look === LOOKS.goddess) {
+    const {x,y,z} = goddess;
+    R.sprite(x,y+1.86,z,1.2,1.42,[0.26,0.18,0.058,0]);
+    for (let i=0;i<16;i++) {
+      const h = (i*0.384 + t*0.35)%1, a = i*2.4 + t;
+      R.sprite(x+Math.cos(a)*0.45,y+h*2.4,z+Math.sin(a)*0.45,0.027,0.042,[0.93,0.69,0.29,0],2);
+    }
+  }
+  if (!sim.state.bag.includes('sneakers')) {
+    const [x,y,z] = spots.shoebox, glow = 0.34 + 0.13*Math.sin(t*3);
+    R.sprite(x,y+0.06,z,0.95,0.62,[glow,glow*0.53,0.11,0]);
+    for (let i=0;i<6;i++) R.sprite(x+0.21*Math.sin(i*4+t),y+(i*0.47+t*0.43)%0.66,z+0.13*Math.cos(i),0.026,0.033,[1,0.74,0.24,0],2);
   }
   // Sun or moon slanting in between the columns of the hall.
   const sky = R.skyNow, SUN = sky.dir, beam = sky.sun.map((c, i) => c * [0.0235, 0.021, 0.0155][i] * (sky.night ? 1.6 : 1));
@@ -620,10 +679,22 @@ function frame(now) {
   if (sim.state.hour !== hourNow) { hourNow = sim.state.hour; R.setSky(SKIES[hourNow]); }
   const s = sim.state;
   R.shown.clear(); if (!s.hidden && !s.met || !s.hidden && s.hour === 0) R.shown.add('gifts'); if (!s.stored) R.shown.add('arms'); if (s.hour === 3 || s.hour === 5) R.shown.add('chair');
+  if (!s.bag.includes('sneakers')) {
+    R.shown.add('shoebox');
+    if (!s.boxOpen) R.shown.add('boxLid');
+  }
   if (sitters.length) sit();
   if (cardT > 0 && (cardT -= real) <= 0) $('#card').hidden = true;
   if (cardT < 1.2) fade = Math.max(0, fade - real * 0.8);
   const lights = near.map(([, [x, y, z, s]], i) => { const f = 0.88 + 0.12 * Math.sin(t * 11 + i * 3) * Math.sin(t * 7.3 + i); return [x, y + 0.55, z, 6 + s * 4, 1.25 * f, 0.62 * f, 0.22 * f]; });
+  const flash = sim.flashes.at(-1);
+  if (flash) {
+    const glow = 1 - (t - flash.t) / 0.48;
+    lights.unshift([flash.x,flash.y+0.22,flash.z,2.25,3.4*glow,1.02*glow,0.08*glow]);
+  }
+  const a = sim.by.athena;
+  if (!a.gone && a.look === LOOKS.goddess && Math.hypot(eye[0]-a.x,eye[2]-a.z)<14)
+    lights.unshift([a.x,a.y+2.4,a.z,3.6,1.25,0.96,0.55]);
   R.setLook({ view: M.view(eye, yaw, pitch, roll), eye, fov, time: t, lights, lids: open, blur, fade, hurt: clamp((60 - p.hp) / 60, 0, 1) * 0.7 + p.shake * 0.35, grey: Math.max(p.dead ? 0.8 : 0, smooth(0, 0.7, grief) * 0.7) });
 
   R.clearParts();
@@ -672,6 +743,10 @@ function drawPeople(up, now, eye) {
     const d = Math.hypot(m.x - R.look.eye[0], m.z - R.look.eye[2]);
     if (d > 95 || d > 3 && !R.sees([m.x - 1.4, m.y - 0.5, m.z - 1.4], [m.x + 1.4, m.y + 2.4, m.z + 1.4]) && d > 26) continue;
     if (m.look.dog) drawDog(R, m, t); else drawPerson(R, m);
+  }
+  if (s.boxOpen && !s.bag.includes('sneakers')) {
+    const [x,y,z] = spots.shoebox;
+    for (const k of [-1,1]) R.add('sneaker',M.chain(M.move(x+k*0.115,y-0.076,z+0.055), M.scale(1.22)),sim.shoeRow);
   }
   // Arrows, in the air and where they landed.
   for (const a of sim.arrows) {
