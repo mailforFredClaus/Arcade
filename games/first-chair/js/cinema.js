@@ -19,7 +19,7 @@ export class Tape {
 }
 
 // Between two frames. Turns go the short way round, but spins are left alone.
-const PLAIN = ['x', 'y', 'z', 'roll', 'incl', 'plant', 'skew', 'skate', 'sway', 'v', 'tip', 'bank', 'lean', 'crouch', 'spin', 'flip', 'grab'];
+const PLAIN = ['x', 'y', 'z', 'roll', 'incl', 'plant', 'skew', 'skate', 'sway', 'v', 'tip', 'bank', 'lean', 'square', 'crouch', 'spin', 'flip', 'grab'];
 export function between(f, t, from = 0) {
   let i = from;
   while (i < f.length - 2 && f[i + 1].t <= t) i++;

@@ -423,6 +423,7 @@ It's made for a tablet on its side with a keyboard and an S Pen, though thumbs w
 
 **Skiing it well**
 - **Carve.** Hold a turn and the skis bite, the legs go out to the side and the turn tightens as they load up. When they spark gold, swing into the other turn and they fling you out of it: for a moment there's no weight on them, and they come round quickest just then. Linked turns are quicker than drifting straight down, and each one tops up the boost. A tuck is still quickest where it's steep and straight.
+- **Finish the turn.** The shape of your turns sets your speed. Short, shallow ones pump you down the hill; hold one until your skis point right across and it takes the speed off without braking. Let go and the tips fall back down the hill. At speed the skis want a long, wide turn, so start it early.
 - **Slide.** Brake while you turn and the tails swing round, for corners too tight to carve. Brake on its own for a stop.
 - **Pop.** Let go of jump right on the lip of a kicker (a moment late still counts) for the highest jumps. A dark ring shows where you'll come down.
 - **Logs and rails.** Most runs have logs lying down the side, and the terrain parks have steel rails and boxes. Ski up the little ramp, or drop on from above. Steer to turn your skis across, then tap against the way you tip (the bar shows how you're doing). Changing sides is a switch-up, and getting all the way to the end is worth more. Losing your balance ends exactly how you'd expect.
@@ -430,7 +431,9 @@ It's made for a tablet on its side with a keyboard and an S Pen, though thumbs w
 - **Tricks.** Let go of a spin or a flip and it's brought round for you if you've started it properly. Land with your hands off and you've stomped it: more points, and it throws you on down the hill. Still spinning or grabbing when you touch down only just counts, and costs some speed. To go into a jump already spinning, hold a turn as you load it.
 - **Chains.** Each trick is worth more than the last, for as long as the chain lasts. Carving keeps it alive from one kicker to the next.
 - **Catch fire.** Get the boost to the top with a chain of three going and your skis light. While they burn the boost costs nothing and every trick counts for half as much again. Keep landing tricks to keep it lit; a fall puts it out.
-- Moguls slow you if you run straight at them, so turn.
+- Moguls slow you if you run straight at them, so turn. You'll hear and feel each one in the knees.
+- The snow is different everywhere: groomers hiss and rattle, powder is quiet and deep, and throws up a wall of snow behind each turn.
+- Playing by pen or touch, the tablet hums in your hand as the edges bite, if it can (turn that off with **Vibration** in Settings).
 
 The game teaches these one at a time as you ski, and lists them under **Moves** when you pause.
 

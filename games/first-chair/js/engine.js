@@ -20,6 +20,7 @@ import { Body, PELVIS } from './ragdoll.js';
 
 export const DT = 1 / 120;
 const PULL = 1.32;             // the hill pulls harder than a real one: it's an arcade
+const HOLD = 25;                // the hardest an edge can push you round, m/s²: two and a half g
 const G = 9.8, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -77,9 +78,9 @@ export class Run {
     this.vspin = 0; this.vflip = 0; this.back = false; this.load = 0; this.wasJump = false;
     this.grabbing = 0; this.grabs = 0; this.grabT = 0; this.down = 0; this.speed = 0; this.crouch = 0; this.slide = 0; this.boosting = 0;
     this.edge = 0; this.coil = 0; this.coilSide = 0; this.over = 0; this.snap = 0;       // the carve
-    this.links = 0; this.linkT = 0; this.linkSide = 0;
+    this.links = 0; this.linkT = 0; this.linkSide = 0; this.across = false;
     this.skid = 0; this.skidT = 0; this.skew = 0; this.side = 1;
-    this.knees = 0; this.kneeV = 0; this.rise = 0; this.wobble = 0; this.light = 0;
+    this.knees = 0; this.kneeV = 0; this.kneeV0 = 0; this.rise = 0; this.wobble = 0; this.light = 0;
     this.body = null; this.lying = false; this.fallT = 0;
     this.rail = null; this.tip = 0; this.offRail = 0;
     this.stale = false; this.hang = 0; this.tricky = false; this.popped = false;
@@ -115,7 +116,10 @@ export class Run {
 
     // Swinging from one turn to the other is quicker than starting one.
     const steer = c.steer * (this.wobble > 0 ? .55 : 1), turn = Math.abs(steer);
-    this.lean += (steer - this.lean) * Math.min(1, DT * (steer * this.lean < 0 ? 12 + 5 * Math.min(1, this.light * 6) : 8));
+    // It's a body that has to get from one side of the skis to the other, not a
+    // wheel: it goes at once, but it takes its time, and longer at speed.
+    const tips = clamp(6.4 - v * .085, 3.4, 6.4) * (1 + .45 * Math.min(1, this.light * 6));
+    this.lean += clamp((steer - this.lean) * 9, -tips, tips) * DT;
     const lean = Math.abs(this.lean);
     // Brake into a turn and the tails break away.
     const sliding = c.brake > .25 && turn > .3 && v > 6;
@@ -125,15 +129,19 @@ export class Run {
     const bite = clamp((lean - .25) / .5, 0, 1) * (1 - this.skid) * (1 - c.brake * .7) * (.72 + .28 * groom) * Math.min(1, v / 6);
     this.edge += (bite - this.edge) * Math.min(1, DT * (bite > this.edge ? 5.5 : 12));
 
-    // The skis turn quicker the slower you go.
-    const quick = 2.5 / (1 + v / 15) + .42;
-    this.h += this.lean * quick * (.92 + .30 * this.edge + .85 * this.skid + .2 * c.brake) * DT;
-    // Let go, and the tips drift round towards the bottom of the hill.
-    const steep = Math.hypot(g[0], g[1]);
-    if (Math.abs(c.steer) < .08 && steep > .04) {
-      const off = wrap(Math.atan2(-g[0], -g[1]) - this.h);
-      this.h += clamp(off, -1, 1) * Math.min(.55, steep * 1.5) * DT;
-    }
+    // The skis turn quicker the slower you go, and never harder than the snow
+    // can hold: the edges have to bite before the turn tightens, and at speed
+    // that makes it a long one. Sliding the tails round is under no such rule.
+    const steep = Math.hypot(g[0], g[1]), off = wrap(Math.atan2(-g[0], -g[1]) - this.h), quick = 2.5 / (1 + v / 15) + .42;
+    let round = Math.min(quick * (.92 + .30 * this.edge), HOLD * (.56 + .44 * this.edge) * (.84 + .16 * groom) / Math.max(4, v));
+    // Across the hill the turn is finished. It goes on round only if you insist.
+    if (this.lean * off < 0) round *= 1 - .8 * clamp((Math.abs(off) - 1.05) / .75, 0, 1) * clamp((steep - .05) / .1, 0, 1) * clamp((v - 5) / 4, 0, 1);
+    // Carved all the way across: that's how you lose speed without braking.
+    if (Math.abs(off) < .8) this.across = false;
+    else if (!this.across && this.lean * off < 0 && Math.abs(off) > 1.15 && this.edge > .5 && v > 8 && steep > .1) { this.across = true; this.say('across'); }
+    this.h += this.lean * (round + quick * (.85 * this.skid + .2 * c.brake)) * DT;
+    // Let go, and the tips fall away towards the bottom of the hill.
+    if (Math.abs(c.steer) < .08 && steep > .04) this.h += clamp(off, -1, 1) * Math.min(.85, steep * 2.4) * (1 - Math.min(1, lean)) * DT;
 
     if (Math.abs(c.steer) < .6) this.lure(v);
 
@@ -257,7 +265,11 @@ export class Run {
   // The legs give with the ground, so the head doesn't have to.
   bend(push) {
     this.kneeV += (clamp(push, -60, 60) * 3.6 - this.knees * 170 - this.kneeV * 17) * DT;
+    const was = this.kneeV0;
     this.knees = clamp(this.knees + this.kneeV * DT, -.45, .9);
+    // As deep as they go for this one: that's a bump you felt.
+    if (was > 0 && this.kneeV <= 0 && this.knees > .1 && this.speed > 4 && !this.rail) this.say('bump', { k: Math.min(1, this.knees / .5) });
+    this.kneeV0 = this.kneeV;
   }
 
   pop(nx, ny, nz, lip) {

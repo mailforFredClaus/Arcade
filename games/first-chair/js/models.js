@@ -281,7 +281,7 @@ export function drawSkier(st, p, look, size = 1.13, plain = false) {
 
   const H = sit ? .52 : lerp(.90, .52, cr) - far * .04, tuck = grab * .3, bend = sit ? -.06 : lerp(.40, 1.28, Math.max(0, cr)) + grab * .5 - (p.brake || 0) * .12;
   const hips = [Math.sin(over) * H, sit ? H : Math.cos(over) * H + tuck, sit ? -.12 : lerp(-.10, -.30, Math.max(0, cr))];
-  const T = M.mul(M.place(hips[0], hips[1], hips[2], -lean * .22 - (p.skew || 0) * .75, bend, -over * .38 + (p.sway || 0)), M.place(0, .12, 0));
+  const T = M.mul(M.place(hips[0], hips[1], hips[2], -lean * .1 - (p.skew || 0) * .75 + (p.square || 0), bend, -over * .38 + (p.sway || 0)), M.place(0, .12, 0));
   const feet = [-1, 1].map((k) => sit ? [k * .12, .02, .42] : [k * (lerp(.15, .22, wedge) + Math.max(0, -k * push) * .3), grab * .34 + Math.max(0, -k * push) * .1, k * Math.sign(over) * Math.min(.16, far * .2) + grab * .02 - Math.max(0, -k * push) * .22]);
   [-1, 1].forEach((k, i) => {
     const f = feet[i], edge = -over * .95 - k * wedge * .25, yaw = -k * wedge * .32 + k * sk * .3, cross = grab * k * .16;
@@ -292,6 +292,7 @@ export function drawSkier(st, p, look, size = 1.13, plain = false) {
     const knee = joint(hip, ankle, .44, .45, sit ? [0, 1, 1] : [k * -.05 + Math.sin(over) * .5, .1, 1]);
     if (!p.eyes) rod(st, B, hip, knee, .088, pants, 'rod' + Z);
     rod(st, B, knee, ankle, .064, pants, 'shin' + Z);
+    if (p.eyes) st.put('ball' + Z, M.mul(B, M.place(knee[0], knee[1], knee[2], 0, 0, 0, .082, .082, .082)), pants);
   });
   if (!p.eyes) st.put('ball' + Z, M.mul(B, M.place(hips[0], hips[1], hips[2], 0, bend * .4, -over * .7, .165, .15, .135)), pants);
   const C = M.mul(B, T);
@@ -334,7 +335,7 @@ export function drawSkier(st, p, look, size = 1.13, plain = false) {
       }
     });
   }
-  const hd = M.mul(p.eyes ? M.mul(own, T) : C, M.place(0, .575, .02, lean * .3 + (p.skew || 0) * .3 + (p.look || 0), -bend * .86, over * .34 - (p.sway || 0) * .6, .63));
+  const hd = M.mul(p.eyes ? M.mul(own, T) : C, M.place(0, .575, .02, lean * .12 + (p.skew || 0) * .3 + (p.square || 0) * .5 + (p.look || 0), -bend * .86, over * .34 - (p.sway || 0) * .6, .63));
   if (p.eyes) return hd;          // seen from inside it
   st.put('head' + Z, hd, null);
   st.put('lens' + Z, hd, col(look.lens || '#ffb02e'), .12);

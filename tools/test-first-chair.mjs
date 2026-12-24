@@ -110,9 +110,32 @@ function moves() {
   let side = 1;
   const plain = down(() => {}), turns = down((q, k) => { if (q.h * side > .62) side = -side; k.steer = side; });
   if (turns.z < plain.z) bad.push(`linked turns got ${turns.z | 0} m down, going straight ${plain.z | 0} m`);
-  if (turns.links < 15 || turns.stoke < .9) bad.push(`linked turns: ${turns.links} counted, boost at ${turns.stoke.toFixed(2)}`);
+  if (turns.links < 12 || turns.stoke < .9) bad.push(`linked turns: ${turns.links} counted, boost at ${turns.stoke.toFixed(2)}`);
   if (down((q, k) => { k.tuck = 1; }).z < plain.z) bad.push('a tuck is no quicker');
   const round = (brake) => { const q = new Run(hill(.15), { x: 0, z: 0 }), k = blank(); q.vz = 18; k.steer = 1; k.brake = brake; for (let i = 0; i < 400 && q.h < 1.57; i++) q.step(k); return q; };
+  // It has to feel like skis: a hard turn at speed pulls two or three g, not five;
+  // getting from one edge to the other takes a moment; a turn held on to finishes
+  // across the hill and doesn't spin you round; and let go, you run back down it.
+  {
+    const q = new Run(hill(.3), { x: 0, z: 0 }), k = blank(); q.vz = 22; q.vy = -6.6; k.steer = 1;
+    let g = 0, was = 0, swap = 0;
+    for (let i = 0; i < 180; i++) { q.step(k); const d = Math.atan2(q.vx, q.vz); if (i > 20) g = Math.max(g, Math.abs(d - was) * 120 * q.speed / 9.8); was = d; }
+    if (g < 1.7 || g > 3.2) bad.push(`a hard turn pulls ${g.toFixed(1)} g`);
+    if (q.h < 1.1 || q.h > 2.1) bad.push(`a turn held for a second and a half ends up at ${(q.h * 57.3).toFixed(0)} degrees`);
+    const on = new Run(hill(.3), { x: 0, z: 0 }); on.vz = 18; on.vy = -5.4; k.steer = 1; for (let i = 0; i < 60; i++) on.step(k);
+    k.steer = -1; while (on.lean > -.8 && swap < 2) { on.step(k); swap += 1 / 120; }
+    if (swap < .22 || swap > .55) bad.push(`edge to edge in ${swap.toFixed(2)} s`);
+    if (!q.events.some((e) => e.type === 'across')) bad.push('a finished turn went unnoticed');
+    k.steer = 0; for (let i = 0; i < 360; i++) q.step(k);
+    if (Math.abs(q.h) > .5) bad.push('let go, and the skis don\'t run down the hill');
+  }
+  // Short turns pump you along, and finished ones hold you back.
+  const pace = (to) => { let s = 1, sum = 0, n = 0; down((q, k) => { if (q.h * s > to) s = -s; k.steer = s; if (q.t > 12) { sum += q.speed; n++; } }, 28); return sum / n; };
+  const short = pace(.5), full = pace(1.45);
+  if (!(full < short * .82)) bad.push(`finishing the turns only slows you from ${short.toFixed(0)} to ${full.toFixed(0)} m/s`);
+  // Moguls knock at the knees; a groomer doesn't.
+  const knocks = (n) => { const c = makeCourse(m, m.named.get(n).main.p, { id: n, name: n, level: 2, half: 14 }), q = new Run(m, { x: c.p[0][0], z: c.p[0][1], course: c }), h = blank(); q.rails = false; while (!c.done && q.t < 90) { pilot(q, h, .5); q.step(h); } return q.events.filter((e) => e.type === 'bump').length / q.t; };
+  if (knocks('Topridge') < .9 || knocks('Sagamore') > .4) bad.push('moguls that can\'t be felt');
   const slid = round(1), carved = round(0);
   if (!(slid.z < carved.z * .8 && slid.speed > 5)) bad.push(`a slide takes ${slid.z.toFixed(0)} m to turn at ${slid.speed.toFixed(0)} m/s, a carve ${carved.z.toFixed(0)} m`);
   // Off every kicker with a tuck held all the way: no accidental flips. A jump
@@ -175,7 +198,7 @@ function moves() {
   bowl.others.forEach((n, i) => Object.assign(n, { off: false, t, at: 12 * 6 + 5 + i * 2, v: 3, wide: 0, side: 0, beat: 1, ph: 0, down: 0 }));
   const pins = [...bowl.others]; let over = 0;
   for (let i = 0; i < 120 * 12; i++) { bowl.step(blank()); over = Math.max(over, pins.filter((n) => n.body).length); }
-  if (!(bowl.down > 0) || over < 2) bad.push(`${over} of three people knocked over`);
+  if (!bowl.fell || over < 2) bad.push(`${over} of three people knocked over`);
   if (pins.some((n) => n.body || n.down || !Number.isFinite(n.x + n.y + n.z))) bad.push('somebody never got back up');
   // Watching a jump again: the cameras stand on the snow, not in it, one always
   // has the picture, and you're never on top of it.

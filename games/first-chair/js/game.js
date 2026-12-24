@@ -19,7 +19,7 @@ import { STATES, PINS } from './usa.js';
 import { goalsFor, sayGoal, didGoal } from './goals.js';
 import { Tape, between, direct, shoot, recorder } from './cinema.js';
 import { conditions, skyOf, timeOf, sayWeather } from './weather.js';
-import { rush, hush, music, thud, crack, voice, slideOn, heat } from './sound.js';
+import { rush, press, tick, pat, hush, music, thud, crack, voice, slideOn, heat } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), lerp = (a, b, k) => a + (b - a) * k;
@@ -654,6 +654,7 @@ const how = (keys, penWay, touchWay) => ({ keys, pen: penWay, touch: touchWay ||
 const MOVES = [
   { id: 'carve', name: 'Carve', say: () => 'Hold a turn until your skis spark gold, then swing the other way', why: 'It flings you out faster', did: (e) => e.type === 'carve' && e.links > 1 && e.k > .7 },
   { id: 'link', name: 'Link five turns', say: () => 'Turn, spark, turn, spark: keep them coming', why: 'Every turn tops up your boost', did: (e) => e.type === 'carve' && e.links >= 5 },
+  { id: 'across', name: 'Finish the turn', say: () => 'Going too fast? Hold a turn until your skis point right across the hill', why: 'Round turns slow you down, short ones speed you up', did: (e) => e.type === 'across' },
   { id: 'slash', name: 'Slide', say: () => `Tight corner? ${how('Hold <b>↓</b> while you turn', 'Steer with the pen low on the screen', 'Pull the stick down and to one side')}`, why: 'The tails swing round and you keep going', did: (e) => e.type === 'slash' },
   { id: 'pop', name: 'Perfect pop', say: () => `Riding at a kicker, ${how('hold <b>Space</b>, and let go', 'press, and lift', 'hold <b>Jump</b>, and let go')} right on the lip`, why: 'The highest jumps start there', did: (e) => e.type === 'pop' && e.lip },
   { id: 'stomp', name: 'Stomp a trick', say: () => `In the air, ${how('<b>← →</b> spins and <b>↑ ↓</b> flips', 'press and drag to spin or flip', 'the stick spins and flips')}. Let go before you land`, why: 'A clean landing speeds you up', did: (e) => e.type === 'trick' && e.clean && !/^(Big|Huge) air/.test(e.name) && !e.turns },
@@ -692,8 +693,11 @@ function movesCard() {
 }
 
 // A tap on the hand from the tablet: longer for harder.
+let humAt = 0;
 function buzz(n) {
   if (!settings.haptics || hand === 'keys' || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return;
+  const long = Array.isArray(n) ? n.reduce((a, b) => a + b, 0) : n;
+  humAt = Math.max(humAt, performance.now() + long + 60);
   try { navigator.vibrate?.(n); } catch { /* not every tablet can */ }
 }
 let flashT = 0;
@@ -781,7 +785,8 @@ function happen(e) {
     case 'air': kick = 0; break;
     case 'pop': sfx('hop'); buzz(e.lip ? 22 : 10); if (e.lip) { flash('Perfect pop'); sfx('pop', 0, .7); kick = 1; } break;
     case 'loaded': sfx('write', 0, .7); buzz(6); break;
-    case 'carve': sfx('whoosh', 0, .3 + e.k * .45, e.side * .5); buzz(8 + e.k * 14); kick = Math.max(kick, e.k); fling(e.side, 8 + e.k * 16, e.k >= 1); pose.up = .5 + e.k * .5; pose.plant = -e.side; break;
+    case 'carve': sfx('whoosh', 0, .3 + e.k * .45, e.side * .5); buzz(8 + e.k * 14); kick = Math.max(kick, e.k); fling(e.side, 5 + e.k * 9, e.k >= 1); tick(e.side); pose.up = .5 + e.k * .5; pose.plant = -e.side; break;
+    case 'bump': pat(e.k, 1 - mtn.surface(run.x, run.z, 0)); if (e.k > .3) buzz(4 + e.k * 14); break;
     case 'slash': sfx('swap'); buzz(18); break;
     case 'land': if (e.air > .35) { sfx('foot'); buzz(e.loose ? [20, 40, 20] : Math.min(40, 8 + e.hard * 2)); shake = Math.min(.5, e.hard / 24) * (e.clean ? .6 : 1); puff(run.x, run.y, run.z, 8 + e.hard * 2, 3); if (e.clean && e.air > .6) { kick = 1; sfx('bump', 0, .5); ring(16); } } break;
     case 'trick': call(e.name + (e.clean ? '!' : ''), `${e.rail ? (e.clean ? 'All the way  ' : '') : e.clean ? 'Stomped it  ' : e.loose ? 'Just about  ' : ''}+${e.pts.toLocaleString()}${e.chain > 1 ? `  chain ×${(1 + (e.chain - 1) * .25).toFixed(2).replace(/0$/, '')}` : ''}`); sfx('match', e.chain); if (e.pts >= 1500) stamp('trick'); break;
@@ -1225,7 +1230,7 @@ function replay(r, dt, t) {
   const s = 1 - Math.exp(-dt * 20); R.at = [lerp(R.at[0], x, s), lerp(R.at[1], y, s), lerp(R.at[2], z, s)];
   strangers(r, R.eye, t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
-  rush(0, 0, true, false);
+  hush();
   readout(r, dt);
   corner({ x: r.x, z: r.z, h: r.h, on: mtn.trailAt(r.x, r.z)?.name, lift: nearLift() });
   const far = Math.hypot(R.at[0] - R.eye[0], R.at[2] - R.eye[2]), portrait = innerHeight > innerWidth;
@@ -1346,10 +1351,19 @@ function skierPose(r, k = 1, t = 0) {
   const want = air ? r.lean * .3 : clamp(Math.atan(r.speed * p.rate / 13) * .86 * (1 - r.skid * .5) + r.lean * .1 + r.skid * Math.sign(r.lean) * .42 * clamp(r.speed / 9, 0, 1), -1, 1);
   p.incl += (want - p.incl) * (1 - Math.exp(-gap * 11));
   p.up *= Math.exp(-gap * 5); p.plant *= Math.exp(-gap * 6.5);
+  // Skis go across the hill, shoulders go on facing down it.
+  const steepAt = Math.hypot(g[0], g[1]), square = air || q || r.speed < 4 ? 0 : clamp(wrap(Math.atan2(-g[0], -g[1]) - r.h), -1.2, 1.2) * .52 * clamp(steepAt / .16, 0, 1) * clamp((r.speed - 4) / 6, 0, 1) * (1 - ctl.tuck * .7);
+  p.square += (square - p.square) * (1 - Math.exp(-gap * 7));
+  // How hard the turn is pressing you into the snow, in g.
+  p.g += ((air ? 0 : r.speed * Math.abs(p.rate) / 9.8) - p.g) * (1 - Math.exp(-gap * 9));
   const flex = air ? 0 : .16 + Math.abs(p.incl) * .30 + r.edge * .1 - p.up * .34;
-  return { x, y: y - .02 + (q ? .02 : 0), z, roll: q ? -r.tip * .55 || .001 : 0, along: q ? Math.atan2(q.r.sx, q.r.sz) : 0, arms: q ? 1 : 0, incl: q ? r.tip * .25 : p.incl, plant: p.plant, h: r.h + r.skew, skew: r.skew, skate: p.skate, sway, v: r.speed, tip: p.tip, bank: p.bank * (q ? 1 : 1 - Math.min(.7, Math.abs(r.lean))), lean: q ? 0 : clamp(r.lean * (1 + .3 * r.edge) + r.skew * .3, -1.3, 1.3), crouch: Math.max(r.crouch, flex * (1 - r.crouch) + r.crouch) + r.knees * .7, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 4 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
+  // In soft snow the skis go under, deepest where the turn is hardest, and come
+  // up for air in between.
+  const deep = air || q ? 0 : (1 - mtn.surface(x, z, 0)) * clamp(r.speed / 5, .4, 1);
+  p.sunk += (deep * (.09 + .13 * clamp(p.g / 2, 0, 1) - .07 * p.up) - p.sunk) * (1 - Math.exp(-gap * 8));
+  return { x, y: y - .02 - p.sunk + (q ? .02 : 0), z, roll: q ? -r.tip * .55 || .001 : 0, along: q ? Math.atan2(q.r.sx, q.r.sz) : 0, arms: q ? 1 : 0, square: p.square, incl: q ? r.tip * .25 : p.incl, plant: p.plant, h: r.h + r.skew, skew: r.skew, skate: p.skate, sway, v: r.speed, tip: p.tip, bank: p.bank * (q ? 1 : 1 - Math.min(.7, Math.abs(r.lean))), lean: q ? 0 : clamp(r.lean * (1 + .3 * r.edge) + r.skew * .3, -1.3, 1.3), crouch: Math.max(r.crouch, flex * (1 - r.crouch) + r.crouch) + r.knees * .7, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 4 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
 }
-const pose = { tip: 0, bank: 0, skate: 0, incl: 0, rate: 0, was: 0, up: 0, plant: 0 };
+const pose = { tip: 0, bank: 0, skate: 0, square: 0, g: 0, sunk: 0, incl: 0, rate: 0, was: 0, up: 0, plant: 0 };
 
 function rideFrame(dt, t) {
   if (cine) return cineFrame(dt, t);
@@ -1393,9 +1407,15 @@ function rideFrame(dt, t) {
   // Alight: flames off the tails of the skis.
   if (!paused && r.fire > 0 && r.down <= 0) for (let i = Math.random(); i < Math.min(6, dt * 60) * 1.7 && bits.length < 560; i++) { const u = Math.random(), k = Math.random() < .5 ? -.17 : .17, hx = Math.sin(r.h + r.skew), hz = Math.cos(r.h + r.skew), b = .3 + Math.random() * .7; bits.push({ x: p.x - hx * b + hz * k, y: p.y + .06, z: p.z - hz * b - hx * k, vx: r.vx * .72 + (Math.random() - .5), vy: r.vy * .6 + 1 + Math.random() * 1.8, vz: r.vz * .72 + (Math.random() - .5), t: 0, life: .22 + Math.random() * .32, r: .1 + Math.random() * .15, k: 4, c: u < .3 ? FLAME[0] : u < .7 ? FLAME[1] : FLAME[2] }); }
   if (!paused && !r.air && !r.rail && r.down <= 0) {
-    const soft = 1 - mtn.surface(r.x, r.z, 0), beat = Math.min(6, dt * 60), n = beat * Math.min(9, r.slide * .4 + r.edge * r.speed * .13 + soft * r.speed * .06 * (1 + Math.abs(r.lean) * 2) + Math.abs(r.skew) * r.speed * .5), wall = r.skid > .4 || ctl.brake > .3 ? 1 : 0;
+    const soft = 1 - mtn.surface(r.x, r.z, 0), v0 = r.speed, fx0 = Math.sin(r.h + r.skew), fz0 = Math.cos(r.h + r.skew), beat = Math.min(6, dt * 60), n = .6 * beat * Math.min(9, r.slide * .4 + r.edge * r.speed * .13 + soft * r.speed * .06 * (1 + Math.abs(r.lean) * 2) + Math.abs(r.skew) * r.speed * .5), wall = r.skid > .4 || ctl.brake > .3 ? 1 : 0;
     // Fully loaded, the edges spark: now's the time to let go.
     if (r.coil >= 1) for (let i = Math.random(); i < 2.5 * beat && bits.length < 420; i++) bits.push({ x: p.x + (Math.random() - .5) * .5, y: p.y + .08, z: p.z + (Math.random() - .5) * .5, vx: r.vx * .7 + (Math.random() - .5) * 3, vy: .8 + Math.random() * 2, vz: r.vz * .7 + (Math.random() - .5) * 3, t: 0, life: .3 + Math.random() * .25, r: .07 + Math.random() * .06, k: 4, c: SPARK });
+    // A sheet of snow off the outside ski, out and up, as hard as the turn is.
+    const out = pose.incl >= 0 ? -1 : 1, hard = clamp((pose.g - .7) / 1.6, 0, 1.2) + r.skid * .9 * clamp(v0 / 14, 0, 1);
+    if (hard > .05) for (let i = Math.random(); i < beat * hard * (9 + soft * 9) && bits.length < 680; i++) {
+      const u = Math.random(), s = (2.2 + v0 * .17) * (.35 + u * .9), back = -.5 + Math.random() * 1.1, big = soft > .5 && i % 3 < 1;
+      bits.push({ x: p.x + fz0 * out * .28 + fx0 * back, y: p.y + .05 + pose.sunk, z: p.z - fx0 * out * .28 + fz0 * back, vx: r.vx * .34 + fz0 * out * s, vy: (.7 + u * 2.1) * (.6 + hard * .7) * (1 + soft * .5), vz: r.vz * .34 - fx0 * out * s, t: 0, life: .3 + Math.random() * .42 + soft * .2, r: big ? .16 + Math.random() * .22 : .03 + Math.random() * .075, k: big ? 0 : 1, c: big ? SPRAY : GRAIN });
+    }
     // Fine bright grains flung off the edges, and the cloud they leave behind.
     for (let i = Math.random(); i < n * 1.4 && bits.length < 620; i++) { const o = r.lean >= 0 ? -1 : 1, s = (.6 + Math.random()) * (1 + r.speed * .13), f = .12 + Math.random() * .3; bits.push({ x: p.x + (Math.random() - .5) * .7, y: p.y + .06, z: p.z + (Math.random() - .5) * .7, vx: r.vx * f + Math.cos(r.h) * o * s * 1.7, vy: .8 + Math.random() * (1.3 + r.speed * .1) * (1 + wall * .7), vz: r.vz * f - Math.sin(r.h) * o * s * 1.7, t: 0, life: .3 + Math.random() * .45, r: .022 + Math.random() * .035, k: 1, c: GRAIN }); }
     for (let i = Math.random(); i < n && bits.length < 560; i++) { const o = r.lean >= 0 ? -1 : 1, s = 1 + r.speed * .1; bits.push({ x: p.x + (Math.random() - .5) * .6, y: p.y + .1, z: p.z + (Math.random() - .5) * .6, vx: r.vx * .45 + Math.cos(r.h) * o * s * Math.random() * 2, vy: .6 + Math.random() * (1 + r.speed * .07) * (1 + soft * .6 + Math.abs(r.skew)), vz: r.vz * .45 - Math.sin(r.h) * o * s * Math.random() * 2, t: 0, life: .35 + Math.random() * .6, r: .12 + Math.random() * .3, k: 0, c: SPRAY }); }
@@ -1409,22 +1429,34 @@ function rideFrame(dt, t) {
   const settle = (k) => 1 - Math.exp(-dt * k);
   cam.roll += ((r.air ? 0 : clamp(pose.incl, -1, 1) * .17) - cam.roll) * settle(5);
   // It swings wide of the turn, so you look across the skier and into it.
-  cam.side += ((r.air ? 0 : -pose.incl * (.7 + v * .035)) - cam.side) * settle(3.2);
+  cam.side += ((r.air ? 0 : -pose.incl * (.3 + v * .012)) - cam.side) * settle(3.2);
   cam.far += ((r.air ? Math.min(3, r.hang) * .8 : 0) - cam.far) * settle(r.air ? 2 : 3.5);
   cam.dip += ((r.air ? 0 : r.knees) - cam.dip) * settle(12);
-  cam.a += wrap(go - cam.a) * (1 - Math.exp(-dt * (r.air ? 1.2 : r.down > 0 ? 1.6 : r.skid > .3 ? 2.6 : 4.2)));
+  // It looks down the hill, not down the skis: you swing from side to side in
+  // front of it, and only a long way across brings it round after you.
+  const mg = mtn.slope(p.x, p.z, [0, 0]), fall = Math.atan2(-mg[0], -mg[1]), swing = r.air || r.rail || r.down > 0 || v < 5 ? 0 : clamp((v - 5) / 5, 0, 1), lean2 = go + clamp(wrap(fall - go), -1, 1) * .3 * swing * clamp((Math.hypot(mg[0], mg[1]) - .05) / .12, 0, 1);
+  cam.a += wrap(lean2 - cam.a) * settle(r.air ? 1.2 : r.down > 0 ? 1.6 : lerp(4.2, 1.75, swing));
+  const lag = wrap(go - cam.a), most = lerp(.35, .72, swing);
+  if (r.down <= 0 && !r.air && Math.abs(lag) > most) cam.a = go - Math.sign(lag) * most;
+  // Pressed down in the belly of a turn, and up again between them.
+  cam.press = (cam.press || 0) + ((r.air ? 0 : clamp(pose.g - .8, -.6, 1.8)) - (cam.press || 0)) * settle(7);
+  // On the tablet the edges hum in your hand, harder and quicker the harder
+  // you're turning. (A bigger knock is left to finish first.)
+  if (!paused && !r.air && !r.rail && r.down <= 0 && pose.g > 1.2 && performance.now() > humAt) { buzz(3 + 6 * clamp(pose.g - 1.2, 0, 1.3)); humAt = performance.now() + 150 - 60 * clamp(pose.g - 1.2, 0, 1); }
   cam.v += (v - cam.v) * (1 - Math.exp(-dt * 3));
   shake *= Math.exp(-dt * 6);
   // Down in the snow with you, and a little to one side.
   const low = cam.low = (cam.low || 0) + ((r.down > 0 ? 1 : 0) - (cam.low || 0)) * settle(3);
-  const portrait = innerHeight > innerWidth, dist = ((portrait ? 9 : 6.6) - low * 2.5) + cam.v * .055 + (r.boosting ? .8 : 0) + cam.far + kick * .5, ca = cam.a + low * .5, sx = Math.sin(ca), sz = Math.cos(ca), ex = p.x - sx * dist + sz * cam.side, ez = p.z - sz * dist - sx * cam.side, gy = mtn.height(ex, ez);
-  const want = Math.max(gy + 1.7 - low * .4, p.y + 2.9 - low * .9 + Math.max(0, gy - p.y) * .55);
+  const portrait = innerHeight > innerWidth, dist = ((portrait ? 7.8 : 5.5) - low * 1.4) + cam.v * .034 + (r.boosting ? .8 : 0) + cam.far + kick * .5, ca = cam.a + low * .5, sx = Math.sin(ca), sz = Math.cos(ca), ex = p.x - sx * dist + sz * cam.side, ez = p.z - sz * dist - sx * cam.side, gy = mtn.height(ex, ez);
+  const want = Math.max(gy + 1.7 - low * .4, p.y + 2.4 - low * .4 + Math.max(0, gy - p.y) * .55);
   cam.y = cam.y === null ? want : cam.y + (want - cam.y) * (1 - Math.exp(-dt * (r.air ? 5 : 9)));
   cam.y = Math.max(cam.y, gy + 1.1);
   // Nothing may come between: over the lip of a kicker, look down past it.
   for (const f of [.25, .45, .65, .85]) { const h = mtn.height(p.x - sx * dist * f, p.z - sz * dist * f) + .35, head = p.y + .8; cam.y = Math.max(cam.y, Math.min(head + (h - head) / f, p.y + 9)); }
-  const ahead = 9 - low * 7.5, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y - cam.dip * .5 + (Math.random() - .5) * shake * .4, ez];
-  const into = -cam.side * .55, at = [p.x + sx * ahead * .6 + sz * into, lerp(p.y + .9, ay + .9, .42), p.z + sz * ahead * .6 - sx * into];
+  const ahead = 9 - low * 7.5, ay = mtn.ground(p.x + sx * ahead, p.z + sz * ahead), eye = [ex + (Math.random() - .5) * shake * .3, cam.y - cam.dip * .5 - cam.press * .2 + (Math.random() - .5) * shake * .4, ez];
+  const into = -cam.side * .55, gx = Math.sin(go), gz = Math.cos(go), far = r.down > 0 ? 0 : .3,
+    // Looking where you're going as well as down the hill.
+    at = [p.x + (sx * (.6 - far) + gx * far) * ahead + sz * into, lerp(p.y + .9, ay + .9, .42), p.z + (sz * (.6 - far) + gz * far) * ahead - sx * into];
   // Hard snow comes up through the legs: a fine shake, more of it sideways on.
   const firm = mtn.surface(p.x, p.z, 0), rattle = r.air || paused ? 0 : clamp((v - 13) / 18, 0, 1) * firm * (.25 + r.edge * .5 + r.skid) * .022;
   eye[1] += Math.sin(t * 71) * rattle; at[1] += Math.sin(t * 83 + 1) * rattle * 1.4;
@@ -1448,13 +1480,14 @@ function rideFrame(dt, t) {
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
 
   rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .3 + r.edge * .25 + r.coil * .3 + Math.abs(r.skew) * .8 + r.slide * .05, 0, 1), r.air || r.rail || r.down > 0, false, firm, clamp(r.skid + r.slide * .09 + (ctl.brake ? .5 : 0), 0, 1));
+  if (!paused) press(r.air || r.rail || r.down > 0 ? 0 : clamp(pose.g / 2.5, 0, 1.2), pose.incl, v, firm); else press(0, 0, 0, 1);
   slideOn(r.rail?.r.kind, r.rail && !paused ? clamp(r.speed / 22, .15, 1) * (.45 + .4 * Math.abs(r.skew)) : 0);
   readout(r, dt);
   corner({ x: p.x, z: p.z, h: go, on: mtn.trailAt(p.x, p.z)?.name, course: r.course?.p, pack: r.rivals, lift: r.course ? null : nearLift() });
   if (own && skull) {
     // Through the goggles: the head stays steadier than the legs do, but a flip is a flip.
     const I = inside || (inside = { a: go, tip: 0, roll: 0 }), slope = r.air ? clamp(-Math.atan2(r.vy, Math.hypot(r.vx, r.vz)), -.3, .9) : -Math.atan((r.vy || 0) / Math.max(4, Math.hypot(r.vx, r.vz)));
-    I.a += wrap(go + pose.incl * .22 - I.a) * settle(r.air ? 3 : 9); I.tip += (slope * .85 + (portrait ? .1 : .2) - I.tip) * settle(7); I.roll += ((r.rail ? r.tip * .45 : pose.incl * .42) - I.roll) * settle(8);
+    I.a += wrap(go + pose.incl * .12 + clamp(wrap(fall - go), -1, 1) * .42 * swing - I.a) * settle(r.air ? 3 : 5.5); I.tip += (slope * .85 + (portrait ? .1 : .2) - I.tip) * settle(7); I.roll += ((r.rail ? r.tip * .45 : pose.incl * .42) - I.roll) * settle(8);
     const e = M.point(skull, 0, .2, .1), Q = M.mul(M.place(0, 0, 0, I.a, I.tip, -I.roll), M.place(0, 0, 0, r.spin, -r.flip)), f = M.point(Q, 0, 0, 1), u = M.point(Q, 0, 1, 0), E = [e[0], e[1] + (eye[1] - cam.y) * .4, e[2]];
     finishFrame({ eye: E, at: [E[0] + f[0] * 12, E[1] + f[1] * 12, E[2] + f[2] * 12], you: null, down: false, up: [u[0], u[1], u[2]], fov: (portrait ? 1.5 : 1.3) + cam.v * .008 + (r.boosting ? .1 : 0) + kick * .04, focus: [p.x + sx * 28, p.y, p.z + sz * 28], lamp: { at: [p.x, p.y + 2.2, p.z], to: aim(Math.sin(r.h), -.26, Math.cos(r.h)) } }, t, dt);
     return;
