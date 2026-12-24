@@ -97,6 +97,38 @@
     </div>
 
     <div class="games">
+      <a class="game game-main" href="games/ithaca/index.html">
+        <div class="thumb" aria-hidden="true" style="background: url(games/ithaca/art/hall.webp) 2% center / cover"></div>
+        <div>
+          <h2>Ithaca</h2>
+          <p>Wake up on the beach as Odysseus. Walk up to your house, find your bow and deal with 108 suitors, or anyone else.</p>
+          <div class="meta"><span class="pill" id="ithacaTurn">New</span><span class="pill gold">Adventure</span></div>
+        </div>
+      </a>
+
+      <a class="game game-main" href="games/first-chair/index.html">
+        <div class="thumb" aria-hidden="true">
+          <svg viewBox="0 0 100 100">
+            <defs><linearGradient id="fcSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4d9be8"/><stop offset="1" stop-color="#d9ecfb"/></linearGradient><clipPath id="fcBox"><rect x="6" y="6" width="88" height="88" rx="18"/></clipPath></defs>
+            <g clip-path="url(#fcBox)">
+              <rect x="6" y="6" width="88" height="88" fill="url(#fcSky)"/>
+              <path d="M0 74 30 34 44 50 62 20 104 78V100H0z" fill="#3f7a63"/>
+              <path d="M62 20 47 44 54 41 58 49 65 40 72 46 79 43z" fill="#fff"/><path d="M30 34 21 46 28 44 33 50 39 44z" fill="#fff"/>
+              <path d="M58 44C50 60 72 66 60 78 52 86 40 88 30 100H104V84C84 84 82 66 66 44z" fill="#f7fbff"/>
+              <g fill="#1d5a47"><path d="M20 56 11 80h18zM35 66 28 84h14zM88 58 80 80h16z"/></g>
+              <path d="M52 92C58 84 68 80 66 71" fill="none" stroke="#a9c3ea" stroke-width="2" stroke-linecap="round"/>
+              <g stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M58 73 77 66" stroke="#ffd23f" stroke-width="2.6"/><path d="M68 68 71 62 66 58" stroke="#14213d" stroke-width="4.4"/><path d="M66 57 71 47" stroke="#ef4d3c" stroke-width="7.4"/><path d="M70 50 77 55" stroke="#ef4d3c" stroke-width="3.4"/></g>
+              <circle cx="74" cy="40" r="4.6" fill="#ffd23f"/><path d="M71 41.500 78 42.500" stroke="#14213d" stroke-width="2.4" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </div>
+        <div>
+          <h2>First Chair</h2>
+          <p>Ski real American resorts, trail by trail, with the keyboard, the S Pen or your thumbs. Made for a tablet.</p>
+          <div class="meta"><span class="pill" id="fcTrails">New</span><span class="pill gold" id="fcGolds">0 medals</span></div>
+        </div>
+      </a>
+
       <div class="game">
       <a class="game-main" href="games/arrow-cube/index.html">
         <div class="thumb" aria-hidden="true">
@@ -550,6 +582,12 @@
     }
     document.getElementById('acStars').textContent = `★ ${stars}`;
 
+    // First Chair: trails skied and medals won, over every resort.
+    const fc = Object.values((store.get('firstchair', null) || {}).res || {});
+    const skied = fc.reduce((t, r) => t + r.trails.length, 0);
+    if (skied) document.getElementById('fcTrails').textContent = `${skied} trail${skied === 1 ? '' : 's'}`;
+    document.getElementById('fcGolds').textContent = `${fc.reduce((t, r) => t + Object.values(r.best).filter((b) => b.m).length, 0)} medals`;
+
     // Water Sort: the level you're on.
     const ws = store.get('watersort', null) || {};
     document.getElementById('wsLevel').textContent = `Level ${(ws.play && ws.play.n) || ws.n || 1}`;
@@ -578,6 +616,9 @@
       cleared += run.solved || 0;
     }
     document.getElementById('msSolved').textContent = `${cleared} cleared`;
+
+    const ithaca = store.get('ithaca', null);
+    if (ithaca?.v === 3) document.getElementById('ithacaTurn').textContent = ithaca.state.ending || ithaca.where || 'New';
 
     // Hexit: the board you're on in each mode, and stars from all of them.
     const hx = store.get('hexit', null) || {};

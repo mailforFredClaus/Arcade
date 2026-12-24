@@ -1,0 +1,242 @@
+// Checks First Chair without a screen: every resort loads and makes sense, and
+// the practice skier races every trail that can be raced.
+//
+//   node tools/test-first-chair.mjs              the four at the front of the queue
+//   node tools/test-first-chair.mjs all          every resort (a few minutes)
+//   node tools/test-first-chair.mjs vail taos    just those
+
+import { readFileSync } from 'node:fs';
+import { inflateRawSync } from 'node:zlib';
+import { cpus } from 'node:os';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { unpack } from '../games/first-chair/js/data.js';
+import { Mountain } from '../games/first-chair/js/mountain.js';
+import { goalsFor, sayGoal, didGoal } from '../games/first-chair/js/goals.js';
+import { Tape, between, direct, shoot } from '../games/first-chair/js/cinema.js';
+import { Run, blank, makeCourse, pilot, trial, medals, raceable } from '../games/first-chair/js/engine.js';
+import { RESORTS } from '../games/first-chair/resorts/index.js';
+
+const PI2 = Math.PI / 2;
+
+const load = (id) => new Mountain(unpack(inflateRawSync(readFileSync(new URL(`../games/first-chair/resorts/${id}.bin`, import.meta.url)))));
+
+function check(id) {
+  const r = RESORTS.find((x) => x.id === id), m = load(id), bad = [], need = (ok, what) => { if (!ok) bad.push(what); };
+  need(m.named.size === r.trails, `${m.named.size} trails, the list says ${r.trails}`);
+  need(m.lines.length === r.lifts, `${m.lines.length} lifts, the list says ${r.lifts}`);
+  for (const t of m.trails) { need(t.p.length > 1 && t.p.every((p) => p.every(Number.isFinite)), `${t.name}: broken line`); }
+  for (const l of m.lines) need(l.rise > -5 && l.towers.every((t) => Number.isFinite(t.y)), `lift ${l.name} rises ${l.rise}`);
+
+  // Every kicker sends you up, and lets you land.
+  let flat = 0, hurt = 0;
+  for (const k of m.kickers) {
+    const q = new Run(m, { x: k.x - k.sx * 4, z: k.z - k.sz * 4, face: Math.atan2(k.sx, k.sz) }), c = blank(), g = m.slope(q.x, q.z, [0, 0]);
+    q.vx = k.sx * 14; q.vz = k.sz * 14; q.vy = q.vx * g[0] + q.vz * g[1];
+    for (let i = 0; i < 480 && !q.down && q.airBest < .7; i++) q.step(c);
+    if (q.airBest < .7) flat++;
+    if (q.fell) hurt++;
+  }
+  need(flat <= m.kickers.length * .05, `${flat} of ${m.kickers.length} kickers give no air`);
+  need(hurt <= m.kickers.length * .05, `${hurt} of ${m.kickers.length} kickers can't be landed`);
+
+  // Every log and rail can be got on to, and ridden to the end by somebody
+  // paying attention.
+  let shy = 0, thrown = 0;
+  for (const r of m.rails) {
+    const q = new Run(m, { x: r.x - r.sx * 12, z: r.z - r.sz * 12, face: Math.atan2(r.sx, r.sz), seed: r.id + 1 }), c = blank(), g = m.slope(q.x, q.z, [0, 0]);
+    q.vx = r.sx * 13; q.vz = r.sz * 13; q.vy = q.vx * g[0] + q.vz * g[1];
+    let on = false;
+    for (let i = 0; i < 720 && !(on && !q.rail) && !(q.down > 0); i++) { c.steer = q.rail && Math.abs(q.tip) > .22 ? -Math.sign(q.tip) : 0; q.step(c); on ||= !!q.rail; }
+    if (!on) shy++; else if (q.down > 0) thrown++;
+  }
+  need(shy <= m.rails.length * .06, `${shy} of ${m.rails.length} rails can't be got on to`);
+  need(thrown <= m.rails.length * .04, `${thrown} of ${m.rails.length} rails can't be ridden`);
+
+  // Ten things to do, every one of them possible, and each ticked off by doing it.
+  const list = goalsFor(m), chores = new Set(list.map((g) => g.id));
+  need(list.length === 10 && chores.size === 10, `${list.length} things to do, ${chores.size} different`);
+  for (const g of list) {
+    const t = g.trail && m.named.get(g.trail), l = g.lift && m.lines.find((q) => q.name === g.lift), say = sayGoal(g, (v) => Math.round(v * 2.237), 'mph');
+    need(!/undefined|NaN/.test(say) && !(g.trail && !t) && !(g.lift && !l) && (t || l || g.id === 'fire' || g.id === 'score'), `a thing to do makes no sense: ${say}`);
+    if (g.id === 'win') need(raceable(t.main), `can't race ${g.trail}`);
+    if (g.id === 'rails') need(m.rails.filter((r) => r.t?.name === g.trail).length >= 2, `not enough to slide on ${g.trail}`);
+    if (g.id === 'cork') need(m.kickers.some((k) => m.trailAt(k.x, k.z)?.name === g.trail), `nothing to jump off on ${g.trail}`);
+    const on = t && { name: g.trail }, base = { on, fell: 0, down: 0, t: 0, speed: 5, fire: 0, score: 0, rank: 1, rivals: [], course: { id: g.trail } }, st = {}, tell = (e, more = {}) => didGoal(g, e, { ...base, ...more }, st), flip = { type: 'trick', name: 'Cork 720' }, slide = { type: 'trick', name: 'Log slide', rail: {}, clean: true };
+    need(!tell({ type: 'tick' }) && !tell({ type: 'trick', name: 'Backflip' }), `${g.id} done by doing nothing`);
+    const done = { steep: () => tell({ type: 'skied', t: on }) && !tell({ type: 'skied', t: on }, { fell: 1 }), trees: () => tell({ type: 'skied', t: on }), win: () => tell({ type: 'finish' }) && !tell({ type: 'finish' }, { rank: 2 }), cork: () => tell(flip) && !didGoal(g, flip, { ...base, on: { name: '?' } }, {}), rails: () => !tell(slide) && tell(slide), turns: () => tell({ type: 'carve', links: 10 }) && !tell({ type: 'carve', links: 9 }), speed: () => tell({ type: 'tick' }, { speed: 25 }), lift: () => tell({ type: 'rode', name: g.lift }), crowd: () => tell({ type: 'fell', fall: { crowd: g.lift, marks: '6.5' } }) && !tell({ type: 'fell', fall: { crowd: g.lift, marks: '5.5' } }), fire: () => !tell({ type: 'fire' }, { t: 4, fire: 9 }) && tell({ type: 'tick' }, { t: 25, fire: 2 }) && !tell({ type: 'tick' }, { t: 25 }), score: () => tell({ type: 'tick' }, { score: 15000 }) }[g.id]();
+    need(done, `${g.id} doesn't tick off when it's done`);
+  }
+
+  let n = 0, falls = 0, missed = 0, gates = 0, slow = 0;
+  const stuck = [];
+  for (const t of m.named.values()) {
+    if (!raceable(t.main)) continue;
+    const c = makeCourse(m, t.main.p, { id: t.name, name: t.name, level: t.level, half: t.main.half }), a = trial(m, c, 1, 400);
+    n++; falls += a.falls; missed += a.missed; gates += c.gates.length;
+    if (!a.ok) stuck.push(t.name);
+    else if (c.long / a.time < 4) slow++;
+    need(Number.isFinite(a.run.x + a.run.y + a.run.z), `${t.name}: fell out of the world`);
+  }
+  need(stuck.length <= n * .03, `can't get down ${stuck.join(', ')}`);
+  need(missed <= gates * .05, `${missed} of ${gates} gates missed`);
+  need(falls <= n * .6, `${falls} falls in ${n} races`);
+  const way = m.topToBottom(), c = makeCourse(m, way.p, { id: 'top', level: 1 }), a = trial(m, c, 1, 1500);
+  need(a.ok, 'top to bottom not finished');
+  return { id, bad, line: `${id.padEnd(11)} ${String(n).padStart(3)} races, ${falls} falls, ${missed}/${gates} gates missed, ${slow} slow${stuck.length ? `, stuck on ${stuck.join(', ')}` : ''}; top to bottom ${(c.long / 1000).toFixed(1)} km in ${Math.round(a.time)} s` };
+}
+
+// The moves themselves, on Gore: a hop, a backflip, a tree, and the yeti.
+function moves() {
+  const bad = [], m = load('gore'), c = blank(), list = (r) => { const e = r.events.map((x) => x); r.events.length = 0; return e; };
+  const t = m.named.get('Sagamore').main, at = (i) => [t.p[i][0], t.p[i][1], Math.atan2(t.p[i + 1][0] - t.p[i][0], t.p[i + 1][1] - t.p[i][1])];
+  const fresh = () => { const [x, z, face] = at(12), r = new Run(m, { x, z, face }); r.vx = Math.sin(face) * 15; r.vz = Math.cos(face) * 15; return r; };
+  let r = fresh();
+  c.jump = true; for (let i = 0; i < 60; i++) r.step(c);
+  c.jump = false; r.step(c);
+  if (!r.air) bad.push('letting go of jump did nothing');
+  c.flip = 1; let seen = [];
+  r.vy += 4;
+  for (let i = 0; i < 500 && r.air; i++) { if (Math.abs(r.flip) > 5.6) c.flip = 0; r.step(c); seen.push(...list(r)); }
+  if (!seen.some((e) => e.type === 'trick' && /Backflip/.test(e.name))) bad.push(`a backflip came to nothing: ${seen.map((e) => e.type)}`);
+  c.flip = 0;
+  // Turning right turns right.
+  r = fresh(); const h = r.h; c.steer = 1; for (let i = 0; i < 60; i++) r.step(c);
+  if (!(r.h - h > .3)) bad.push('steering does not steer');
+  c.steer = 0;
+  // Carving pays: linked turns keep up with standing still on an easy slope,
+  // fill the boost, and count up. A slide gets round a corner a carve can't.
+  const hill = (grade) => { const y = (x, z) => -z * grade, none = new Map(); return { height: y, ground: y, land: y, slope: (x, z, o) => { o[0] = 0; o[1] = -grade; return o; }, surface: (x, z, ch) => (ch ? 0 : 1), treeIn: () => false, trailAt: () => null, outside: () => 0, masts: none, solidNear: none, propsNear: none, homesNear: none, railsNear: new Map(), treatsNear: none, named: none }; };
+  const down = (steer, secs = 20) => { const q = new Run(hill(.15), { x: 0, z: 0 }), k = blank(); q.vz = 8; q.vy = -1.2; for (let i = 0; i < 120 * secs; i++) { steer(q, k); q.step(k); } return q; };
+  let side = 1;
+  const plain = down(() => {}), turns = down((q, k) => { if (q.h * side > .62) side = -side; k.steer = side; });
+  if (turns.z < plain.z) bad.push(`linked turns got ${turns.z | 0} m down, going straight ${plain.z | 0} m`);
+  if (turns.links < 15 || turns.stoke < .9) bad.push(`linked turns: ${turns.links} counted, boost at ${turns.stoke.toFixed(2)}`);
+  if (down((q, k) => { k.tuck = 1; }).z < plain.z) bad.push('a tuck is no quicker');
+  const round = (brake) => { const q = new Run(hill(.15), { x: 0, z: 0 }), k = blank(); q.vz = 18; k.steer = 1; k.brake = brake; for (let i = 0; i < 400 && q.h < 1.57; i++) q.step(k); return q; };
+  const slid = round(1), carved = round(0);
+  if (!(slid.z < carved.z * .8 && slid.speed > 5)) bad.push(`a slide takes ${slid.z.toFixed(0)} m to turn at ${slid.speed.toFixed(0)} m/s, a carve ${carved.z.toFixed(0)} m`);
+  // Off every kicker with a tuck held all the way: no accidental flips. A jump
+  // let go a moment late still pops. Two thirds of a spin is brought round.
+  const jump = (k, set) => { const q = new Run(m, { x: k.x - k.sx * 4, z: k.z - k.sz * 4, face: Math.atan2(k.sx, k.sz) }), o = blank(), g = m.slope(q.x, q.z, [0, 0]); q.vx = k.sx * 14; q.vz = k.sz * 14; q.vy = q.vx * g[0] + q.vz * g[1]; for (let i = 0; i < 600 && !q.down && q.airBest < .5; i++) { Object.assign(o, blank()); set(q, o); q.step(o); } return q; };
+  let flips = 0, late = 0, spun = 0;
+  for (const k of m.kickers) {
+    const tricks = (q) => q.events.filter((e) => e.type === 'trick').map((e) => e.name).join();
+    if (/flip/.test(tricks(jump(k, (q, o) => { if (q.air) o.flip = -1; else o.tuck = 1; })))) flips++;
+    if (jump(k, (q, o) => { o.jump = !q.air || q.airT < .1; }).events.some((e) => e.type === 'pop' && e.lip)) late++;
+    if (/360/.test(tricks(jump(k, (q, o) => { o.steer = q.air && q.airT > .1 && Math.abs(q.spin) < 4.2 ? 1 : 0; })))) spun++;
+  }
+  // Nothing solid stands in the middle of a run, every lift has its queue, and
+  // a SLOW fence goes over once and costs some speed.
+  for (const p of m.props) if (p.r) for (const t of m.trails) if (t.p.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < p.r + 4.5)) { bad.push(`a ${p.kind} in the way on ${t.name}`); break; }
+  if (m.props.filter((p) => p.kind === 'maze').length !== m.lines.filter((l) => l.kind !== 'drag').length) bad.push('a lift with no queue');
+  const fence = m.props.find((p) => p.kind === 'slow');
+  if (fence) {
+    const s = Math.sin(fence.h), c = Math.cos(fence.h), q = new Run(m, { x: fence.x - s * 5, z: fence.z - c * 5, face: fence.h }), o = blank();
+    q.vx = s * 15; q.vz = c * 15; q.vy = q.vx * m.slope(q.x, q.z, [0, 0])[0] + q.vz * m.slope(q.x, q.z, [0, 0])[1];
+    for (let i = 0; i < 90; i++) q.step(o);
+    if (q.events.filter((e) => e.type === 'fence').length !== 1) bad.push('a SLOW fence that stays up');
+  }
+  const n = m.kickers.length;
+  if (flips) bad.push(`${flips} accidental flips from a tuck`);
+  if (late < n * .9) bad.push(`only ${late} of ${n} late pops counted`);
+  if (spun < n * .8) bad.push(`only ${spun} of ${n} spins were brought round to a 360`);
+  // Getting up from a fall is only that, not a hop as well.
+  r = fresh(); r.crash('test'); for (let i = 0; i < 400; i++) r.step(blank());
+  if (list(r).some((e) => e.type === 'pop')) bad.push('hopped while getting up');
+  // Falling over: the body holds together, comes to rest, breaks something on a
+  // tree but not in a gentle flop, and gets up when told. In a race it's quick.
+  const LIMBS = [[0, 1, .505], [1, 2, .27], [5, 7, .26], [9, 11, .44], [11, 13, .45]];
+  const fall = (speed, set = () => {}, long = true) => {
+    const q = fresh(), o = blank(); q.meat = long; q.vx = Math.sin(q.h) * speed; q.vz = Math.cos(q.h) * speed; q.speed = speed;
+    set(q, o);
+    if (!(q.down > 0)) q.crash('Caught an edge');
+    const f = q.body.fall; let odd = 0, i = 0;
+    for (; i < 120 * 18 && !q.lying && q.down > 0; i++) { q.step(o); if (q.body) for (const [a, b, l] of LIMBS) { const p = q.body.p; odd = Math.max(odd, Math.abs(Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]) / l / 1.13 - 1)); } }
+    return { q, o, f, odd, secs: i / 120 };
+  };
+  const o = []; let tree = null;
+  for (let i = 0; i < 40 && !tree; i++) for (let j = 0; j < 40 && !tree; j++) if (m.treeIn(i, j, o)) tree = [o[0], o[1]];
+  const flop1 = fall(4), quick = fall(22), smack = fall(18, (q) => { q.x = tree[0] - 1.1; q.z = tree[1]; q.y = m.height(q.x, q.z); q.h = PI2; q.vx = 18; q.vz = q.vy = 0; q.crash('Hugged a tree', [18, 0, 0]); }), brief = fall(22, () => {}, false);
+  for (const [n, a] of Object.entries({ flop: flop1, tumble: quick, smack, brief })) {
+    if (!(a.odd < .12)) bad.push(`a ${n} stretches the skier by ${(a.odd * 100).toFixed(0)}%`);
+    if (a.secs > 17 || !Number.isFinite(a.q.x + a.q.y + a.q.z)) bad.push(`a ${n} never ends`);
+  }
+  if (flop1.f.bones.length) bad.push('bones broken in a gentle flop');
+  if (smack.f.bones.length < 3 || !smack.q.lying) bad.push(`a tree at 40 mph broke ${smack.f.bones.length} bones`);
+  if (brief.secs > 1.8) bad.push(`a quick fall took ${brief.secs.toFixed(1)} s`);
+  for (let i = 0; i < 240; i++) smack.q.step(blank());
+  if (!smack.q.lying) bad.push('got up without being told');
+  smack.q.step({ ...blank(), jump: true });
+  if (smack.q.down > 0 || !smack.q.clear(smack.q.x, smack.q.z)) bad.push('still down after getting up');
+  const let1 = fresh(); let1.step(blank()); let1.step({ ...blank(), bail: true });
+  if (!(let1.down > 0) || !let1.events.some((e) => e.type === 'crash' && e.chosen)) bad.push('letting go did nothing');
+  // Knock a line of people over: they go flying, and get up and ski on.
+  const [bx, bz, bh] = at(12), bowl = new Run(m, { x: bx, z: bz, face: bh, npcs: 3 }); { bowl.meat = true; bowl.vx = Math.sin(bh) * 20; bowl.vz = Math.cos(bh) * 20; }
+  bowl.others.forEach((n, i) => Object.assign(n, { off: false, t, at: 12 * 6 + 5 + i * 2, v: 3, wide: 0, side: 0, beat: 1, ph: 0, down: 0 }));
+  const pins = [...bowl.others]; let over = 0;
+  for (let i = 0; i < 120 * 12; i++) { bowl.step(blank()); over = Math.max(over, pins.filter((n) => n.body).length); }
+  if (!(bowl.down > 0) || over < 2) bad.push(`${over} of three people knocked over`);
+  if (pins.some((n) => n.body || n.down || !Number.isFinite(n.x + n.y + n.z))) bad.push('somebody never got back up');
+  // Watching a jump again: the cameras stand on the snow, not in it, one always
+  // has the picture, and you're never on top of it.
+  {
+    const k = m.kickers[0], q = new Run(m, { x: k.x - k.sx * 12, z: k.z - k.sz * 12, face: Math.atan2(k.sx, k.sz) }), g = m.slope(q.x, q.z, [0, 0]), tape = new Tape(); q.vx = k.sx * 17; q.vz = k.sz * 17; q.vy = q.vx * g[0] + q.vz * g[1];
+    let a = 0, b = 0;
+    for (let i = 0; i < 1200 && !(b && q.t > b + 1); i++) { q.step(blank()); if (i % 2) tape.add(q.t, { x: q.x, y: q.y, z: q.z, h: q.h, spin: 0, flip: 0 }, false); if (q.air && !a) a = q.t; if (a && !q.air && !b) b = q.t; }
+    const film = direct(m, tape.cut(0, 99), a, b), st = {};
+    if (!(b > a) || film.shots.length < 2) bad.push('nothing to watch again');
+    for (let t = film.from; t < film.to; t += .05) {
+      const { p } = between(tape.f, t), v = shoot(m, film, t, p, st, .05, false), far = Math.hypot(v.eye[0] - p.x, v.eye[1] - p.y - 1, v.eye[2] - p.z);
+      if (v.eye[1] < m.height(v.eye[0], v.eye[2]) + .3 || far < 1.6 || !(v.fov > .2 && v.fov < 1.4)) { bad.push(`bad camera at ${t.toFixed(2)}: ${far.toFixed(1)} m off, ${v.fov}`); break; }
+    }
+  }
+  // A flip with a spin in it has a name of its own.
+  const air = fresh(); air.airT = 1;
+  for (const [half, turns, name] of [[2, 1, 'Cork 720'], [1, 1, 'Rodeo 540'], [-1, -1, 'Misty 540'], [2, 2, 'Double cork 1080'], [3, 0, '540'], [0, 1, 'Backflip']]) { const got = air.named(half, turns, 1).parts.join(' + '); if (got !== name) bad.push(`${name} came out as ${got}`); }
+  // A full tank and a chain of three sets you alight; falling puts you out.
+  const hot = fresh(); hot.stoke = 1; hot.trick('One', 100); hot.trick('Two', 100);
+  if (hot.fire) bad.push('on fire too soon');
+  hot.trick('Three', 100);
+  if (!(hot.fire > 0)) bad.push('a chain of three with a full tank did nothing');
+  hot.step({ ...blank(), boost: true });
+  if (hot.stoke < 1) bad.push('boost isn\'t free on fire');
+  hot.crash('Caught an edge');
+  if (hot.fire) bad.push('still on fire after a fall');
+  // Holding a turn on a rail throws you off it, and hurts.
+  const r0 = m.rails[0], edge = new Run(m, { x: r0.x, z: r0.z, face: Math.atan2(r0.sx, r0.sz) }); edge.vx = r0.sx * 12; edge.vz = r0.sz * 12;
+  for (let i = 0; i < 480 && !(edge.down > 0); i++) edge.step({ ...blank(), steer: edge.rail ? 1 : 0 });
+  if (!(edge.down > 0) || !edge.body.fall.hits) bad.push('nobody falls off a rail');
+  // Rivals: three of them, off with you, all home, and they can be knocked over.
+  const field = makeCourse(m, t.p, { id: 'r', name: 'r', level: t.level, half: t.half }), me = new Run(m, { x: field.p[0][0], z: field.p[0][1], course: field }), hands = blank();
+  me.rails = false; me.against([{ name: 'a', skill: .8 }, { name: 'b', skill: .85 }, { name: 'c', skill: .9 }]);
+  for (let i = 0; i < 120 * 300 && !(field.done && me.rivals.every((q) => q.course.done)); i++) { if (field.done) Object.assign(hands, blank(), { brake: 1 }); else pilot(me, hands, .9); me.step(hands); }
+  if (!field.done || me.rivals.some((q) => !q.course.done)) bad.push('somebody never finished the race');
+  if (!(me.rank >= 1 && me.rank <= 4)) bad.push(`came ${me.rank} out of four`);
+  const foe = me.rivals[0], [ux, uz] = me.forward; me.down = foe.down = 0; me.rail = null; me.air = foe.air = false; foe.hitT = 0; Object.assign(foe, { x: me.x + ux * .8, z: me.z + uz * .8, y: me.y, vx: 0, vz: 0 }); me.vx = ux * 12; me.vz = uz * 12;
+  me.elbows(foe);
+  if (!(foe.down > 0)) bad.push('rivals can\'t be knocked over');
+  // Out of bounds, he comes for you. Standing still, he gets you.
+  let x = 0, z = 0;
+  for (let a = 0; a < 40 && !x; a++) { const u = Math.sin(a) * (m.w - 200), w = Math.cos(a) * (m.d - 200); if (m.outside(u, w) > 260) { x = u; z = w; } }
+  r = new Run(m, { x, z }); seen = []; c.brake = 1;
+  for (let i = 0; i < 120 * 40; i++) { r.step(c); seen.push(...list(r)); }
+  for (const e of ['leaving', 'yeti', 'caught']) if (!seen.some((q) => q.type === e)) bad.push(`out of bounds, but no "${e}"`);
+  return bad;
+}
+
+if (!isMainThread) { parentPort.on('message', (id) => parentPort.postMessage(check(id))); } else {
+  const args = process.argv.slice(2), ids = args[0] === 'all' ? RESORTS.map((r) => r.id) : args.length ? args : ['gore', 'abasin', 'copper', 'eldora'];
+  let wrong = 0;
+  const m = moves();
+  console.log(m.length ? `moves: ${m.join('; ')}` : 'moves ok');
+  wrong += m.length;
+  const queue = [...ids];
+  await Promise.all(Array.from({ length: Math.min(ids.length, Math.max(1, cpus().length - 1)) }, () => new Promise((done, fail) => {
+    const w = new Worker(new URL(import.meta.url)), next = () => { const id = queue.shift(); if (id) w.postMessage(id); else { w.terminate(); done(); } };
+    w.on('message', (r) => { console.log(r.line); for (const b of r.bad) console.log(`    WRONG: ${b}`); wrong += r.bad.length; next(); });
+    w.on('error', fail);
+    next();
+  })));
+  console.log(wrong ? `${wrong} things wrong` : 'All well.');
+  process.exit(wrong ? 1 : 0);
+}

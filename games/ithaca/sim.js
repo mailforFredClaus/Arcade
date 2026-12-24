@@ -1,0 +1,572 @@
+// Ithaca as it happens: Odysseus walking about, everyone else getting on with
+// their evening, arrows in the air, and what follows when one lands. The story
+// itself (who knows, who's angry, how it ends) lives in world.js; this file
+// asks it what things mean and makes people behave accordingly. No screen.
+
+import { YARD, HALL, AXES, START, homes, seats, spots, landmarks, floorAt, ground, push, trace, placeAt, random } from './island.js';
+import { cast, choices, crowd, goal, hostile, alive, slain, isRival, newGame, play, strike, miss, broke, perish } from './world.js';
+import { HIP, LOOKS, POSES, archer, gait, joints, settle, suitorLook } from './people.js';
+
+const G = 9.8, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), TAU = Math.PI * 2;
+const wrap = (a) => a - TAU * Math.round(a / TAU);
+const toward = (a, b, k) => a + wrap(b - a) * k;
+const HP = { penelope: 60, son: 100, ant: 90, eur: 70, amph: 70, nurse: 50, swine: 70, cattle: 90, dog: 40 };
+const ARMS = { fists: [1.15, 5], knife: [1.35, 8], spear: [2.15, 11] }; // reach, and harm done
+const PEACE = ['An oath in Ithaca', 'The price of mercy'];
+export const WAKE = 10.5; // how long it takes to wake up and get to your feet
+
+// How near two lines (a to b, c to d) come, and how far along the first.
+function near(a, b, c, d) {
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - c[0], d[1] - c[1], d[2] - c[2]], w = [a[0] - c[0], a[1] - c[1], a[2] - c[2]];
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const A = dot(u, u), B = dot(u, v), C = dot(v, v) || 1e-9, D = dot(u, w), E = dot(v, w), den = A * C - B * B;
+  let s = den > 1e-9 ? clamp((B * E - C * D) / den, 0, 1) : 0;
+  const t = clamp((B * s + E) / C, 0, 1);
+  s = A > 1e-9 ? clamp((B * t - D) / A, 0, 1) : 0;
+  return [Math.hypot(w[0] + u[0] * s - v[0] * t, w[1] + u[1] * s - v[1] * t, w[2] + u[2] * s - v[2] * t), s];
+}
+
+export class Sim {
+  // tell(what, details) is called whenever there is something to see or hear.
+  constructor(saved = null, tell = () => {}) {
+    this.tell = tell;
+    this.time = 0;
+    this.r = random(20);
+    this.history = [];
+    this.arrows = [];
+    this.men = [];
+    const add = (id, group, look, home) => {
+      const y = home.table !== undefined ? HALL : floorAt(home.x, home.z, (home.z < -5 && home.z > -48 ? HALL : 30) + 0.5) + (id === 'dog' ? 0.19 : 0);
+      this.men.push({ id, group, look, home: { ...home, y }, x: home.x, y, z: home.z, yaw: home.yaw, j: joints(), q: this.r() * 40, who: this.men.length + 1, mode: 'home', pace: 0, stride: 0, wait: 0, cool: 0, swing: 0, hp: 60, flat: false, sitting: home.sit, arms: 'fists', out: 0 });
+    };
+    for (const id of [...Object.keys(cast).filter((c) => homes[c]), 'dog']) add(id, id, LOOKS[id], homes[id]);
+    const r = random(12), n = {};
+    for (const s of seats) { n[s.group] = (n[s.group] || 0) + 1; add(s.group + n[s.group], s.group, suitorLook(s.group, n[s.group], r), s); }
+    this.by = Object.fromEntries(this.men.map((m) => [m.id, m]));
+    this.props = this.men.length + 1; this.owlRow = this.props + 1; this.kingRow = this.props + 2;
+    this.grid();
+    this.load(saved);
+  }
+  // A row of colours for each person: Odysseus first, the odds and ends last.
+  palette() { return [LOOKS.beggar.row, ...this.men.map((m) => m.look.row), LOOKS.props.row, LOOKS.owl.row, LOOKS.king.row]; }
+
+  // Puts everyone where the story says they are. saved: { state, x, z, yaw, wake }.
+  load(saved) {
+    this.state = saved?.state || newGame();
+    const s = saved && Number.isFinite(saved.x) ? saved : START;
+    this.you = { x: s.x, z: s.z, y: 0, vy: 0, yaw: s.yaw || 0, pitch: 0, face: s.yaw || 0, hp: 100, calm: 9, draw: 0, bow: !!saved?.bow && this.armed, aiming: 0, stride: 0, pace: 0, j: joints(), look: LOOKS.beggar, who: 0, hold: null, dead: false, shake: 0, loosed: 0, air: 0 };
+    this.you.y = floorAt(this.you.x, this.you.z, this.you.x > -21 && this.you.x < 35 && this.you.z < 0 && this.you.z > -49 ? HALL + 0.5 : 14);
+    this.wake = saved && saved.wake !== undefined ? saved.wake : saved ? WAKE : 0;
+    if (this.wake < WAKE) { this.you.face = this.you.yaw = START.yaw; settle(this.you.j, POSES.washed(0), 1); }
+    this.arrows = [];
+    this.owl = null; this.battle = 0; this.watchFor = this.state.watch ? 12 : 0; this.leaving = 0; this.over = !!this.state.ending;
+    for (const m of this.men) {
+      Object.assign(m, { x: m.home.x, y: m.home.y, z: m.home.z, yaw: m.home.yaw, mode: 'home', flat: false, dead: false, gone: false, sitting: m.home.sit, hp: HP[m.id] || 60, arms: 'fists', pace: 0, wait: 0, swing: 0, cool: 0, flinch: 0, hold: undefined, pose: null, happy: false });
+      const spot = this.state.dead[m.id];
+      if (spot) this.lay(m, spot === true ? {} : spot);
+      settle(m.j, this.want(m), 1);
+    }
+    if (this.state.met) this.by.athena.gone = true;
+    this.sync(true);
+    this.place = this.state.place;
+    this.settling = 0;
+  }
+  save() { const y = this.you; return { state: this.state, x: +y.x.toFixed(2), z: +y.z.toFixed(2), yaw: +y.yaw.toFixed(3), bow: y.bow, wake: Math.min(WAKE, this.wake) }; }
+  get armed() { return this.state.bag.includes('bow'); }
+  get awake() { return this.wake >= WAKE; }
+  get fighting() { return this.state.foes.length > 0 && !this.over; }
+
+  // ---- the story ----
+
+  remember() {
+    if (this.state.ending) return;
+    const s = this.save();
+    s.wake = WAKE;
+    this.history.push(s);
+    if (this.history.length > 12) this.history.shift();
+  }
+  undo() {
+    const s = this.history.pop();
+    if (!s) return false;
+    this.load(s);
+    this.tell('undo');
+    return true;
+  }
+  // You did something from a menu.
+  act(choice) {
+    this.remember();
+    const had = this.armed;
+    this.set(play(this.state, choice));
+    if (this.state.watch) this.watchFor = 14;
+    if (!had && this.armed) this.you.bow = !this.state.hiddenBow;
+    if (['where', 'lie'].includes(choice.id)) this.leaving = 7;
+    if (choice.id === 'brandish') this.you.bow = true;
+    if (['return', 'rest'].includes(choice.id)) this.you.bow = false;
+  }
+  set(state, quiet = false) {
+    const event = state.log[0], fresh = event !== this.state.log[0];
+    this.state = state;
+    this.sync();
+    if (fresh && !quiet) this.tell('story', event);
+    if (state.ending && !this.over) { this.over = true; this.tell('end', event); }
+  }
+  options(id) { return choices(this.state, id); }
+
+  // Moves people from what they were doing to what the story now has them do.
+  sync(cold = false) {
+    const s = this.state, war = s.foes.includes('suitors');
+    if (war && !this.battle) {
+      this.battle = 0.01;
+      const men = this.men.filter((m) => isRival(m.group) && !m.dead && !this.pledged(m));
+      this.nerve = Math.max(10, Math.ceil(men.length * 0.28)) + slain(s);
+      if (!cold) this.tell('war');
+    }
+    for (const m of this.men) {
+      if (m.dead || m.gone) continue;
+      const mad = m.id !== 'dog' && s.people[m.group] && hostile(s.people[m.group]) && !isKind(s, m.group);
+      let mode = m.mode;
+      if (s.ending && isRival(m.group) && !this.you.dead && (s.broken || PEACE.includes(s.ending))) {
+        // It's over: those who are left kneel, or get up, and then they go home.
+        if (cold) { m.gone = true; continue; }
+        mode = m.mode === 'flee' ? 'flee' : s.broken ? 'yield' : 'flee';
+        if (mode !== m.mode) m.knelt = 0;
+      } else if (s.broken) mode = isRival(m.group) ? 'yield' : 'home';
+      else if (s.foes.includes(m.id)) mode = 'foe';
+      else if (isRival(m.group) && war) mode = this.pledged(m) ? 'flee' : ['foe', 'dread'].includes(m.mode) ? m.mode : 'dread';
+      else if (m.id === 'son' && war) mode = s.people.son.known ? 'ally' : 'alert';
+      else if (m.id === 'penelope' && (war || s.foes.includes('son'))) mode = 'hide';
+      else if (mad && cast[m.group][2] === 'hall') mode = 'alert';
+      else mode = 'home';
+      if (mode !== m.mode) {
+        m.mode = mode;
+        m.wait = cold ? 0 : isRival(m.group) ? 0.2 + this.r() * 1.5 : 0.25;
+        if (m.id === 'son' && (mode === 'foe' || mode === 'ally')) m.arms = 'spear';
+        if (m.id === 'cattle' && mode === 'foe') m.arms = 'knife';
+      }
+    }
+  }
+  pledged(m) { return this.state.pact && (m.group === 'dul' || m.group === 'amph'); }
+
+  // ---- a moment ----
+
+  // input: x, z (sideways and forward, -1 to 1), run, jump, draw (string held), first (person)
+  step(dt, input) {
+    dt = Math.min(dt, 0.05);
+    this.time += dt;
+    if (!this.awake) {
+      this.wake += dt;
+      const w = this.wake, j = this.you.j;
+      settle(j, w < 6.6 ? POSES.washed(this.time) : w < 7.9 ? POSES.fours() : w < 9.1 ? POSES.rise() : POSES.stand(this.time, 0), 1 - Math.exp(-dt * 3.4));
+      if (this.awake) this.tell('awake');
+    } else this.walk(dt, input);
+    if (this.battle && this.state.foes.includes('suitors')) this.direct(dt);
+    if (this.fighting && this.time > (this.flowAt || 0)) { this.flowAt = this.time + 0.3; this.flow(); }
+    for (const m of this.men) if (!m.gone) this.live(m, dt);
+    this.fly(dt);
+    if (this.watchFor > 0 && this.state.watch && (this.watchFor -= dt) <= 0) { this.state = { ...this.state, watch: null }; this.tell('note', 'They turn back from the sea.'); }
+    if (this.leaving > 0 && (this.leaving -= dt) <= 0) this.vanish();
+    if (this.owl && (this.owl.t += dt) > 14) this.owl = null;
+  }
+  vanish() {
+    const a = this.by.athena;
+    if (a.gone) return;
+    a.gone = true;
+    this.owl = { x: a.x, y: a.y + 1.2, z: a.z, t: 0 };
+    this.tell('owl', this.owl);
+  }
+
+  walk(dt, input) {
+    const p = this.you, s = this.state;
+    if (p.dead) { settle(p.j, POSES.dead0(), 1 - Math.exp(-dt * 7)); p.flat = true; return; }
+    const drawing = p.bow && input.draw && p.loosed <= 0;
+    p.loosed -= dt;
+    if (drawing) {
+      if (p.draw === 0) this.tell('creak');
+      p.draw = Math.min(1, p.draw + dt / 0.75);
+      p.aiming = 1.2;
+      if (s.hiddenBow && s.place === 'hall') this.act({ id: 'brandish', label: 'Bring the bow out from under your cloak' });
+    } else if (p.draw > 0) { if (p.draw > 0.22 && p.bow) this.loose(p.draw, input.first); p.draw = 0; }
+    p.aiming = Math.max(0, p.aiming - dt);
+    let mx = input.x, mz = input.z;
+    const l = Math.hypot(mx, mz), top = drawing ? 1.5 : input.run ? 5.4 : 2.7;
+    if (l > 1) { mx /= l; mz /= l; }
+    const sn = Math.sin(p.yaw), cs = Math.cos(p.yaw), wade = p.y < -0.25 ? 0.55 : 1;
+    const vx = (cs * mx + sn * mz) * top * wade, vz = (sn * mx - cs * mz) * top * wade, k = 1 - Math.exp(-dt * (p.air > 0.12 ? 2 : 12));
+    p.vx = (p.vx || 0) + (vx - (p.vx || 0)) * k; p.vz = (p.vz || 0) + (vz - (p.vz || 0)) * k;
+    const x0 = p.x, z0 = p.z, n = Math.ceil((Math.hypot(p.vx, p.vz) * dt) / 0.2) || 1;
+    for (let i = 0; i < n; i++) {
+      const x = p.x, z = p.z, here = ground(x, z);
+      const steep = (a, b) => { const g = ground(a, b), d = Math.hypot(a - x, b - z); return p.y < g + 0.6 && (g - here > d * 1.05 + 0.02 || g < -0.95 && floorAt(a, b, p.y) < -0.95); };
+      const nx = x + (p.vx * dt) / n, nz = z + (p.vz * dt) / n;
+      if (!steep(nx, nz)) { p.x = nx; p.z = nz; } else if (!steep(nx, z)) p.x = nx; else if (!steep(x, nz)) p.z = nz;
+      push(p, 0.32);
+      for (const m of this.men) { // people are solid too, more or less
+        if (m.gone || m.dead || Math.abs(m.x - p.x) > 1 || Math.abs(m.z - p.z) > 1 || m.id === 'dog') continue;
+        const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
+        if (d < 0.5 && d > 1e-4 && Math.abs(m.y - p.y) < 1) { p.x = m.x + (dx / d) * 0.5; p.z = m.z + (dz / d) * 0.5; }
+      }
+      p.x = clamp(p.x, -118, 78); p.z = clamp(p.z, -60, 134);
+      if (ground(p.x, p.z) < -0.95 && floorAt(p.x, p.z, p.y) < -0.95 || p.y + 1.2 < ground(p.x, p.z)) { p.x = x; p.z = z; }
+    }
+    // Falling, landing, jumping.
+    const floor = floorAt(p.x, p.z, p.y);
+    if (p.y > floor + 0.02 && !(p.vy <= 0 && p.y - floor < 0.48 && p.air === 0)) {
+      p.vy -= 17 * dt; p.y += p.vy * dt; p.air += dt;
+      if (p.y <= floor) { if (p.vy < -4) this.tell('land', -p.vy); p.y = floor; p.vy = 0; p.air = 0; }
+    } else { p.y += (floor - p.y) * (1 - Math.exp(-dt * 16)); if (Math.abs(p.y - floor) < 0.02) p.y = floor; p.vy = 0; p.air = 0; if (input.jump && !drawing) { p.vy = 6.1; p.y += 0.03; p.air = 0.01; this.tell('jump'); } }
+    const pace = Math.hypot(p.x - x0, p.z - z0) / dt, was = p.stride;
+    p.pace += (Math.min(6, pace) - p.pace) * (1 - Math.exp(-dt * 10));
+    p.stride += p.pace * dt * (p.pace > 3.4 ? 1.75 : 2.35);
+    if (p.air === 0 && p.pace > 0.6 && Math.floor(was / Math.PI) !== Math.floor(p.stride / Math.PI)) this.tell('step', p);
+    // Which way the body faces: along the walk, or along the aim.
+    const aim = p.aiming > 0 || drawing;
+    if (aim) p.face = toward(p.face, p.yaw, 1 - Math.exp(-dt * 16));
+    else if (pace > 0.4) p.face = toward(p.face, Math.atan2(p.vx, -p.vz), 1 - Math.exp(-dt * 11));
+    const j = aim ? archer(Math.max(p.draw, p.loosed > 0 ? 0.25 : 0), p.pitch) : POSES.stand(this.time, 0);
+    if (p.pace > 0.25) {
+      if (aim) { const side = wrap(Math.atan2(p.vx, -p.vz) - p.face), t = {}; gait(t, Math.abs(side) > 1.8 ? -p.stride : p.stride, p.pace, false); t.lean = j.lean; Object.assign(j, t); } else gait(j, p.stride, p.pace);
+      if (p.bow && !aim) { j.la = 0.35; j.le = 0.5; j.lo = -0.2; }
+    }
+    if (p.air > 0.12) Object.assign(j, { l1: 0.7, lk: 1.0, l2: -0.1, rk: 0.7, ro: 0.5, lo: aim ? j.lo : -0.5 });
+    if (!aim) { j.turn = clamp(wrap(p.yaw - p.face), -0.9, 0.9) * 0.7; j.nod = -p.pitch * 0.5; }
+    settle(p.j, j, 1 - Math.exp(-dt * (aim ? 18 : 13)));
+    p.quiver = this.armed && !s.hiddenBow;
+    p.look = s.exposed ? LOOKS.king : LOOKS.beggar;
+    p.who = s.exposed ? this.kingRow : 0;
+    // Getting your breath back.
+    p.calm += dt;
+    p.shake = Math.max(0, p.shake - dt * 2.5);
+    if (p.calm > 3.5 && p.hp < 100) p.hp = Math.min(100, p.hp + dt * 14);
+    // Walking somewhere new is a turn of the story.
+    const place = placeAt(p.x, p.z);
+    if (place !== s.place) {
+      if ((this.settling += dt) > 0.35) { this.settling = 0; this.arrive(place); }
+    } else this.settling = 0;
+  }
+  arrive(place) {
+    const s = this.state, first = !(s.visited || []).includes(place), next = play(s, { id: place, label: 'To ' + place });
+    next.visited = [...new Set([...(s.visited || ['beach']), s.place, place])];
+    const event = next.log[0], loud = first || event.reactions.length > 0;
+    if (!loud && event !== s.log[0]) next.log.shift();
+    this.set(next, !loud);
+    this.tell('place', place);
+  }
+
+  // ---- everyone else ----
+
+  want(m) {
+    const t = this.time, q = m.q, s = this.state;
+    if (m.dead) return POSES[m.fall](t, q);
+    if (m.flinch > 0) return m.sitting ? { ...POSES.sit(t, q), lean: 0.35, nod: 0.3 } : POSES.hurt();
+    if (m.swing > 0) return m.swing > 0.3 ? POSES.windup() : POSES.stab();
+    if (m.sitting) {
+      if (m.id === 'penelope') return POSES.throne(t, q);
+      if (m.id === 'nurse') return POSES.basin(t, q);
+      if (s.people[m.group]?.mood === 'Afraid') return { ...POSES.sit(t, q), nod: 0.3 };
+      const beat = Math.floor(t / 3.5 + q), pick = Math.sin(beat * 12.9 + q * 7) * 0.5 + 0.5;
+      return pick < 0.55 || s.watch ? POSES.sit(t, q) : pick < 0.8 ? POSES.drink(t, q) : POSES.cheer(t, q);
+    }
+    if (m.mode === 'yield') return POSES.kneel(t, q);
+    if (m.mode === 'hide') return m.pace > 0.3 ? POSES.stand(t, q) : POSES.cower(t, q);
+    if (m.mode === 'dread') return q % 1 < 0.5 ? POSES.shout(t, q) : POSES.cower(t, q);
+    if (m.mode === 'foe' || m.mode === 'ally') return m.wait > 0 ? POSES.stand(t, q) : POSES.guard(t, q);
+    if (m.mode === 'alert') return q % 1 < 0.7 && m.id !== 'penelope' && !(m.id === 'son' && s.war) ? POSES.shout(t, q) : POSES.proud(t, q);
+    if (m.id === 'swine') return POSES.staff(t, q);
+    if (m.id === 'athena') return POSES.crook(t, q);
+    if (m.id === 'son') return s.watch?.ids.includes('son') && s.plan ? POSES.point() : POSES.proud(t, q);
+    return POSES.stand(t, q);
+  }
+
+  live(m, dt) {
+    const p = this.you, s = this.state;
+    if (m.dead) { settle(m.j, this.want(m), 1 - Math.exp(-dt * 5.5)); m.y += (floorAt(m.x, m.z, m.y + 0.1) - m.y) * Math.min(1, dt * 8) * (m.sitting ? 0 : 1); return; }
+    m.wait -= dt; m.cool -= dt; m.flinch -= dt;
+    const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz), look = Math.atan2(dx, -dz);
+    let gx = null, gz = null, fast = 0, face = null;
+    const up = !['home'].includes(m.mode) && m.wait <= 0 && !(m.id === 'penelope' && m.mode === 'alert');
+    if (up && m.sitting) { m.sitting = 0; m.y = floorAt(m.x, m.z, m.home.y); }
+    const stood = () => { const h = m.home; return h.table !== undefined ? [h.x + Math.sign(Math.sin(h.yaw)) * -0.66, h.z] : h.sit ? [h.x + Math.sin(h.yaw) * 0.75, h.z - Math.cos(h.yaw) * 0.75] : [h.x, h.z]; };
+    if (up && m.flinch <= 0) switch (m.mode) {
+      case 'yield': if (this.over && (m.knelt = (m.knelt || 0) + dt) > 7 + (m.q % 8)) m.mode = 'flee'; // falls through
+      case 'alert': case 'dread': [gx, gz] = stood(); fast = 1.6; face = look; break;
+      case 'hide': gx = -5.6; gz = -46.9; fast = 3.2; face = look; break;
+      case 'flee': {
+        const out = m.z < -7 ? [m.out > 0 ? 0 : clamp(m.x, -3, 3), m.out > 0 ? -4 : -9] : m.z < 17.5 ? [(m.x < 0 ? -1 : 1) * clamp(Math.abs(m.x), 2.2, 3.4), 18] : m.z < 29 ? [clamp(m.x * 0.3, -2, 2), 32] : [0, 60];
+        if (m.z > -11 && Math.abs(m.x) < 3.5) m.out = 1;
+        // Along the open floor between the tables, then down the middle.
+        if (m.z < -10.5 && Math.abs(m.x) > 4.5) { gx = m.x; gz = -9.4; } else [gx, gz] = out;
+        fast = 4.6; if (m.z > 50) m.gone = true; break;
+      }
+      case 'foe': {
+        if (p.dead || this.over) { face = look; break; }
+        const [reach, harm] = ARMS[m.arms];
+        if (m.swing > 0) {
+          const was = m.swing; m.swing -= dt; face = look;
+          if (was > 0.18 && m.swing <= 0.18 && d < reach + 0.35 && Math.abs(p.y - m.y) < 1.5) this.wound(harm, m);
+          if (m.swing <= 0) m.cool = 0.7 + this.r() * 0.9;
+          break;
+        }
+        if (d < reach && Math.abs(p.y - m.y) < 1.4) { face = look; if (m.cool <= 0 && this.men.filter((o) => o.mode === 'foe' && o.swing > 0).length < 2) { m.swing = 0.62; this.tell('swing', m); } break; }
+        const far = isRival(m.group) ? p.z > 42 : m.id === 'son' ? p.z > 75 : p.z > 60;
+        if (far) { face = look; break; }
+        [gx, gz] = this.route(m, p); fast = m.id === 'son' ? 4.5 : 3.5 + (m.q % 1) * 0.7; break;
+      }
+      case 'ally': {
+        let prey = null, best = 11;
+        for (const o of this.men) if (o.mode === 'foe' && !o.dead) { const e = Math.hypot(o.x - m.x, o.z - m.z); if (e < best) { best = e; prey = o; } }
+        if (m.swing > 0) { const was = m.swing; m.swing -= dt; if (prey) face = Math.atan2(prey.x - m.x, m.z - prey.z); if (was > 0.18 && m.swing <= 0.18 && prey && best < 2.6) this.fell(prey, { by: m }); if (m.swing <= 0) m.cool = 1.6; break; }
+        if (prey && best < 2.1) { face = Math.atan2(prey.x - m.x, m.z - prey.z); if (m.cool <= 0) m.swing = 0.62; break; }
+        if (prey) { gx = prey.x; gz = prey.z; } else if (d > 4) [gx, gz] = this.route(m, p); else face = look;
+        fast = 3.9; break;
+      }
+    } else if (m.mode === 'home' && !m.sitting && m.home.sit && m.wait <= 0) { // the shouting is over: sit down again
+      gx = m.home.x; gz = m.home.z; fast = 1.4;
+      if (Math.hypot(gx - m.x, gz - m.z) < 0.25 || m.wait < -5) { m.sitting = m.home.sit; m.x = m.home.x; m.z = m.home.z; m.y = m.home.y; m.yaw = m.home.yaw; gx = null; }
+    } else if (m.mode === 'home' && !m.home.sit) { gx = m.home.x; gz = m.home.z; fast = 1.4; }
+    // Walking there.
+    let pace = 0;
+    if (gx !== null) {
+      const ex = gx - m.x, ez = gz - m.z, e = Math.hypot(ex, ez);
+      if (e > 0.12) {
+        const go = Math.min(e, fast * dt), x = m.x, z = m.z;
+        m.x += (ex / e) * go; m.z += (ez / e) * go;
+        for (const o of this.men) if (o !== m && !o.dead && !o.gone && !o.sitting && (o.mode === 'foe' || o.mode === 'flee' || m.mode === 'flee')) { const ax = m.x - o.x, az = m.z - o.z, a = ax * ax + az * az; if (a < 0.4 && a > 1e-6) { const k = ((0.632 - Math.sqrt(a)) / Math.sqrt(a)) * 0.35; m.x += ax * k; m.z += az * k; } }
+        push(m, 0.27);
+        m.y += (floorAt(m.x, m.z, m.y) - m.y) * (1 - Math.exp(-dt * 14));
+        pace = Math.hypot(m.x - x, m.z - z) / dt;
+        if (pace > 0.3 && face === null || pace > 2) face = Math.atan2(ex, -ez);
+      } else if (face === null && m.mode === 'home') face = m.home.yaw;
+    }
+    m.pace += (pace - m.pace) * (1 - Math.exp(-dt * 9));
+    m.stride += m.pace * dt * (m.pace > 3 ? 1.75 : 2.35);
+    if (m.mode === 'home' && !m.sitting && ['swine', 'cattle', 'athena'].includes(m.id) && d < 5 && m.id !== 'dog') face = look;
+    if (s.watch?.ids.includes(m.group) && !m.sitting) face = -Math.PI / 2;
+    if (face !== null) m.yaw = toward(m.yaw, face, 1 - Math.exp(-dt * 7));
+    const j = this.want(m);
+    if (m.pace > 0.3 && m.swing <= 0) { const arms = m.arms === 'fists' && !m.look.hold; gait(j, m.stride, m.pace, arms); }
+    // Eyes follow you, or the ships that aren't there.
+    let turn = wrap((s.watch?.ids.includes(m.group) ? -Math.PI / 2 : look) - m.yaw);
+    if ((d < 9 || s.watch || ['alert', 'dread'].includes(m.mode)) && (Math.abs(turn) < 1.9 || s.watch) && !m.flinch) { j.turn = clamp(turn, -1.15, 1.15) - (j.twist || 0) * 0.8; if (d < 9 && !m.sitting) j.nod = (j.nod || 0) * 0.5; }
+    m.happy = m.id === 'dog' && d < 8;
+    m.hold = m.arms !== 'fists' ? m.arms : m.mode !== 'home' && m.look.hold === 'cup' ? null : undefined;
+    settle(m.j, j, 1 - Math.exp(-dt * (m.swing > 0 ? 15 : 7)));
+  }
+
+  // Who comes at you next, and with what; and whether they still have the stomach for it.
+  direct(dt) {
+    const s = this.state, p = this.you;
+    this.battle += dt;
+    if (!s.barred && this.battle > 24 && !this.spears) { this.spears = true; this.tell('note', 'They’ve got into the armory. They have spears!'); }
+    if (s.barred) this.spears = false;
+    if (this.over || p.dead) return;
+    const lost = slain(s) + (s.dead.ant ? 6 : 0) + (s.dead.eur ? 6 : 0);
+    if (lost >= this.nerve && s.place) { this.set(broke(s)); this.tell('broke'); return; }
+    this.pick = (this.pick || 0) - dt;
+    if (this.pick > 0) return;
+    this.pick = 0.35;
+    let on = 0; const idle = [];
+    for (const m of this.men) if (!m.dead && !m.gone && isRival(m.group)) { if (m.mode === 'foe') on++; else if (m.mode === 'dread' && m.wait <= 0) idle.push([Math.hypot(m.x - p.x, m.z - p.z) + (m.q % 5) + (m.id === 'ant' ? -4 : 0), m]); }
+    const most = Math.min(s.barred ? 5 : 7, 2 + Math.floor(this.battle / 5));
+    if (on < most && idle.length) {
+      idle.sort((a, b) => a[0] - b[0]);
+      const m = idle[0][1];
+      m.mode = 'foe';
+      m.arms = this.spears && this.r() < 0.6 ? 'spear' : this.r() < 0.45 ? 'knife' : 'fists';
+      this.tell('charge', m);
+    }
+  }
+
+  wound(harm, m) {
+    const p = this.you;
+    if (p.dead || this.over) return;
+    p.hp -= harm; p.calm = 0; p.shake = 1;
+    this.tell('hurt', m);
+    if (p.hp <= 0) { p.hp = 0; p.dead = true; p.bow = false; this.set(perish(this.state, isRival(m.group) ? 'suitors' : m.id)); }
+  }
+
+  // ---- finding a way through the furniture ----
+
+  grid() {
+    this.gx = -24; this.gz = -50; this.gs = 0.75; this.gw = 80; this.gh = 126;
+    this.wall = new Uint8Array(this.gw * this.gh);
+    this.dist = new Uint16Array(this.gw * this.gh);
+    for (let k = 0; k < this.gh; k++) for (let i = 0; i < this.gw; i++) {
+      const x = this.gx + i * this.gs, z = this.gz + k * this.gs, q = { x, z, y: floorAt(x, z, HALL + 0.02) };
+      push(q, 0.24);
+      this.wall[k * this.gw + i] = Math.hypot(q.x - x, q.z - z) > 0.1 || ground(x, z) < YARD - 3 ? 1 : 0;
+    }
+  }
+  cell(x, z) { return [clamp(Math.round((x - this.gx) / this.gs), 0, this.gw - 1), clamp(Math.round((z - this.gz) / this.gs), 0, this.gh - 1)]; }
+  flow() { // how many steps every square is from you
+    const w = this.gw, D = this.dist.fill(65535), queue = [];
+    const [i, k] = this.cell(this.you.x, this.you.z);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const c = clamp(k + b, 0, this.gh - 1) * w + clamp(i + a, 0, w - 1); if (!this.wall[c] || a === 0 && b === 0) { D[c] = Math.abs(a) + Math.abs(b); queue.push(c); } }
+    for (let n = 0; n < queue.length; n++) { const c = queue[n], x = c % w, z = (c / w) | 0, d = D[c] + 1; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = x + a, v = z + b, e = v * w + u; if (u >= 0 && v >= 0 && u < w && v < this.gh && !this.wall[e] && D[e] > d) { D[e] = d; queue.push(e); } } }
+  }
+  route(m, p) {
+    if (Math.hypot(p.x - m.x, p.z - m.z) < 2.6 && trace([m.x, m.y + 0.65, m.z], [p.x, p.y + 0.65, p.z], false) > 1) return [p.x, p.z];
+    const [i, k] = this.cell(m.x, m.z);
+    let best = 1e9, to = [p.x, p.z];
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+      const u = i + a, v = k + b;
+      if (u < 0 || v < 0 || u >= this.gw || v >= this.gh || !a && !b) continue;
+      const c = v * this.gw + u, x = this.gx + u * this.gs, z = this.gz + v * this.gs, d = this.dist[c] + Math.hypot(x - m.x, z - m.z) / this.gs * 0.4;
+      if (d < best && this.dist[c] < 65535 && (Math.abs(a) + Math.abs(b) < 2 || trace([m.x, m.y + 0.62, m.z], [x, m.y + 0.62, z], false) > 1)) { best = d; to = [x, z]; }
+    }
+    return to;
+  }
+
+  // ---- the bow ----
+
+  // Where the eye is. first: looking out of your own head.
+  camera(first = false) {
+    const p = this.you, k = p.zoom = (p.zoom ?? 0) + ((p.aiming > 0 && p.bow ? 1 : 0) - (p.zoom ?? 0)) * 0.14;
+    const d = [Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch)], side = [Math.cos(p.yaw), Math.sin(p.yaw)];
+    const head = [p.x, p.y + (p.dead ? 0.8 : 1.62), p.z];
+    if (first && !p.dead) return { eye: [head[0] + d[0] * 0.12 + side[0] * 0.02, head[1] + 0.02, head[2] + d[2] * 0.12 + side[1] * 0.02], dir: d, zoom: k };
+    const out = 0.55 + k * 0.05, back = p.dead ? 4.5 : 3.7 - k * 2.0;
+    const a = [head[0] + side[0] * out, head[1] + 0.12, head[2] + side[1] * out], t0 = Math.min(1, trace(head, a, false));
+    const s = [head[0] + side[0] * out * t0 * 0.9, a[1], head[2] + side[1] * out * t0 * 0.9], b = [s[0] - d[0] * back, s[1] - d[1] * back, s[2] - d[2] * back];
+    const t = Math.min(1, trace(s, b, false)), u = Math.max(0.12, t * 0.94);
+    const eye = [s[0] + (b[0] - s[0]) * u, s[1] + (b[1] - s[1]) * u, s[2] + (b[2] - s[2]) * u];
+    eye[1] = Math.max(eye[1], ground(eye[0], eye[2]) + 0.25, 0.3);
+    return { eye, dir: d, zoom: k };
+  }
+  // What the middle of the screen is pointing at: { point, who, far }.
+  sight(first = false, reach = 130) {
+    const { eye, dir } = this.camera(first), p = this.you, skip = first ? 0.3 : Math.max(0.3, (p.x - eye[0]) * dir[0] + (p.y + 1.5 - eye[1]) * dir[1] + (p.z - eye[2]) * dir[2] + 0.35);
+    const a = eye.map((v, i) => v + dir[i] * skip), b = eye.map((v, i) => v + dir[i] * reach), t = Math.min(1, trace(a, b)), hit = this.meet(a, a.map((v, i) => v + (b[i] - v) * t));
+    const f = hit ? hit.t * t : t;
+    // The eye is off to one side of the bow, so looking through the first axe
+    // has to mean aiming at it, not at whatever is far behind it.
+    if (this.state.contest && !this.state.won && a[2] > AXES.from && b[2] < AXES.from) {
+      const u = (AXES.from - a[2]) / (b[2] - a[2]), q = a.map((v, i) => v + (b[i] - v) * u);
+      if (u < f && Math.hypot(q[0] - AXES.x, q[1] - AXES.y) < AXES.hole) return { point: q, who: null, ring: true, far: skip + (reach - skip) * u };
+    }
+    return { point: a.map((v, i) => v + (b[i] - v) * f), who: hit?.m || null, far: skip + (reach - skip) * f };
+  }
+  // The first person a line from a to b goes through.
+  meet(a, b, but = null) {
+    let best = null;
+    const x0 = Math.min(a[0], b[0]) - 0.8, x1 = Math.max(a[0], b[0]) + 0.8, z0 = Math.min(a[2], b[2]) - 0.8, z1 = Math.max(a[2], b[2]) + 0.8;
+    for (const m of this.men) {
+      if (m.gone || m.dead || m === but || m.x < x0 || m.x > x1 || m.z < z0 || m.z > z1) continue;
+      const f = [Math.sin(m.yaw), -Math.cos(m.yaw)], size = m.look.size || 1;
+      const try1 = (c, d, r, part) => { const [w, t] = near(a, b, c, d); if (w < r && (!best || t < best.t)) best = { m, t, part }; };
+      if (m.id === 'dog') { try1([m.x - f[0] * 0.5, m.y + 0.2, m.z - f[1] * 0.5], [m.x + f[0] * 0.6, m.y + 0.25, m.z + f[1] * 0.6], 0.24, 'body'); try1([m.x + f[0] * 0.75, m.y + 0.45, m.z + f[1] * 0.75], [m.x + f[0] * 0.75, m.y + 0.46, m.z + f[1] * 0.75], 0.16, 'head'); continue; }
+      const hip = (m.sitting ? m.sitting + 0.1 : m.j.hip) * size, lean = m.j.lean + (m.j.tip || 0) * -1, sx = f[0] * Math.sin(lean), sz = f[1] * Math.sin(lean), up = Math.cos(lean);
+      const at = (h, o = 0) => [m.x + sx * h + f[0] * o, m.y + hip + up * h, m.z + sz * h + f[1] * o];
+      try1(at(0.67 * size), at(0.72 * size), 0.15, 'head');
+      try1(at(0), at(0.44 * size), 0.235, 'body');
+      if (m.sitting) { try1(at(0), at(0, -0.0).map((v, i) => v + (i === 0 ? f[0] * 0.45 : i === 2 ? f[1] * 0.45 : 0)), 0.17, 'leg'); try1([m.x + f[0] * 0.45, m.y + hip, m.z + f[1] * 0.45], [m.x + f[0] * 0.45, m.y + 0.1, m.z + f[1] * 0.45], 0.13, 'leg'); }
+      else try1([m.x, m.y + 0.1, m.z], [m.x, m.y + hip, m.z], m.look.woman ? 0.22 : 0.17, 'leg');
+    }
+    return best;
+  }
+  loose(draw, first = false) {
+    const p = this.you, aim = this.sight(first), v = 16 + 44 * draw;
+    const from = [p.x + Math.sin(p.yaw) * 0.45 + Math.cos(p.yaw) * 0.06, p.y + 1.46 + Math.sin(p.pitch) * 0.45, p.z - Math.cos(p.yaw) * 0.45 + Math.sin(p.yaw) * 0.06];
+    const d = aim.point.map((q, i) => q - from[i]), l = Math.hypot(...d) || 1, t = l / v;
+    // A full draw flies true to the mark. A weak one drops short of it.
+    const vel = d.map((q) => (q / l) * v); vel[1] += 0.5 * G * t * smoothDraw(draw);
+    this.arrows.push({ p: from, v: vel, power: draw, t: 0, from: [...from] });
+    while (this.arrows.length > 90) this.arrows.shift();
+    p.loosed = 0.4; p.aiming = 1.4;
+    this.shots = (this.shots || 0) + 1;
+    this.tell('loose', draw);
+  }
+  fly(dt) {
+    for (const a of this.arrows) {
+      if (a.stuck) continue;
+      if ((a.t += dt) > 8) { a.stuck = true; continue; }
+      let left = dt;
+      while (left > 1e-6 && !a.stuck) {
+        const h = Math.min(left, 0.6 / Math.max(10, Math.hypot(...a.v)));
+        left -= h;
+        if (!a.true) a.v[1] -= G * h;
+        const b = a.p.map((q, i) => q + a.v[i] * h);
+        // Through the first ring, straight enough: the bow knows the way to the last.
+        const s = this.state;
+        if (s.contest && !s.won && !a.true && a.p[2] > AXES.from && b[2] <= AXES.from && Math.abs(b[0] - AXES.x) < AXES.hole && Math.abs(b[1] - AXES.y) < AXES.hole && Math.abs(a.v[0] / a.v[2]) < 0.15) { a.true = true; a.v = [0, 0, -Math.hypot(...a.v)]; b[0] = AXES.x; b[1] = AXES.y; this.tell('ring'); }
+        const t = trace(a.p, b), hit = this.meet(a.p, t < 1 ? a.p.map((q, i) => q + (b[i] - q) * t) : b, a.through);
+        if (hit) {
+          if (hit.m.id === 'athena') { a.through = hit.m; this.strike(hit.m, a, 'body'); continue; }
+          a.p = a.p.map((q, i) => q + (b[i] - q) * hit.t * Math.min(1, t));
+          a.stuck = true; a.in = hit.m;
+          this.strike(hit.m, a, hit.part);
+        } else if (t <= 1) {
+          a.p = a.p.map((q, i) => q + (b[i] - q) * t); a.stuck = true;
+          this.tell('thud', a);
+          if (a.true && !this.state.won) this.act({ id: 'shoot', label: 'Shoot through the twelve axes' });
+          else if (!this.over && placeAt(a.p[0] - a.v[0] * 0.012, a.p[2] - a.v[2] * 0.012) === 'hall') { const next = miss(this.state); if (next !== this.state) { this.remember(); this.set(next); } }
+        } else if (b[1] < 0 && ground(b[0], b[2]) < 0) { a.p = b; a.stuck = true; a.sunk = true; this.tell('splash', a); }
+        else a.p = b;
+      }
+    }
+    this.arrows = this.arrows.filter((a) => !a.sunk);
+  }
+  strike(m, a, part) {
+    const harm = part === 'head' ? 70 + 130 * a.power : part === 'body' ? 25 + 85 * a.power : 18 + 30 * a.power;
+    m.hp -= harm;
+    this.tell('hit', { m, part, a });
+    if (m.id === 'athena') { this.remember(); this.set(strike(this.state, 'athena')); this.vanish(); return; }
+    if (m.hp <= 0) this.fell(m, { a, part });
+    else {
+      m.flinch = 0.7; m.swing = 0;
+      if (!this.state.foes.includes(m.id) && !(isRival(m.group) && this.state.war)) { this.remember(); this.set(strike(this.state, m.group, { fatal: false, one: m.id })); }
+    }
+  }
+  // Somebody dies. by: whoever did it, if it wasn't you.
+  fell(m, { a = null, by = null } = {}) {
+    if (m.dead) return;
+    if (!this.state.war && !this.state.foes.length) this.remember();
+    const f = a ? Math.cos(Math.atan2(a.v[0], -a.v[2]) - m.yaw) : by ? -1 : 0; // shot from the front, or behind?
+    this.lay(m, { fall: m.id === 'dog' ? 'stand' : m.sitting ? m.home.table !== undefined ? 'slump' : 'limp' : f < -0.35 ? 'dead0' : f > 0.35 ? 'dead1' : 'dead2' });
+    this.tell('die', m);
+    // The men beside him think twice.
+    for (const o of this.men) if (o.mode === 'foe' && isRival(o.group) && Math.hypot(o.x - m.x, o.z - m.z) < 4) { o.wait = Math.max(o.wait, 0.5 + this.r() * 0.9); o.swing = 0; }
+    const next = strike(this.state, m.group, { fatal: true, one: m.id });
+    next.dead[m.id] = { x: +m.x.toFixed(2), z: +m.z.toFixed(2), y: +m.y.toFixed(2), yaw: +m.yaw.toFixed(2), sit: m.sitting, fall: m.fall };
+    // In the thick of it, only the names you know are worth stopping for.
+    const quiet = this.state.war && crowd[m.group] > 1;
+    if (quiet) next.log.shift();
+    this.set(next, quiet);
+  }
+  lay(m, { x = m.x, y = m.y, z = m.z, yaw = m.yaw, sit = m.sitting, fall = 'dead0' }) {
+    Object.assign(m, { x, y, z, yaw, sitting: sit, fall, dead: true, flat: !sit, mode: 'dead', pace: 0, swing: 0, hold: null, arms: 'fists' });
+  }
+
+  // ---- what's within reach ----
+
+  // The nearest person or thing you could do something with.
+  reach() {
+    if (!this.awake || this.you.dead || this.over) return null;
+    const p = this.you, s = this.state;
+    let best = null;
+    const offer = (id, x, y, z, r, talk) => {
+      const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+      if (d > r || Math.abs(y - p.y) > 4) return;
+      const off = Math.abs(wrap(Math.atan2(dx, -dz) - p.yaw)), score = d + off * 1.6;
+      if (off < 1.25 && (!best || score < best.score)) best = { id, score, at: [x, y, z], talk };
+    };
+    for (const m of this.men) {
+      if (m.gone || m.dead || m.mode === 'flee' || m.mode === 'yield' || s.foes.includes(m.id) || m.id === 'athena' && s.met) continue;
+      if (s.war && cast[m.group]?.[2] === 'hall') continue;
+      const named = homes[m.id];
+      if (named) offer(isRival(m.id) ? 'suitors' : m.id, m.x, m.y + (m.id === 'dog' ? 0.6 : 1.4), m.z, 2.7, m.id !== 'dog');
+      else if (Math.hypot(m.x - p.x, m.z - p.z) < 1.5) offer('suitors', m.x, m.y + 1.2, m.z, 1.5, true);
+    }
+    for (const id in spots) { if (id === 'bow' && this.armed) continue; const [x, y, z, r] = spots[id]; offer(id, x, y, z, r, false); }
+    return best;
+  }
+  // Where the story would send you next.
+  guide() {
+    const g = goal(this.state);
+    if (!g) return null;
+    const m = g.at && this.by[g.at], at = !g.at ? null : m && !m.gone ? [m.x, m.y + 2.1, m.z] : spots[g.at] ? [spots[g.at][0], spots[g.at][1] + 0.9, spots[g.at][2]] : landmarks[g.at];
+    return { text: g.text, at };
+  }
+}
+function isKind(s, id) { return id === 'nurse' || cast[id]?.[2] !== 'hall' || !alive(s, id); }
+const smoothDraw = (d) => clamp((d - 0.35) / 0.55, 0, 1);
+export { HIP };

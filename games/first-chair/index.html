@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Arcade">
+  <meta name="theme-color" content="#14213d">
+  <title>First Chair</title>
+  <link rel="manifest" href="../../manifest.webmanifest">
+  <link rel="icon" href="../../icons/icon-192.png">
+  <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="../../shared/arcade.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+  <canvas id="stage" aria-label="The mountain"></canvas>
+  <canvas id="over"></canvas>
+
+  <!-- The country: pick a resort. -->
+  <section class="home" id="home">
+    <header class="bar">
+      <a class="round" href="../../index.html" aria-label="Back to the arcade" id="backBtn"></a>
+      <h1>First Chair</h1>
+      <div class="tally" id="tally"></div>
+      <button class="round" id="painBtn" aria-label="Worst falls"></button>
+      <button class="round" id="lookBtn" aria-label="What to wear"></button>
+      <button class="round" id="fullBtn" aria-label="Full screen"></button>
+      <button class="round" id="setBtn" aria-label="Settings"></button>
+    </header>
+    <div class="country"><canvas id="usa" aria-label="Map of the United States with every resort"></canvas></div>
+    <aside class="resort" id="resort"></aside>
+    <nav class="strip" id="strip" aria-label="Resorts"></nav>
+  </section>
+
+  <!-- The trail map. -->
+  <section class="map" id="map" hidden>
+    <div class="map-top">
+      <button class="round" id="mapBack" aria-label="Back to the country"></button>
+      <div class="map-name"><b id="mapName"></b><span id="mapSky"></span></div>
+      <button class="go keep" id="keepBtn" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500l12 7.500-12 7.500z" fill="currentColor"/></svg><span>Keep skiing</span></button>
+    </div>
+    <div class="map-tools">
+      <button class="chip" id="drawBtn"></button>
+      <button class="chip" id="youBtn" hidden>Where am I?</button>
+      <button class="chip" id="viewBtn">Whole mountain</button>
+      <button class="chip" id="skyBtn"></button>
+      <button class="chip" id="timeBtn"></button>
+    </div>
+    <aside class="panel" id="panel">
+      <div class="tabs" id="tabs"></div>
+      <div class="find"><input id="find" type="search" placeholder="Find a trail" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>
+      <div class="list" id="list"></div>
+      <div class="detail" id="detail" hidden></div>
+    </aside>
+  </section>
+
+  <!-- On the snow. -->
+  <section class="hud" id="hud" hidden>
+    <div class="tint" aria-hidden="true"></div>
+    <div class="glow" aria-hidden="true"></div>
+    <div class="sign" id="sign"><i id="signMark"></i><b id="signName"></b><span id="signSub"></span></div>
+    <div class="middle"><div class="clock" id="clock"></div><div class="place" id="place"></div><div class="score" id="score"></div><div class="chain" id="chain"><span></span><i></i></div></div>
+    <div class="corner">
+      <button class="round" id="mapBtn" aria-label="Trail map"></button>
+      <button class="round" id="pauseBtn" aria-label="Pause"></button>
+    </div>
+    <button class="mini" id="miniBox" aria-label="Open the trail map"><canvas id="mini"></canvas><span id="miniSay"></span></button>
+    <div class="gauge"><div class="speed"><b id="speed">0</b><span id="unit">mph</span></div><div class="stoke" id="stokeBox"><i id="stoke"></i><span>Boost</span></div></div>
+    <div class="callout" id="callout"></div>
+    <div class="notice" id="notice"></div>
+    <div class="flash" id="flash"></div>
+    <div class="tip" id="tip" aria-hidden="true"><i></i></div>
+    <button class="lesson" id="lesson" type="button" aria-label="Hide the tips"></button>
+    <button class="offer" id="offer" type="button"></button>
+    <div class="keys" id="keys"></div>
+    <div class="stick" id="stick"><i></i></div>
+    <div class="ouch" id="ouch"></div>
+    <button class="bail" id="bailBtn">Bail</button>
+    <div class="thumbs" id="thumbs"><button id="boostBtn">Boost</button><button id="jumpBtn">Jump</button></div>
+    <div class="progress" id="progress"><i></i></div>
+    <div class="cinema" id="cinema"><div class="title"><b id="cineName"></b><span id="cinePts"></span></div><div class="cut"><button class="go plain" id="cineSave">Save video</button><button class="go plain" id="cineAgain">Again</button><button class="go" id="cineOn">Carry on</button></div></div>
+  </section>
+
+  <div class="wait" id="wait"><div><b>First Chair</b><span id="waitText">Waxing the skis</span></div></div>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="overlay" id="overlay" hidden><div class="card" id="card"></div></div>
+  <canvas id="confetti" class="confetti"></canvas>
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>

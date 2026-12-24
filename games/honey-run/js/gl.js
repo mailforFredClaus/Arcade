@@ -7,7 +7,8 @@
 // seems to roll away over the hills. Glows, dust, petals and the like are
 // "sprites": little pictures drawn last, all in one go.
 
-import { T, TILE } from './textures.js';
+import { T, TILE, RIDGES } from './textures.js';
+import { STEEP, LIP, RUNOUT, ROLLS, ROLL } from './route.js';
 
 // ---- matrices (4x4, column-major, as WebGL likes them) --------------------------------
 
@@ -24,6 +25,8 @@ export const M = {
     return out;
   },
   move: (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]),
+  // Undoes the slant of a slope this steep about z, to stand something up level on it.
+  level: (z, steep) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, -steep, 1, 0, 0, steep * z, 0, 1]),
   scale: (x, y = x, z = x) => new Float32Array([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]),
   rotX(a) {
     const c = Math.cos(a), s = Math.sin(a);
@@ -266,7 +269,7 @@ export class Builder {
   }
 
   // A box from corner to corner. opts: top / bottom / side / front / back
-  // colours, noBottom / noTop to leave a face off.
+  // colours, noBottom / noTop / noFront / noBack to leave a face off.
   box(x0, y0, z0, x1, y1, z1, color, opts = {}) {
     if (x0 > x1) [x0, x1] = [x1, x0];
     if (y0 > y1) [y0, y1] = [y1, y0];
@@ -274,7 +277,7 @@ export class Builder {
     const side = opts.side || color, top = opts.top || color;
     const a = [x0, y0, z1], b = [x1, y0, z1], c = [x1, y1, z1], d = [x0, y1, z1];
     const e = [x0, y0, z0], f = [x1, y0, z0], g = [x1, y1, z0], h = [x0, y1, z0];
-    this.quad(a, b, c, d, opts.front || side); // facing +z (towards the camera)
+    if (!opts.noFront) this.quad(a, b, c, d, opts.front || side); // facing +z (towards the camera)
     if (!opts.noBack) this.quad(f, e, h, g, opts.back || side);
     this.quad(e, a, d, h, side);
     this.quad(b, f, g, c, side);
@@ -411,10 +414,19 @@ function face(a, b, c) {
 
 // ---- the shaders -----------------------------------------------------------------------
 
+const f1 = (v) => v.toFixed(4);
 const BEND = `
 uniform vec3 uBend;      // how much the world drops and swings with distance, and the z it bends from
+uniform vec4 uSlope;     // a mountain to ski down: where it starts, how long it is (0: there isn't one), and how far down it we are
+// (The same sum as fall() in route.js.)
+float fall(float s) {
+  float u = clamp(s - uSlope.x, 0.0, uSlope.y), e = uSlope.y - u;
+  float down = u < ${f1(LIP)} ? u * u / ${f1(LIP * 2)} : e > ${f1(RUNOUT)} ? u - ${f1(LIP / 2)} : uSlope.y - ${f1((LIP + RUNOUT) / 2)} - e * e / ${f1(RUNOUT * 2)};
+  return ${f1(STEEP)} * down + ${f1(ROLL)} * (1.0 - cos(u / uSlope.y * ${f1(ROLLS * Math.PI * 2)}));
+}
 vec3 bend(vec3 w) {
   float d = max(0.0, uBend.z - w.z);
+  if (uSlope.y > 0.0) w.y -= fall(-w.z) - uSlope.z;
   w.y -= uBend.x * d * d;
   w.x += uBend.y * d * d;
   return w;
@@ -541,11 +553,19 @@ precision highp float;
 uniform sampler2D uClouds, uRidge;
 uniform vec3 uTop, uHorizon, uSunGlow, uSun, uCloud, uCloudLow, uHill;
 uniform vec3 uSet;       // how far along the line, how starry it is, the time
+uniform vec3 uRange;     // which horizon, which one it's turning into, and how far it's got
+uniform vec3 uCap;       // snow, or sunlit rock, on the far mountains
+uniform vec3 uValley;    // looking down a mountain: how much of the valley shows, how high up we are (1 the top), and which way we've turned
 in vec3 vDir;
 out vec4 outCol;
+vec3 ridge(float u, float v) {
+  vec3 a = texture(uRidge, vec2(u, (uRange.x + v) / ${RIDGES}.0)).rgb;
+  if (uRange.z > 0.0) a = mix(a, texture(uRidge, vec2(u, (uRange.y + v) / ${RIDGES}.0)).rgb, uRange.z);
+  return a;
+}
 void main() {
   vec3 d = normalize(vDir);
-  float el = d.y / max(0.05, length(d.xz)) + 0.03, az = atan(d.x, -d.z) / 6.2831853;
+  float el = d.y / max(0.05, length(d.xz)) + 0.03, az = atan(d.x, -d.z) / 6.2831853 + uValley.z;
   float h = clamp(el, 0.0, 1.5);
   vec3 c = mix(uHorizon, uTop, 1.0 - exp(-h * 3.0));
   // Stars, then the glow of the sun and its disc.
@@ -557,16 +577,39 @@ void main() {
   c = mix(c, min(uSunGlow * 1.25, vec3(1.0)), 1.0 - smoothstep(0.085, 0.092, r));
   float a = cl.g * smoothstep(0.0, 0.12, el);
   c = mix(c, mix(uCloudLow, uCloud, cl.r) + uSunGlow * 0.12 * exp(-r * 2.0), a * 0.96);
-  // Two ranges of hills, the nearer one with trees and rooftops on it.
-  float y = el / 0.21;
+  // The horizon: mountains far off, and trees, rocks or rooftops nearer.
+  float y = el / 0.3;
   if (y < 1.0 && y > -0.6) {
-    float yy = clamp(y, 0.004, 0.99);
-    vec3 far = texture(uRidge, vec2(az * 3.0 + uSet.x * 0.00004, yy)).rgb;
-    vec3 near = texture(uRidge, vec2(az * 3.0 + uSet.x * 0.00012 + 0.37, yy)).rgb;
+    float yy = clamp(y, 0.012, 0.985);
+    vec3 far = ridge(az * 3.0 + uSet.x * 0.00004, yy), near = ridge(az * 3.0 + uSet.x * 0.00012 + 0.37, yy);
     float fade = 1.0 - 0.75 * clamp(y, 0.0, 1.0);
-    c = mix(c, mix(uHill, uHorizon, 0.72), far.r);
-    c = mix(c, mix(uHill, uHorizon, 0.4 + 0.32 * fade), near.g);
-    c += vec3(1.0, 0.75, 0.35) * near.b * uSet.y;
+    c = mix(c, mix(uHill, uHorizon, 0.5 + 0.2 * fade), far.r);
+    c = mix(c, mix(uCap, uHorizon, 0.22 + 0.2 * fade), far.b * far.r * (1.0 - uSet.y));
+    c = mix(c, mix(uHill * 0.8, uHorizon, 0.28 + 0.4 * fade), near.g);
+    c += vec3(1.0, 0.72, 0.4) * near.b * near.g * uSet.y;
+  }
+  // Down the mountain: the valley floor, all woods and snowy fields with a
+  // river through it, and the lower mountains standing in the haze.
+  if (uValley.x > 0.0 && el < 0.12) {
+    float high = 0.35 + 0.65 * uValley.y, e = max(-el, 0.004);
+    vec2 g = vec2(az * 6.2831853, 1.0) / e * high;
+    // (Woods in clumps with ragged edges, and the snowy fields between.)
+    float lump = sin(g.x * 2.3 + sin(g.y * 1.9) * 1.3) * sin(g.y * 1.6 + sin(g.x * 1.4) * 1.5) + 0.45 * sin(g.x * 6.1 + g.y * 2.7) * sin(g.y * 5.3 - g.x * 1.9);
+    lump += (0.17 * sin(g.x * 27.0 + sin(g.y * 9.0)) * sin(g.y * 23.0 + sin(g.x * 11.0)) + 0.12 * sin(g.x * 13.0 - g.y * 5.0)) * smoothstep(0.08, 0.2, e);
+    float woods = smoothstep(-0.08, 0.02, lump), river = abs(g.x + 0.55 * sin(g.y * 1.15) + 0.18 * sin(g.y * 2.9) - 0.15);
+    vec3 land = mix(vec3(0.9, 0.95, 1.0), mix(vec3(0.13, 0.4, 0.38), vec3(0.22, 0.52, 0.45), smoothstep(0.2, 0.7, lump)), woods * smoothstep(0.1, 0.2, river));
+    land = mix(vec3(0.24, 0.62, 0.92), land, smoothstep(0.055, 0.075, river));
+    land = mix(land, uHorizon, 0.12 + 0.86 * exp(-e * 8.0));
+    c = mix(c, land, uValley.x * smoothstep(0.0, 0.03, -el));
+    for (int k = 0; k < 2; k++) {
+      float f = float(k), tall = 0.15 + 0.03 * f, up = (el + (0.07 + 0.11 * f) * high) / tall;
+      if (up > 1.0 || up < -0.3) continue;
+      vec3 m = ridge(az * (2.7 - 0.5 * f) + 0.23 + 0.31 * f, clamp(up, 0.03, 0.985));
+      float haze = 0.6 - 0.24 * f, low = 1.0 - clamp(up, 0.0, 1.0);
+      vec3 rock = mix(mix(uHill, vec3(0.12, 0.42, 0.44), low * (0.45 + 0.3 * f)), uHorizon, haze + 0.3 * low * low);
+      rock = mix(rock, mix(uCap, uHorizon, haze * 0.5), m.b);
+      c = mix(c, rock, m.r * smoothstep(-0.3, 0.12, up) * uValley.x);
+    }
   }
   outCol = vec4(c, 1.0);
 }`;
@@ -600,6 +643,7 @@ void main() { outCol = texture(uSheet, vUV) * vCol; }`;
 
 export const SHADOW_FAR = 62; // shadows reach this far ahead
 const SHADOW_SIZE = 2048;
+const LEVEL = [0, 0, 0, 0], AWAY = [0, 0, 0];
 const SPRITES = 1600, SPRITE_FLOATS = 9;
 
 export class Renderer {
@@ -780,7 +824,9 @@ export class Renderer {
   }
 
   // Starts a frame. look: { vp (view x projection), view, tan (of half the
-  // field of view), eye, bend [down, sideways, fromZ], time, sun (direction
+  // field of view), eye, bend [down, sideways, fromZ],
+  // slope [from, length, how far down] and valley [how much, how high, which
+  // way] when it's down a mountain, time, sun (direction
   // to it), sunCol, sky, ground, shade (how dark shadows are), rimCol,
   // fogCol, fog [from, to], top, sunGlow, cloud, cloudLow, hill, stars, far }.
   // The sky is drawn afterwards, by drawSky(), where nothing else has been.
@@ -809,6 +855,7 @@ export class Renderer {
     gl.uniform1f(u.uShadowOn, this.shadowOn && !look.flat ? 1 : 0);
     gl.uniform1f(u.uTime, look.time);
     gl.uniform3fv(u.uBend, look.bend);
+    gl.uniform4fv(u.uSlope, look.slope || LEVEL);
     gl.uniform3fv(u.uSun, look.sun);
     gl.uniform3fv(u.uSunCol, look.sunCol);
     gl.uniform3fv(u.uSky, look.sky);
@@ -873,6 +920,9 @@ export class Renderer {
     gl.uniform3fv(u.uCloudLow, l.cloudLow);
     gl.uniform3fv(u.uHill, l.hill);
     gl.uniform3f(u.uSet, l.far, l.stars, l.time);
+    gl.uniform3fv(u.uRange, l.range);
+    gl.uniform3fv(u.uCap, l.cap);
+    gl.uniform3fv(u.uValley, l.valley || AWAY);
     gl.depthMask(false);
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -934,6 +984,7 @@ export class Renderer {
     gl.uniform1i(u.uSheet, 2);
     gl.uniformMatrix4fv(u.uVP, false, l.vp);
     gl.uniform3fv(u.uBend, l.bend);
+    gl.uniform4fv(u.uSlope, l.slope || LEVEL);
     gl.uniform2fv(u.uFog, l.fog);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

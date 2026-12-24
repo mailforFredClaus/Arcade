@@ -1,6 +1,6 @@
 # Arcade
 
-Ad-free games for your iPhone that keep working with no signal.
+Ad-free games for your iPhone and Android tablet that keep working with no signal.
 
 ## Play on this PC
 
@@ -18,7 +18,35 @@ The arcade is live at **https://mailforfredclaus.github.io/Arcade/** (the capita
 
 Always play from the Home Screen icon: it keeps its own saved progress, separate from Safari's. Deleting the icon deletes that progress.
 
+## Put it on a Samsung tablet
+
+1. Open the same address in Chrome or Samsung Internet on the tablet.
+2. In Chrome tap **⋮**, then **Add to Home screen** and **Install**. In Samsung Internet tap **☰**, then **Add page to**, then **Home screen**.
+3. Open it once from the new icon with internet, and leave it a minute to copy everything over. After that it plays with no signal.
+
+**First Chair** is the game made for the tablet. It has a full-screen button in its top bar, which also holds the screen on its side.
+
 To publish a change: run `node tools/build-sw.mjs`, then commit and push to GitHub. Phones pick up the new version the next time the arcade is opened with internet.
+
+## Ithaca
+
+You’re Odysseus. You wake up on a beach after twenty years away, dressed as a beggar, with 108 men in your house courting your wife. The whole island is there to walk around: the beach, the road through the olives, the courtyard, the great hall, the weaving room and the harbor.
+
+| | Keyboard and mouse | Touch |
+|---|---|---|
+| Walk, run, jump | **W A S D**, **Shift**, **Space** | Left thumb (push to the edge to run), arrow button |
+| Look | Mouse | Right thumb |
+| Speak or use | **E** | Tap the label |
+| Things you can do here | **F** | Hand button |
+| Take out the bow | **B** | Bow button |
+| Shoot | Hold the mouse button to draw, let go to shoot. Right button eases the string | Hold the round button, slide to aim, let go |
+| Change view, hint, undo | **V**, **H**, **U** | Menu |
+
+**The bow** hangs on the far wall of the great hall. Once you have it you can shoot anybody: Penelope, Telemachus, Antinous, any of the other suitors, the herdsmen, the old nurse, even the dog. A full draw flies true, and a head or chest shot does the most. Everyone who sees it reacts. Shoot Penelope and Telemachus comes for you with a spear. Shoot anyone in the hall and the suitors rush you, until enough of them are down that the rest give up. How it ends depends on who is still alive.
+
+You don’t have to shoot anyone. Whispers are private, but a public deed can turn the entire hall against you. A distraction gives you a few seconds unwatched. You can win the contest through the twelve axes, strike a bargain, take your family away or just sail off. **People** shows what each witness remembers and **Journal** keeps your recent turns. The game saves on this device.
+
+Run `npm run test:ithaca` to check the story rules, walk from the beach to the bow and shoot everyone on the island.
 
 ## Arrow Cube
 
@@ -212,7 +240,7 @@ The classic: the snake never stops, you steer it, and every apple makes it one l
 
 ## Honey Run
 
-An endless runner in 3D. A bear cub has made off with a pot of honey and is dashing down a three-lane country railway with the beekeeper and his bees after it. Swipe left or right to change lane, up to jump and down to roll (in the air, down drops you fast). On a computer: the arrow keys or W A S D, Space to jump, P to pause, B to get on a honeyboard.
+An endless runner in 3D. A bear cub has made off with a pot of honey and is dashing across the American West, down a three-lane railway, with the beekeeper and his bees after it. Swipe left or right to change lane, up to jump and down to roll (in the air, down drops you fast). On a computer: the arrow keys or W A S D, Space to jump, P to pause, B to get on a honeyboard.
 
 - **In the way:** jump the fences and hay carts, roll under the striped barriers, and go round the wagons, or run up a ramp and along their roofs, where the best coins are. Some trains roll towards you: their lamps are lit.
 - **The beekeeper:** run into something head-on and the run is over. Swipe sideways into a wagon and you only stumble, but he and his bees catch up, and a second stumble while they're near ends the run.
@@ -223,16 +251,17 @@ An endless runner in 3D. A bear cub has made off with a pot of honey and is dash
 - **Mystery hives** are also found on the line now and then. They're opened when the run is over: coins, honeyboards, or once in a while a jackpot.
 - **Coins** buy longer-lasting power-ups and new cubs in the shop, and after a crash you can pay to carry on from where you were, at most twice in a run. It always costs half as much again as the whole run has brought in (at least 1,000), and three times that the second time, so a run can't pay to keep itself going. Upgrading the magnet also makes each coin it pulls in worth more: double from level 2, triple from level 4. There are seven cubs, each with an outfit of its own.
 - **Goals:** there are always three in hand, and the pause card shows how you're getting on. Finish all three and your score multiplier goes up by one for good, straight away, with three new goals to start on in the same run.
-- The line runs through the seasons, 520 metres each: meadow, blossom, autumn, a beach at sunset, moonlight and snow, then round again, getting faster and busier as it goes.
+- **Across the West:** the line runs through eight places, one after another, and says where you are as you arrive: the coastal redwoods, Yosemite (granite walls and waterfalls), the snowy Rockies, Monument Valley, the Grand Canyon at sunset, Las Vegas at night, Yellowstone in autumn (geysers, hot springs and bison) and the Pacific coast (beaches and a big red bridge), then round again, getting faster and busier as it goes. Your first run sets off from Yosemite, with the Rockies next; after that each run starts somewhere different. The order and the lengths are in `js/route.js`.
+- **Skiing:** in the Rockies the line sometimes disappears over the edge of a mountain, and the cub skis down it: 880 metres of piste, dropping some 350, and a good deal faster than running. It starts among bare crags at the summit with the whole valley spread out below, goes over the lip, sweeps left and right down steep pitches and easier ones into the forest, and levels out in the village, where a crowd is waiting at the finish. On the steep the cub drops into a racer's crouch, and stands up out of it to turn. Go round the fir trees, jump the logs and drifts, and tuck under the banners. Ski between the flags of a gate for points: each one in a row is worth more, up to ten. Hit a jump and the cub flies high over the trees. In the air, press up for a flip, down for a grab, or left or right for a spin, as many as you can fit in. Two or three in one flight score far more than one, but only if the last is finished before you land. Tricks and gates give points, never coins. The beekeeper follows on a sledge.
 - **Scale:** a wagon stands about twice as tall as the cub and a lane is about twice as wide as the cub is tall. On a phone the camera sits close behind, so the lane you are in nearly fills the screen and the lanes beside it run off the edges; it glides across after the cub when you change lane.
 - **A busy line:** the lanes beside you are often a wall of wagons, two to six long, so much of the run is down corridors between trains, with plenty of ramps up onto the roofs, and trains start rolling towards you early on. Signals stand close beside the line and a stone road bridge crosses it every so often, high enough to float under on balloons.
-- **Beside the line:** it comes in stretches of 80 metres: streets of tall houses with shops and awnings, open country with trees, windmills and hives, a cutting between stone walls, a station with people waiting on the platforms, a bridge over a river, a tunnel, and a railway yard with stacked containers. Many stretches are electrified, with the wires running on overhead. Everything close to the line streams past at the edges of the screen, so the run feels fast.
-- **The look:** everything is painted in code when the game opens, with no picture files: bricks, planks, ballast, shop fronts, posters and the graffiti on the wagons (`js/textures.js`). Things cast real shadows, shiny ones reflect the sky, and clouds, hills and rooftops stand along the horizon. Each season has its own light, and its own things in the air: petals, leaves, sparks, fireflies or snow. Lamps, windows and train headlights glow at night. The cub has a soft shadow right under it that shows where it will land.
+- **Beside the line:** it comes in stretches of 80 metres: a town, open country, a cutting between walls of rock, a station with people waiting on the platforms, a bridge over a river, or a tunnel. Each place has its own: saloons and false fronts in the desert, log cabins in the parks, casinos in Las Vegas, painted houses by the sea, tree trunks and rock arches to run through. The things themselves are in `js/props.js`. Everything close to the line streams past at the edges of the screen, so the run feels fast.
+- **The look:** everything is painted in code when the game opens, with no picture files: bricks, planks, ballast, shop fronts, posters and the graffiti on the wagons (`js/textures.js`). Things cast real shadows, shiny ones reflect the sky, and clouds stand over the horizon. Each place has its own light, its own skyline (forest, granite domes, snowy peaks, mesas, a city or the bay) and its own things in the air, such as drifting leaves, dust or snow. Lamps, windows and train headlights glow at night. The cub has a soft shadow right under it that shows where it will land.
 - **The feel:** the cub is a jointed puppet: it sprints, leaps, spins, somersaults, tucks into a roll, surfs the board and dangles from the balloons, passing smoothly from one to the next. A lane change is quick off the mark and eases into the new lane, with a lean of the cub and a tip of the camera. The camera keeps to the height of what the cub last stood on, so a jump is seen to rise, and only climbs when it lands on a roof.
 - **Music:** a bouncy tune is played by the game itself, picking up speed with the run. It has its own switch on the pause card.
 - **Kept light for phones:** the cub is drawn part-way between the rules' steps, so the line glides by evenly whatever the screen's refresh rate. The trackside is built on another thread, so laying it never holds up a frame. Wagons a long way off are drawn plainer and every wagon's shadow is a box's; the nearest things are drawn first so hidden ground costs nothing. If the phone still can't keep up, the picture is drawn a notch less sharp until it runs smoothly, and as a last resort does without the cast shadows. It needs a browser with WebGL 2.
 
-**There is always a way through.** The line is laid a beat at a time, and one lane is always passable on foot: clear, or with a fence to jump, a barrier to roll under or a cart to hop. A train never starts in a lane with no way out to the side. `node tools/test-honey-run.mjs` checks the rules one by one, then a practice player that keeps to that promised lane runs forty different lines for six kilometres each without being stopped.
+**There is always a way through.** The line is laid a beat at a time, and one lane is always passable on foot: clear, or with a fence to jump, a barrier to roll under or a cart to hop. A train never starts in a lane with no way out to the side. `node tools/test-honey-run.mjs` checks the rules one by one, then a practice player that keeps to that promised lane runs forty different lines for six kilometres each without being stopped, skiing included. It checks that the mountain is downhill all the way and that nothing is hidden behind a brow until too late. It also builds the scenery for all eight places and checks that nothing hangs over the line and that no stretch is too heavy to draw.
 
 ## Prism Break
 
@@ -379,6 +408,72 @@ A first-person shooter for the computer: it needs a mouse and a keyboard, so it 
 
 `node tools/test-haywire.mjs` checks that the yard is the same from both ends and that every corner of it can be walked to, checks the rules one at a time (moving, the guns, reloading, mending, grenades, assists, the end of a match, the old arms: blows from each side, holding one back, reach, guarding on the right side and the wrong one, parries, feints, trading blows, shields, kicks, the bow's draw, throwing; lying down, sliding, dropped weapons; a blow with the gun; deathmatch in each arena of the Long Works; and Advance: taking and holding an objective, a sector falling, falling back, straying, battalions, the barrage, and where each side comes in), and then has the bots play a dozen whole matches of each kind in each mode. They must finish every one, with nobody stuck or outside the yard, the two teams must come out about even, hard bots must beat easy ones, and the same match must play out the same way twice. In Advance the attack must get through in some matches and not in others.
 
+## First Chair
+
+Skiing, at 29 real American resorts. Every trail is where it really is, with its real name and its real colour, on the real shape of the mountain, and the lifts run where the lifts run. The skiing is quicker and more forgiving than the real thing.
+
+It's made for a tablet on its side with a keyboard and an S Pen, though thumbs work too, and so does a phone.
+
+**Pick a resort** on the map of the country. Gore Mountain, Arapahoe Basin, Copper Mountain and Eldora are marked in red and come first, because you've skied them. The heart on each resort's card adds or takes away others. The card also shows the weather there right now, if there's internet. Everywhere is open from the start.
+
+**The trail map** is the mountain itself. Drag to move, pinch to zoom, turn two fingers to turn it. Pass the S Pen over a trail to see its name, tap it for how long and steep it is and its medal times, then **Just ski** or **Race it**. Start typing on the keyboard to find a trail by name. Tap open snow to be dropped there, or tap a lift to ride it. **Draw down the mountain with the S Pen** and your line becomes a race, with gates and medal times of its own. *Sky* and *Time* can follow the real weather and clock at the resort, or be whatever you like.
+
+**Lost?** The round map in the corner turns as you do: up is the way you're facing, your trail is lit in yellow, and the red badge points to the nearest lift. Tap it (or press M) for the whole trail map, with an arrow where you are. Your run waits: **Keep skiing**, M or the back arrow puts you straight back in it, clock and all. The corner map can be turned off in Settings.
+
+| | Keyboard | S Pen | Thumbs |
+|---|---|---|---|
+| Steer | ← → or A D | Hover left or right of the middle | Left thumb |
+| Tuck, for speed | ↑ or W | Hover near the top | Thumb up |
+| Brake | ↓ or S | Hover near the bottom | Thumb down |
+| Slide round a tight corner | ↓ while turning | Low, and to one side | Down, and to one side |
+| Jump | Hold Space, let go | Press, then lift | Hold Jump, let go |
+| Boost | Shift | Side button | Boost |
+| Spin and flip, in the air | ← → and ↑ ↓ | Press and drag | Left thumb |
+| Grab, in the air | Space or Shift | Side button | Jump or Boost |
+
+**V** switches to a helmet cam and back (it's in the pause menu too). **M** goes to the map, **R** starts again, **P** pauses, and **E** gets on a lift when you're beside one.
+
+**Skiing it well**
+- **Carve.** Hold a turn and the skis bite, the legs go out to the side and the turn tightens as they load up. When they spark gold, swing into the other turn and they fling you out of it: for a moment there's no weight on them, and they come round quickest just then. Linked turns are quicker than drifting straight down, and each one tops up the boost. A tuck is still quickest where it's steep and straight.
+- **Slide.** Brake while you turn and the tails swing round, for corners too tight to carve. Brake on its own for a stop.
+- **Pop.** Let go of jump right on the lip of a kicker (a moment late still counts) for the highest jumps. A dark ring shows where you'll come down.
+- **Logs and rails.** Most runs have logs lying down the side, and the terrain parks have steel rails and boxes. Ski up the little ramp, or drop on from above. Steer to turn your skis across, then tap against the way you tip (the bar shows how you're doing). Changing sides is a switch-up, and getting all the way to the end is worth more. Losing your balance ends exactly how you'd expect.
+- **Corks.** Spin and flip at the same time and it goes off its axis: rodeos and corks backwards, mistys and bios forwards. They're worth half as much again.
+- **Tricks.** Let go of a spin or a flip and it's brought round for you if you've started it properly. Land with your hands off and you've stomped it: more points, and it throws you on down the hill. Still spinning or grabbing when you touch down only just counts, and costs some speed. To go into a jump already spinning, hold a turn as you load it.
+- **Chains.** Each trick is worth more than the last, for as long as the chain lasts. Carving keeps it alive from one kicker to the next.
+- **Catch fire.** Get the boost to the top with a chain of three going and your skis light. While they burn the boost costs nothing and every trick counts for half as much again. Keep landing tricks to keep it lit; a fall puts it out.
+- Moguls slow you if you run straight at them, so turn.
+
+The game teaches these one at a time as you ski, and lists them under **Moves** when you pause.
+
+**On the way down.** Tricks and turns fill the boost bar, and so do snowflakes, cocoa and passing close to trees. In a race, ski between the gates (a missed one adds two seconds); your best run comes along as a ghost. Dex, Ingrid and Grandpa Joe race you down. They get better as your medals do, they fall over by themselves now and then, and if you run into the back of one fast enough they go flying (**Rivals in races** in Settings turns them off). If you stray off a race course you're put back on it. Stop at the foot of a lift to ride it. Go too far out of bounds and something comes after you.
+
+**Things to do.** Every mountain has a list of ten, made from its own trails and lifts: the steepest trail without a fall, a race against the locals, a cork off a particular trail, a crash under the longest chair that its riders rate a 6. They're under **To do** on the trail map; tap one to see where it is. When you're on a trail with something to do on it, the corner says what. Do enough of them and there's something new to wear.
+
+**Watch it again.** Land something good and a button offers it back to you (or press **T**), filmed from beside the jump, from the air and from where you land, in slow motion. **Save video** keeps it as a file. **Carry on** puts you straight back where you were. The best of the run is in the pause menu.
+
+**Wiping out.** Hit something hard enough, or land badly, and you come apart. Skis, poles, hat and gloves go everywhere, you bounce off whatever is in the way, the picture turns to an X-ray at each break, and the skeleton in the corner keeps count of the bones. Other skiers can be knocked over too (they get up again).
+- You're still in charge, more or less: steer to aim yourself, and tap jump to flop a bit further. Boost gets you up early.
+- Press **B** in the air (or tap **Bail**) to let go on purpose.
+- When you stop, you get the bill: what broke, what you hit and how fast, how far you slid, and marks from the people on the nearest chairlift, with a replay from the side. **Get up** (Space) carries on down the hill from where you landed, in one piece. **Do it again** (R) puts you back just before it went wrong.
+- The bone button keeps your **Worst falls**. Break a hundred bones and there's something to wear for it.
+- Small falls get straight up by themselves, and falls in a race are quick. If you'd rather not, turn off **Big wipeouts** in Settings.
+
+Every resort has eight stamps to earn, and trails, medals and golds unlock things to wear.
+
+**What's on the mountain.** Snow guns stand down the edges of the runs, and some are going in the early morning and at night. Every lift has a queue in the ropes at the bottom, and a map board and a signpost at the top showing the real trails from there. There are numbered towers with mats round them, patrol huts, parked snowcats and racks of skis. By mid-morning the middle of a groomed run is skied out and tracked up, and the corduroy lasts longest down the sides. Orange SLOW fences stand above the lifts: ski into one and it goes over, and takes some of your speed with it.
+
+**Where the mountains come from**
+- Trails and lifts: [OpenSkiMap](https://openskimap.org), © OpenStreetMap contributors ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)). A few names, colours or lines may be out of date or missing, because the map is.
+- The shape of the ground: [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/), mostly from the US Geological Survey's 3D Elevation Program.
+- Where the trees are: [ESA WorldCover 2021](https://esa-worldcover.org) (© ESA WorldCover project, contains modified Copernicus Sentinel data (2021), CC BY 4.0).
+- Buildings: [Overture Maps Foundation](https://overturemaps.org), © OpenStreetMap contributors and others (ODbL).
+- State outlines: US Census Bureau. Live weather: [Open-Meteo](https://open-meteo.com) (CC BY 4.0); only the resort's position is sent.
+
+The kickers, moguls, gates and yeti are made up, and so is where the snow guns, huts and signs stand. The game has nothing to do with the resorts, and it's no use for finding your way around a real mountain.
+
+`npm run test:first-chair` sends a practice skier down every trail that can be raced at the first four resorts. `node tools/test-first-chair.mjs all` does every resort, about 2,700 races in under a minute. To rebuild the mountains, or add one, see the top of `tools/first-chair/build-data.py`.
+
 ## Files
 
 - `index.html`: the arcade menu
@@ -393,10 +488,12 @@ A first-person shooter for the computer: it needs a mouse and a keyboard, so it 
 - `games/minesweeper/`: Minesweeper (`logic.js` makes no-guess boards and solves them; `game.js` draws the board and handles touch)
 - `games/star-swarm/`: Star Swarm (`engine.js` is the whole game as plain numbers, stepped 60 times a second: flight scripts, the formation, attacks, the tractor beam, scoring; `sprites.js` is the pixel art and the arcade font; `game.js` draws it and handles the controls)
 - `games/snake/`: Snake (`engine.js` has the rules: steps, turns, apples, stars, walls and wrapping; `game.js` draws the snake sliding from cell to cell and handles swipes and keys)
+- `games/ithaca/`: Ithaca (`world.js` has the rules of the story, with no screen: who saw what, who knows you, who is dead, and the endings; `sim.js` is everything moving about in it: walking, the crowd, the arrows and the fight; `island.js` lays out the island, what you can bump into and where everyone sits; `people.js` builds the people from a few shared shapes and poses them; `gl.js` is a small WebGL 2 renderer: flat washes of light, sun shadows, firelight, sea, and an ink line round everything; `sound.js` makes the sounds; `game.js` is the camera, controls and panels)
 - `games/honey-run/`: Honey Run (`engine.js` has the rules and lays the line; `gl.js` is a small WebGL renderer: flat and smooth shading, light worked out for each pixel with a rim and a glint, fog, a world that bends away, shadows, soft glows; `models.js` builds the cub, wagons, coins and power-ups, `world.js` the countryside, its seasons and the stretches beside the line, built chunk by chunk in `chunk-worker.js`; `game.js` is the camera, controls, shop and goals)
 - `games/prism-break/`: Prism Break (`engine.js` is the physics and the rules; `levels.js` the fifty maps and the ones built after; `bot.js` the practice player, which also plays behind the title; `art.js` paints the bricks, capsules and backdrops; `game.js` is the screen)
 - `games/new-in-town/`: New in Town (`data.js` lists everything in the town: places, careers, courses, homes, shops, shares, businesses, fish, dreams, trophies and ribbons; `events.js` is the cards that turn up; `engine.js` has the rules of a life, with no screen: time, money, skills, work, study and the turn of the seasons; `living.js` adds the bigger parts: people and love and children, property, a business, fishing; `vice.js` adds the low road: crime, vice, Sal's crew and the law; `inside.js` is prison; `feuds.js` exes and enemies; `pier.js` blackjack, the gull races and the lotto; `fame.js` followers and royalties; `town.js` the economy, the Gazette, the allotment and the curio shop; `legacy.js` gifts to the town, sidelines and the obituary; `kin.js` brothers, sisters and grandchildren; the newer parts each live in a file of their own, listed in `mods.js` (their rules) and `ui-mods.js` (their screens), and plug into the rules through the hooks described at the top of `engine.js`: `hill.js` the plain things to do up the hill, `folk.js` (with `folk-cast.js` and `folk-tales.js`) the townsfolk, `clubs.js` clubs and reading, `coast.js` the coast and the Merrow, `motor.js` driving and the garage, `market.js` the farm and the market, `soul.js` traits, church and the mind, `careers.js` (with `careers-tales.js`) the story of each career, `chapters.js` chapters, old age and the will, `flutter.js` the gambling habit, `wants.js` (with `wants-lib.js`, `wants-partner.js` and `wants-family.js`) what your people want, `heists.js` the low road's plans, the detective and the rival crew, `annals.js` the town's elections and history (drawn on the map as it happens), `midlife.js` the middle years, `gaol2.js` (with `gaol2-tales.js`) life inside, `comfort.js` living well and the yacht, `proceeds.js` what crime money and blaming Sal cost later, `firm.js` (with `firm-lib.js` and `firm-tales.js`) running a business, `moor.js` (with `moor-tales.js`) Starling Moor, `away.js` (with `away-lib.js` and `away-tales.js`) holidays and going away, `street.js` (with `street-lib.js`, `street-cards.js` and `street-tales.js`) the house, the garden and the street; `mini.js` is the fourteen games played at work, and `minilogic.js` makes their puzzles and marks them, and the newer parts' games are in their own `-games.js` files; `art.js` draws the map and the faces; `game.js` is the screen)
 - `games/haywire/`: Haywire (`world.js` is the yard as columns of solid slabs, and answers what a ray hits, where a body can stand and how to walk from one place to another; `map.js` lays Foundry Yard out by hand; `line.js` does the same for the Long Works, whose five arenas are deathmatch maps; `front.js` builds the Iron Front, the map for Advance, from parts: houses, trenches, shell holes, hills and walls; `engine.js` has the rules of a match, with no screen: moving, the guns, grenades, scoring; `bots.js` is how the bots think (in Advance, robots heading for the same objective share one worked-out map of the way there, rather than each searching); `gl.js` is a small WebGL 2 renderer with sun shadows and patterns worked out for each pixel; `mesh.js` turns the map into triangles and works out the soft light on it; `models.js` builds the robots and the guns; `fx.js` is tracers, sparks, smoke and the pieces of a scrapped robot; `game.js` is the screen: mouse and keys, the camera, the radar, the scores and the menus)
+- `games/first-chair/`: First Chair (`resorts/` holds each mountain in one small file; `data.js` unpacks it; `mountain.js` turns it into ground, trails, trees and lifts; `engine.js` is the skiing, stepped 120 times a second, with the races and the practice skier; `goals.js` makes each mountain's list of things to do; `cinema.js` is the cameras for watching a trick again; `ragdoll.js` is the body when you fall, and what breaks, and `wipeout.js` draws it, the X-ray and the skeleton chart; `gl.js` is the WebGL 2 renderer, `shaders.js` its paint and `shade.js` the shadows of the mountains and the tracks in the snow; `woods.js` grows the trees; `furnish.js` works out where the snow guns, huts and fences go and `resort.js` builds them; `mini.js` is the corner map; `pictures/` are portraits for the home screen, taken by `tools/first-chair/pictures.mjs`; `models.js` the skier, lifts and lodges; `map.js` the trail map; `usa.js` the country; `weather.js` and `sound.js` as named; `game.js` is the screen and the controls)
 - `shared/`: sound, haptics, saving and offline support used by every game (`arcade.js`), plus the screen frame, pop-up cards and confetti used by the newer games (`screen.css`, `ui.js`)
 - `sw.js`: the offline file list. Regenerate it after any change with `node tools/build-sw.mjs`
 - `tools/`: the local server, the tests for each game, the makers of Loop Shot's pictures, levels and cannon (`tools/loop-shot/`), and the icon maker (`tools/make-icons.ps1`)
