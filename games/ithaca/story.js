@@ -41,12 +41,23 @@ export const alive = (s, id) => crowd[id] ? (s.fallen[id] || 0) < crowd[id] : !s
 export const slain = (s) => rivals.reduce((n, id) => n + (s.fallen[id] || 0), 0);
 export const left = (s) => total - slain(s);
 
+// The same immortal under three appearances. The first encounter on the
+// shore still belongs to Book XIII. Later, she walks among the islanders.
+export function guise(s) {
+  if (!s.hour && !s.met) return s.goddess ? 'goddess' : 'shepherd';
+  return s.unveiled === s.hour || s.hour === 3 || s.hour === 5 ? 'goddess' : 'mentor';
+}
+
 // Where someone is at this hour, or null if they're nowhere to be found.
 export function whereIs(s, id) {
   const h = s.hour, set = s.morning && !s.done.goatherd;
   if (isRival(id)) return h === 3 || h > 4 || id === 'ant' && s.raided || s.leaving ? null : 'hall';
   switch (id) {
-    case 'athena': return h === 0 && !s.met ? 'beach' : null;
+    case 'athena':
+      if (s.vanished === h) return null;
+      if (!h && !s.met) return 'beach';
+      if (h === 6) return 'farm';
+      return h < 2 ? 'road' : 'yard';
     case 'swine': return h < 2 || h === 3 ? 'hut' : h === 2 && set ? 'road' : h === 6 ? 'farm' : 'yard';
     case 'cattle': return h === 3 ? null : h === 6 ? 'farm' : 'yard';
     case 'son': return h === 1 ? 'hut' : h === 6 ? 'farm' : h === 0 || h === 3 && s.done.arms ? null : 'hall';
@@ -389,7 +400,7 @@ const IDS = new Map(HOMER.map((h, i) => [h.id, i]));
 export const inHomer = (id) => IDS.has(id);
 export const homerStep = (id) => IDS.get(id) ?? -1;
 // Things you can do on the way without leaving the poem.
-const ASIDES = new Set(['where', 'gifts', 'cup', 'orchard', 'altar', 'inspect', 'shroud', 'nurseTalk', 'weave', 'talk-swine', 'talk-cattle', 'pray', 'vision20', 'test', 'stone23', 'listen', 'pet', 'feed', 'price', 'nymphs', 'news']);
+const ASIDES = new Set(['unveil', 'wisdom', 'fireGift', 'openBox', 'packShoes', 'sandals', 'where', 'gifts', 'cup', 'orchard', 'altar', 'inspect', 'shroud', 'nurseTalk', 'weave', 'talk-swine', 'talk-cattle', 'pray', 'vision20', 'test', 'stone23', 'listen', 'pet', 'feed', 'price', 'nymphs', 'news']);
 const BEG = IDS.get('beg');
 // Small things can be missed: the hour goes by, or they've been dealt with.
 const EARLIEST = [13, 16, 17, 19, 20, 23, 24];

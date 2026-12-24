@@ -3,9 +3,9 @@
 // itself (who knows, who's angry, how it ends) lives in world.js; this file
 // asks it what things mean and makes people behave accordingly. No screen.
 
-import { YARD, HALL, AXES, START, homes, seats, spots, landmarks, stations, kinHomes, arrivals, floorAt, ground, push, trace, placeAt, random } from './island.js';
+import { YARD, HALL, AXES, START, homes, seats, spots, walks, landmarks, stations, kinHomes, arrivals, floorAt, ground, push, trace, placeAt, random } from './island.js';
 import { cast, choices, crowd, goal, hostile, alive, slain, isRival, newGame, play, strike, miss, broke, perish, rout, whereIs } from './world.js';
-import { scenes } from './story.js';
+import { guise, scenes } from './story.js';
 import { HIP, LOOKS, POSES, archer, gait, joints, kinLook, settle, suitorLook } from './people.js';
 
 const G = 9.8, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), TAU = Math.PI * 2;
@@ -47,16 +47,22 @@ export class Sim {
     kinHomes.forEach((h, i) => add('kin' + (i + 1), 'kin', kinLook(i, r), h));
     this.by = Object.fromEntries(this.men.map((m) => [m.id, m]));
     this.props = this.men.length + 1; this.owlRow = this.props + 1; this.kingRow = this.props + 2; this.gullRow = this.props + 3;
+    this.mentorRow = this.props + 4; this.goddessRow = this.props + 5; this.shoeRow = this.props + 6;
+    this.by.athena.shepherdRow = this.by.athena.who;
     this.grid();
     this.load(saved);
   }
   // A row of colours for each person: Odysseus first, the odds and ends last.
-  palette() { return [LOOKS.beggar.row, ...this.men.map((m) => m.look.row), LOOKS.props.row, LOOKS.owl.row, LOOKS.king.row, LOOKS.gull.row]; }
+  palette() { return [LOOKS.beggar.row, ...this.men.map((m) => m.id === 'athena' ? LOOKS.athena.row : m.look.row), LOOKS.props.row, LOOKS.owl.row, LOOKS.king.row, LOOKS.gull.row, LOOKS.mentor.row, LOOKS.goddess.row, LOOKS.sneaker.row]; }
 
   // Where someone belongs at this point in the story: a spot to be in, or null.
   station(m) {
     const s = this.state, at = whereIs(s, m.group);
     if (!at) return null;
+    if (m.id === 'athena' && walks[at]) {
+      const [x, z] = walks[at][0];
+      return { x, z, sit: 0, yaw: 0, key: at };
+    }
     if (m.group === 'swine' && at === 'road') { const p = this.you, k = p.x > 0 ? -1 : 1; return { x: p.x + Math.cos(p.yaw) * 1.5 * k - Math.sin(p.yaw) * 0.9, z: p.z + Math.sin(p.yaw) * 1.5 * k + Math.cos(p.yaw) * 0.9, yaw: p.yaw, sit: 0, key: 'road' }; }
     const q = stations[m.id], key = q?.[at + s.hour] ? at + s.hour : q?.[at] ? at : 'base';
     return { sit: 0, ...(key === 'base' ? m.base : q[key]), key };
@@ -77,18 +83,28 @@ export class Sim {
     this.wake = saved && saved.wake !== undefined ? saved.wake : saved ? WAKE : 0;
     if (this.wake < WAKE) { this.you.face = this.you.yaw = START.yaw; settle(this.you.j, POSES.washed(0), 1); }
     this.arrows = [];
-    this.owl = null; this.watchFor = this.state.watch ? 12 : 0; this.leaving = 0; this.over = !!this.state.ending;
+    this.flashes = [];
+    this.lastCry = null;
+    this.owl = null; this.watchFor = this.state.watch ? 12 : 0; this.over = !!this.state.ending;
     for (const m of this.men) {
-      Object.assign(m, { mode: 'home', flat: false, dead: false, gone: false, away: false, hp: HP[m.id] || 60, arms: 'fists', cool: 0, hold: undefined, happy: false, key: null });
+      Object.assign(m, { mode: 'home', startled: 0, flat: false, dead: false, gone: false, away: false, hp: HP[m.id] || 60, arms: 'fists', cool: 0, hold: undefined, happy: false, key: null });
       const spot = this.state.dead[m.id];
       this.settleIn(m, m.base, true);
       if (spot) { this.lay(m, spot === true ? { fall: m.id === 'irus' ? 'dead2' : 'dead0', ...(m.id === 'irus' ? stations.irus.yard : {}) } : spot); settle(m.j, this.want(m), 1); }
     }
     this.sync(true);
     this.place = this.state.place;
+    const a = this.by.athena, walk = saved?.walker;
+    if (walk && a.key === walk.key && walks[a.key]) {
+      Object.assign(a, {x:walk.x, z:walk.z, y:floorNear(walk.x,walk.z), yaw:walk.yaw, waypoint:walk.waypoint, direction:walk.direction});
+    }
     this.settling = 0;
   }
-  save() { const y = this.you; return { state: this.state, x: +y.x.toFixed(2), z: +y.z.toFixed(2), yaw: +y.yaw.toFixed(3), bow: y.bow, wake: Math.min(WAKE, this.wake) }; }
+  save() {
+    const y = this.you, a = this.by.athena;
+    const walker = !a.gone && walks[a.key] ? {key:a.key, x:a.x, z:a.z, yaw:a.yaw, waypoint:a.waypoint, direction:a.direction} : null;
+    return { state: this.state, walker, x: +y.x.toFixed(2), z: +y.z.toFixed(2), yaw: +y.yaw.toFixed(3), bow: y.bow, wake: Math.min(WAKE, this.wake) };
+  }
   // Back to the last moment when the story was still Homer's.
   rejoin() { if (!this.fork) return false; this.history = []; this.load(this.fork); this.tell('undo'); return true; }
   get armed() { return this.state.bag.includes('bow'); }
@@ -115,10 +131,10 @@ export class Sim {
   act(choice) {
     this.remember();
     const had = this.armed;
+    if (['counsel', 'bold'].includes(choice.id)) this.vanish();
     this.set(play(this.state, choice));
     if (this.state.watch) this.watchFor = 14;
     if (!had && this.armed) this.you.bow = !this.state.hiddenBow;
-    if (['counsel', 'bold'].includes(choice.id)) this.leaving = 7;
     if (choice.id === 'brandish') this.you.bow = true;
     if (['return', 'rest'].includes(choice.id)) this.you.bow = false;
   }
@@ -136,6 +152,7 @@ export class Sim {
       this.tell('hour', state.hour);
     }
     if (fresh) this.hush = Math.max(this.hush, quiet ? 0.5 : Math.min(7.5, 2 + event.text.length * 0.022));
+    if (moved || !state.wearing) this.flashes = [];
     this.sync(moved);
     if (fresh && !quiet) this.tell('story', event);
     if (state.ending && !this.over) { this.over = true; this.tell('end', event); }
@@ -144,6 +161,7 @@ export class Sim {
 
   // Moves people from what they were doing to what the story now has them do.
   sync(cold = false) {
+    this.you.shoes = this.state.wearing ? this.shoeRow : null;
     const s = this.state, war = s.foes.includes('suitors'), raid = s.foes.includes('kin');
     if (war && !this.battle) {
       this.battle = 0.01;
@@ -158,7 +176,20 @@ export class Sim {
       if (men && s.massacre) { if (s.clean) m.gone = true; else { this.lay(m, { fall: ['dead0', 'dead1', 'dead2'][Math.floor(m.q) % 3], sit: 0 }); if (cold) settle(m.j, this.want(m), 1); } continue; }
       if (men && s.leaving && !cold && !m.gone) { m.mode = 'flee'; continue; }
       const h = this.station(m);
-      if (!h) { if (cold || m.group !== 'athena' && Math.hypot(m.x - this.you.x, m.z - this.you.z) > 6 || m.group === 'son') { m.gone = m.away = true; } else if (m.group !== 'athena') m.mode = 'leave'; if (cold && m.group === 'athena') m.gone = m.away = true; m.key = null; continue; }
+      if (m.id === 'athena') {
+        if (!h) { m.gone = m.away = true; m.key = null; continue; }
+        const form = guise(s);
+        m.look = form === 'shepherd' ? LOOKS.athena : LOOKS[form];
+        m.who = form === 'shepherd' ? m.shepherdRow : this[form + 'Row'];
+        if (m.key !== h.key || cold) {
+          m.waypoint = 1; m.direction = 1;
+          m.gone = m.away = false;
+          this.settleIn(m, h, true);
+          m.key = h.key;
+        }
+        continue;
+      }
+      if (!h) { if (cold || Math.hypot(m.x - this.you.x, m.z - this.you.z) > 6 || m.group === 'son') { m.gone = m.away = true; } else m.mode = 'leave'; m.key = null; continue; }
       if (m.away) { m.gone = m.away = false; m.key = null; }
       if (m.gone) continue;
       if (m.key !== h.key || cold) { const near = Math.hypot(m.x - this.you.x, m.z - this.you.z) < 25 && Math.hypot(h.x - m.x, h.z - m.z) < 25; this.settleIn(m, h, cold || m.key === null || !near); m.key = h.key; if (m.id === 'irus' && s.irus) settle(m.j, this.want(m), cold ? 1 : 0); }
@@ -215,13 +246,13 @@ export class Sim {
     for (const m of this.men) if (!m.gone) this.live(m, dt);
     this.fly(dt);
     if (this.watchFor > 0 && this.state.watch && (this.watchFor -= dt) <= 0) { this.state = { ...this.state, watch: null }; this.tell('note', 'They turn back from the sea.'); }
-    if (this.leaving > 0 && (this.leaving -= dt) <= 0) this.vanish();
+    while (this.flashes.length && this.time - this.flashes[0].t > 0.48) this.flashes.shift();
     if (this.owl && (this.owl.t += dt) > 14) this.owl = null;
   }
   vanish() {
     const a = this.by.athena;
     if (a.gone) return;
-    a.gone = true;
+    a.gone = a.away = true;
     this.owl = { x: a.x, y: a.y + 1.2, z: a.z, t: 0 };
     this.tell('owl', this.owl);
   }
@@ -293,6 +324,7 @@ export class Sim {
       p.x = clamp(p.x, -118, 78); p.z = clamp(p.z, -60, 134);
       if (ground(p.x, p.z) < -0.95 && floorAt(p.x, p.z, p.y) < -0.95 || p.y + 1.2 < ground(p.x, p.z)) { p.x = x; p.z = z; }
     }
+    const airborne = p.air > 0.12;
     // Falling, landing, jumping.
     const floor = floorAt(p.x, p.z, p.y);
     if (p.y > floor + 0.02 && !(p.vy <= 0 && p.y - floor < 0.48 && p.air === 0)) {
@@ -302,7 +334,8 @@ export class Sim {
     const pace = Math.hypot(p.x - x0, p.z - z0) / dt, was = p.stride;
     p.pace += (Math.min(6, pace) - p.pace) * (1 - Math.exp(-dt * 10));
     p.stride += p.pace * dt * (p.pace > 3.4 ? 1.75 : 2.35);
-    if (p.air === 0 && p.pace > 0.6 && Math.floor(was / Math.PI) !== Math.floor(p.stride / Math.PI)) this.tell('step', p);
+    const footfall = p.air === 0 && pace > 0.3 && p.pace > 0.6 && Math.floor(was / Math.PI) !== Math.floor(p.stride / Math.PI);
+    if (footfall) this.tell('step', p);
     // Which way the body faces: along the walk, or along the aim.
     const aim = p.aiming > 0 || drawing;
     if (aim) p.face = toward(p.face, p.yaw, 1 - Math.exp(-dt * 16));
@@ -327,7 +360,40 @@ export class Sim {
     if (place !== s.place) {
       if ((this.settling += dt) > 0.35) { this.settling = 0; this.arrive(place); }
     } else this.settling = 0;
+    if (this.state.wearing && !this.over && p.air === 0 && (footfall || airborne)) this.lightStep();
   }
+
+  lightStep() {
+    const p = this.you, s = this.state;
+    const side = Math.cos(p.stride) > 0 ? 1 : -1;
+    const x = p.x + Math.cos(p.yaw) * side * 0.12, z = p.z + Math.sin(p.yaw) * side * 0.12;
+    this.flashes.push({x, y:p.y + 0.08, z, side, t:this.time});
+    p.lit = side; p.litUntil = this.time + 0.21;
+    if (placeAt(p.x, p.z) !== s.place) return;
+
+    // Test sight from actual eyes to the sole, including intervening walls,
+    // tables and other scenery. Each person or seated company remembers once.
+    const seen = new Map();
+    for (const m of this.men) {
+      const id = m.group, person = s.people[id];
+      if (!person || id === 'athena' || m.gone || m.dead || person.sawFlame ||
+          whereIs(s,id) !== s.place || s.watch?.ids.includes(id)) continue;
+      const dx = x - m.x, dz = z - m.z, d = Math.hypot(dx,dz);
+      if (d > 11 || (Math.sin(m.yaw)*dx - Math.cos(m.yaw)*dz) < -0.12*d) continue;
+      const eyes = [m.x, m.y + (m.sitting ? m.sitting + 0.73 : 1.6), m.z];
+      if (trace(eyes, [x, p.y + 0.18, z]) < 1) continue;
+      if (!seen.has(id) || seen.get(id).d > d) seen.set(id,{m,d});
+      m.startled = 2.5;
+    }
+    if (!seen.size) return;
+    const watchers = [...seen.values()].sort((a,b) => a.d - b.d).map(v => v.m.group);
+    const next = play(s, {id:'firestep', label:'Fire underfoot', seen:watchers});
+    // Let one cry be heard above the crowd. Later witnesses still remember.
+    const quiet = this.lastCry?.place === s.place && this.time - this.lastCry.t < 12;
+    if (!quiet) this.lastCry = {place:s.place, t:this.time};
+    this.set(next, quiet);
+  }
+
   arrive(place) {
     const s = this.state, first = !(s.visited || []).includes(place), next = play(s, { id: place, label: 'To ' + place });
     next.visited = [...new Set([...(s.visited || ['beach']), s.place, place])];
@@ -346,6 +412,9 @@ export class Sim {
     if (m.flinch > 0) return m.sitting ? { ...POSES.sit(t, q), lean: 0.35, nod: 0.3 } : POSES.hurt();
     if (m.swing > 0) return m.swing > 0.3 ? POSES.windup() : POSES.stab();
     if (m.id === 'irus' && ['down', 'dead'].includes(s.irus) && m.mode === 'home') return POSES.propped(t, q);
+    if (m.startled > 0 && ['home','alert'].includes(m.mode)) {
+      return { ...(m.sitting ? POSES.sit(t,q) : POSES.stand(t,q)), lean:-0.2, nod:0.31, la:1.15, le:1.05, lo:-0.36, ra:1.2, re:0.9, ro:0.32 };
+    }
     if (m.sitting) {
       if (m.id === 'penelope') return s.hour === 3 || s.hour === 5 ? POSES.basin(t, q) : POSES.throne(t, q);
       if (m.id === 'bard') return POSES.lyre(t, q);
@@ -373,6 +442,7 @@ export class Sim {
   live(m, dt) {
     const p = this.you, s = this.state;
     if (m.dead) { settle(m.j, this.want(m), 1 - Math.exp(-dt * 5.5)); m.y += (floorAt(m.x, m.z, m.y + 0.1) - m.y) * Math.min(1, dt * 8) * (m.sitting ? 0 : 1); return; }
+    m.startled -= dt;
     m.wait -= dt; m.cool -= dt; m.flinch -= dt;
     const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz), look = Math.atan2(dx, -dz);
     let gx = null, gz = null, fast = 0, face = null;
@@ -380,7 +450,20 @@ export class Sim {
     const up = !['home'].includes(m.mode) && m.wait <= 0 && !(m.id === 'penelope' && m.mode === 'alert');
     if (up && m.sitting) { m.sitting = 0; m.y = floorAt(m.x, m.z, m.home.y); }
     const stood = () => { const h = m.home; return h.table !== undefined ? [h.x + Math.sign(Math.sin(h.yaw)) * -0.66, h.z] : h.sit ? [h.x + Math.sin(h.yaw) * 0.75, h.z - Math.cos(h.yaw) * 0.75] : [h.x, h.z]; };
-    if (up && m.flinch <= 0) switch (m.mode) {
+    if (m.id === 'athena' && walks[m.key]) {
+      const route = walks[m.key];
+      if (d < 2.9) face = look;
+      else if (m.wait <= 0) {
+        [gx, gz] = route[m.waypoint]; fast = 1.18;
+        if (Math.hypot(gx-m.x, gz-m.z) < 0.22) {
+          if (!m.waypoint || m.waypoint === route.length - 1) {
+            m.direction *= -1;
+            m.wait = 2;
+          }
+          m.waypoint += m.direction;
+        }
+      }
+    } else if (up && m.flinch <= 0) switch (m.mode) {
       case 'yield': if (this.over && (m.knelt = (m.knelt || 0) + dt) > 7 + (m.q % 8)) m.mode = 'flee'; // falls through
       case 'alert': case 'dread': [gx, gz] = stood(); fast = 1.6; face = look; break;
       case 'cower': face = look; break;
@@ -613,7 +696,7 @@ export class Sim {
     const harm = part === 'head' ? 70 + 130 * a.power : part === 'body' ? 25 + 85 * a.power : 18 + 30 * a.power;
     m.hp -= harm;
     this.tell('hit', { m, part, a });
-    if (m.id === 'athena') { this.remember(); this.set(strike(this.state, 'athena')); this.vanish(); return; }
+    if (m.id === 'athena') { this.remember(); this.vanish(); this.set(strike(this.state, 'athena')); return; }
     if (m.hp <= 0) this.fell(m, { a, part });
     else {
       m.flinch = 0.7; m.swing = 0;
@@ -655,7 +738,7 @@ export class Sim {
       if (off < 1.25 && (!best || score < best.score)) best = { id, score, at: [x, y, z], talk };
     };
     for (const m of this.men) {
-      if (m.gone || m.dead || m.mode === 'flee' || m.mode === 'yield' || m.mode === 'leave' || s.foes.includes(m.id) || m.group === 'kin' || m.group === 'hound' || m.id === 'athena' && s.met) continue;
+      if (m.gone || m.dead || m.mode === 'flee' || m.mode === 'yield' || m.mode === 'leave' || s.foes.includes(m.id) || m.group === 'kin' || m.group === 'hound' || m.id === 'athena' && whereIs(s,'athena') !== s.place) continue;
       if (s.war && cast[m.group]?.[2] === 'hall') continue;
       const named = homes[m.id];
       if (['goat', 'irus', 'maid', 'seer', 'bard', 'laertes'].includes(m.id) && Math.hypot(m.x - p.x, m.z - p.z) < 3 && !choices(s, m.id).length) continue;
@@ -663,7 +746,7 @@ export class Sim {
       else if (Math.hypot(m.x - p.x, m.z - p.z) < 1.5) offer('suitors', m.x, m.y + 1.2, m.z, 1.5, true);
     }
     if (s.place === 'hall' && scenes(s).some((q) => q.who === 'act' && !q.auto)) offer('act', 0, HALL + 1.2, -7.4, 3, false);
-    for (const id in spots) { if (id === 'bow' && this.armed || ['cave', 'gifts', 'orchard'].includes(id) && !choices(s, id).length) continue; const [x, y, z, r] = spots[id]; offer(id, x, y, z, r, false); }
+    for (const id in spots) { if (id === 'bow' && this.armed || ['cave', 'gifts', 'orchard', 'shoebox'].includes(id) && !choices(s, id).length) continue; const [x, y, z, r] = spots[id]; offer(id, x, y, z, r, false); }
     return best;
   }
   // Where the story would send you next.

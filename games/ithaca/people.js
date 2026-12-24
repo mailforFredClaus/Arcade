@@ -179,13 +179,57 @@ export function defineParts(R) {
   part('foreRag' + name, (b) => { b.loft([[-0.1, 0.036], [-0.25, 0.026]], s('skin'), { n: 8 }); hand(b); cloth(b, () => b.loft([[0.03, 0.06], [-0.08, 0.07], [-0.17, 0.082], [-0.16, 0.05]], (i) => s('cloak', i % 3 ? 1 : 0.8), { n: 10 })); });
   }
   part('thigh', (b) => b.loft([[0.03, 0.07], [-0.05, 0.085], [-0.2, 0.074], [-0.38, 0.056], [-0.45, 0.052], [-0.48, 0.03]], s('skin'), { n: 10 }));
-  part('shin', (b) => {
+  for (const leg of ['shin', 'calf']) part(leg, (b) => {
     b.ball(0, 0, -0.008, 0.05, s('skin'), 8, 5); b.loft([[0.0, 0.048], [-0.1, 0.053, 0.06, 0, 0.012], [-0.2, 0.046, 0.05, 0, 0.008], [-0.36, 0.031], [-0.42, 0.034]], s('skin'), { n: 10 });
+    if (leg === 'calf') return;
     b.sheet([[0.1, 0.02], [0.02, 0.05], [-0.08, 0.05], [-0.15, 0.035], [-0.18, 0.012]].map(([z, w]) => [[-w, -0.475, z], [-w * 0.9, -0.43, z], [0, -0.4 - Math.max(0, -z) * 0.25, z], [w * 0.9, -0.43, z], [w, -0.475, z]]), s('skin'), { around: () => [0, -0.6, 0] });
     b.box(-0.052, -0.49, -0.185, 0.052, -0.472, 0.075, s('leather', 0.7));
     for (const y of [-0.15, -0.23, -0.31, -0.39]) b.loft([[y, 0.056 - (y < -0.2 ? 0.012 : 0) - (y < -0.3 ? 0.006 : 0), 0.06 - (y < -0.2 ? 0.01 : 0) - (y < -0.3 ? 0.008 : 0), 0, 0.006], [y - 0.014, 0.055 - (y < -0.2 ? 0.012 : 0) - (y < -0.3 ? 0.006 : 0), 0.059 - (y < -0.2 ? 0.01 : 0) - (y < -0.3 ? 0.008 : 0), 0, 0.006]], s('leather'), { n: 9 });
     b.box(-0.05, -0.445, -0.1, 0.05, -0.43, -0.075, s('leather'));
   });
+
+  // The sneakers pivot at the ankle. The strip around each sole is a
+  // separate emissive part, visible only when that foot strikes the ground.
+  part('sneaker', (b) => {
+    const rim = (h,w,l,z) => [h,w,l,0,z];
+    b.loft([rim(0,0.061,0.143,-0.053),rim(0.014,0.072,0.154,-0.053),
+      rim(0.05,0.073,0.154,-0.053),rim(0.053,0.065,0.146,-0.053)],
+      (i,j) => s(j === 0 ? 'dark' : 'white'), {n:20});
+    b.loft([rim(0.05,0.07,0.15,-0.055),rim(0.092,0.068,0.144,-0.055),
+      rim(0.108,0.065,0.113,-0.024),rim(0.15,0.061,0.081,0),
+      rim(0.182,0.064,0.076,0.004),rim(0.183,0.045,0.05,0)],
+      (i,j) => s(j === 0 || j === 4 ? 'cloth' : 'cloak'), {n:20});
+    for (let i=0;i<4;i++) {
+      const y=0.105+i*0.014, z=-0.15+i*0.022;
+      b.bar([-0.036,y,z],[0.036,y,z],0.006,0.006,s('white'),6);
+    }
+    for (const k of [-1,1]) {
+      b.bar([0.067*k,0.073,-0.104],[0.062*k,0.119,0.003],0.008,0.016,s('trim'),6);
+      for (let j=0;j<4;j++) b.ball(0.073*k,0.031,-0.105+j*0.049,0.009,s('lip'),7,4);
+    }
+    b.box(-0.03,0.073,0.073,0.03,0.15,0.094,s('cloth'));
+  });
+  part('litSole', (b) => b.as('fire', () => {
+    b.loft([[0.012,0.076,0.158,0,-0.053],[0.041,0.076,0.158,0,-0.053]],s('trim',3),{n:20});
+  }));
+  part('spearUpright', (b) => {
+    b.bar([0,-1.04,0],[0,1.05,0],0.018,0.018,s('wood'),8);
+    b.as('metal', () => {
+      b.bar([0,1.05,0],[0,1.17,0],0.025,0.051,s('trim'),5);
+      b.bar([0,1.17,0],[0,1.42,0],0.051,0.001,s('trim'),5);
+      for (const y of [-0.14,0.14,0.98]) b.bar([0,y,0],[0,y+0.055,0],0.024,0.024,s('trim'),8);
+    });
+  });
+  part('aegis', (b) => b.as('metal', () => {
+    b.loft([[0.07,0.145,0.115],[0.17,0.159,0.129],[0.34,0.195,0.171,0,-0.016],
+      [0.434,0.213,0.145],[0.49,0.098,0.098]], (i,j) => s(j===0 || j===3 ? 'trim' : 'metal'),{n:20});
+    for (const k of [-1,1]) {
+      b.ball(k*0.18,0.395,0,0.083,s('trim'),12,7,0.062,0.139);
+      b.ball(k*0.029,0.342,-0.187,0.032,s('trim'),10,6,0.035,0.012);
+      b.ball(k*0.029,0.342,-0.198,0.015,s('dark'),8,6);
+    }
+    b.tri([-0.015,0.33,-0.2],[0.015,0.33,-0.2],[0,0.288,-0.187],s('trim'));
+  }));
 
   // ---- things to hold, and the odd piece of the story ----
   part('cup', (b) => b.as('metal', () => b.loft([[-0.09, 0.035], [-0.08, 0.03], [-0.07, 0.01], [-0.02, 0.01], [0.0, 0.035], [0.07, 0.05], [0.065, 0.04], [0.02, 0.01]], s('trim'), { n: 10 })));
@@ -243,6 +287,9 @@ const row = (o) => ['skin', 'hair', 'cloth', 'trim', 'cloak', 'leather', 'white'
 export const LOOKS = {
   beggar: { row: row({ eye: '#4b5a44',skin: '#c08a5e', hair: '#3a2c28', cloth: '#7d6a58', cloak: '#6f6660', leather: '#4a3424' }), head: 'headM', parts: ['hairLong', 'beard', 'hood'], rags: true },
   king: { row: row({ eye: '#4b5a44',skin: '#c08a5e', hair: '#3a2c28', cloth: '#eadbbd', cloak: '#7a2a5a' }), head: 'headM', parts: ['hairLong', 'beard'], cloak: 'cloak' },
+  sneaker: { row: row({cloth:'#e74927', cloak:'#20408a', trim:'#ff9c23', white:'#fff5e6', lip:'#ff6d22'}) },
+  mentor: { row: row({eye:'#94aab7',skin:'#b88558',hair:'#dad0b8',cloth:'#c5ba97',cloak:'#37546a'}), head:'headM', parts:['hairShort','beardLong'], cloak:'cloak', hold:'staff' },
+  goddess: { row: row({eye:'#a2c6dc',skin:'#d9a172',hair:'#362322',cloth:'#f8eed5',cloak:'#115676',metal:'#c88c39',trim:'#ffda72'}), head:'headF', parts:['hairLong','helmet'], woman:true, cloak:'cloak', hold:'spearUpright', extra:'aegis', size:1.13 },
   athena: { row: row({ eye: '#7f97a4',skin: '#e6b488', hair: '#a8703a', cloth: '#dfe3df', cloak: '#6f8f96', leather: '#9a7348' }), head: 'headM', parts: ['hairCurls', 'hat'], cloak: 'cloakShort', hold: 'crook', size: 0.94 },
   penelope: { row: row({ eye: '#4a3a22',skin: '#e9b58d', hair: '#2b1c1c', cloth: '#1f7a70', cloak: '#c4973f', lip: '#b04a3e' }), head: 'headF', parts: ['hairBun', 'diadem'], woman: true, cloak: 'cloakShort' },
   son: { row: row({ eye: '#56643a',skin: '#e0a878', hair: '#6b4426', cloth: '#f0e3c6', cloak: '#2b3a63' }), head: 'headM', parts: ['hairCurls'], cloak: 'cloak' },
@@ -377,13 +424,20 @@ export function drawPerson(R, p) {
     add(long, p.flat ? chest : M.chain(chest, M.move(0, 0.44, 0), M.rotX((j.lean - j.aim) * 0.7 - Math.min(0.55, (p.pace || 0) * 0.09) * -1), M.move(0, -0.44, 0)));
   }
   const legs = [[-1, j.l1, j.lk], [1, j.l2, j.rk]];
-  if (rags) add('ragsLow', M.mul(hip, M.scale(1, 1, 1 + Math.min(0.5, Math.abs(j.l1 - j.l2) * 0.42))));
+  // Hitch up the hem to keep both flashing heels visible from behind.
+  if (rags) add('ragsLow', M.mul(hip, M.scale(1, p.shoes ? 0.72 : 1, 1 + Math.min(0.5, Math.abs(j.l1 - j.l2) * 0.42))));
   else if (p.sitting) add(woman ? 'gownSit' : 'tunicSit', hip);
   else add(woman ? 'gown' : 'tunic', M.chain(hip, M.rotX(((j.l1 + j.l2) / 2) * 0.8), M.scale(1, 1, 1 + Math.min(0.6, Math.abs(j.l1 - j.l2) * 0.5))));
   for (const [k, a, bend] of legs) {
     const thigh = M.chain(hip, M.move(k * 0.095, -0.03, 0), M.rotZ(k * j.wide), M.rotX(a));
     if (!woman || p.flat) add('thigh', thigh);
-    add('shin', M.chain(thigh, M.move(0, -THIGH, 0), M.rotX(-bend)));
+    const shin = M.chain(thigh, M.move(0, -THIGH, 0), M.rotX(-bend));
+    add(p.shoes ? 'calf' : 'shin', shin);
+    if (p.shoes) {
+      const shoe = M.chain(shin, M.move(0, -SHIN, 0), M.rotX((bend-a)*0.75), M.move(0, -0.045, 0));
+      R.add('sneaker', shoe, p.shoes);
+      if (p.lit === k && p.litUntil > R.look.time) R.add('litSole', shoe, p.shoes);
+    }
   }
   const hands = [];
   for (const [k, a, o, e] of [[-1, j.la, j.lo, j.le], [1, j.ra, j.ro, j.re]]) {

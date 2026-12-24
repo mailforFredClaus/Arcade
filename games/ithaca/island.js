@@ -166,6 +166,12 @@ export const homes = {
   seer: { x: -2.6, z: -32.4, yaw: 2.2, sit: 0 }, bard: { x: -16.8, z: -40.4, yaw: 2.2, sit: 0.46 }, laertes: { x: 21.4, z: 56.7, yaw: -1.9, sit: 0 },
 };
 // And where the same people are at other hours. Keys: place, then the hour if it matters.
+// Athena walks these paths in both directions, stopping for a conversation.
+export const walks = {
+  road: [[3.5, 65], [-3, 52], [-1, 43]],
+  yard: [[2.9, 24], [3.2, 16], [5, 8], [2, 2]],
+  farm: [[12, 55], [18, 56], [21, 57]],
+};
 export const stations = {
   swine: { hut: { x: 38.4, z: 80.2, yaw: 3.4 }, farm: { x: 17.4, z: 60.6, yaw: -1.7 } },
   cattle: { farm: { x: 15.4, z: 56.8, yaw: -1.6 } },
@@ -180,6 +186,7 @@ export const kinHomes = Array.from({ length: 13 }, (_, i) => i ? { x: 2.4 + ((i 
 export const arrivals = { hut: { x: 35.6, z: 85.2, yaw: 0.1 }, road: { x: 3.6, z: 62.4, yaw: -0.5 }, hearth: { x: 0.3, z: -14.6, yaw: 0 }, porch: { x: 0, z: 7, yaw: 0 }, lane: { x: 3.6, z: 50.6, yaw: 1.9 }, beach: START };
 // Things to walk up to that aren't people: where, and how near you need to be.
 export const spots = {
+  shoebox: [11, ground(11, 101) + 0.24, 101, 2.7],
   gifts: [15.5, 1.6, 98, 3.2], orchard: [14, 7.4, 58, 4.5], altar: [0, 11.1, 15, 2.6],
   bow: [0, 13.4, -47.4, 2.6], gate: [19.6, 11.6, 12, 2.8],
   loom: [31.6, 11.8, -38, 2.8], chest: [32.4, 11.0, -29.4, 2.3],
@@ -533,6 +540,33 @@ export function extras() {
   const make = (fn) => { const b = new Builder(); fn(b); return b; };
   const pot = (b, x, z, y, s, color) => b.as(color === C.gold ? 'metal' : 'plain', () => b.loft([[0, 0.14], [0.06, 0.16], [0.3, 0.33], [0.52, 0.37], [0.72, 0.29], [0.84, 0.13], [1.0, 0.12], [1.05, 0.19], [1.06, 0.1]].map(([h, q]) => [h * s, q * s]), (i, j) => j === 3 || j === 5 || j === 1 ? C.ink : color, { n: 14, x, y, z }));
   return {
+    shoebox: make((b) => {
+      const [x,y,z] = spots.shoebox;
+      b.with(M.move(x,y-0.24,z), () => {
+        b.box(-0.36,-0.05,-0.23,0.36,0.06,0.23,C.navy);
+        for (const k of [-1,1]) {
+          b.box(-0.36,0,k*0.22-0.012,0.36,0.24,k*0.22+0.012,'#24549f');
+          b.box(k*0.345-0.013,0,-0.22,k*0.345+0.013,0.24,0.22,'#184285');
+        }
+        b.as('metal', () => {
+          for (const k of [-1,1]) b.box(k*0.28-0.02,0,-0.235,k*0.28+0.02,0.24,0.235,C.gold);
+          b.box(-0.05,0.12,0.23,0.05,0.22,0.24,C.gold);
+        });
+      });
+    }),
+    boxLid: make((b) => {
+      const [x,y,z] = spots.shoebox;
+      b.with(M.move(x,y,z), () => {
+        b.box(-0.385,-0.018,-0.253,0.385,0.055,0.253,'#3270ce');
+        b.as('metal', () => {
+          b.box(-0.388,0.015,-0.256,0.388,0.032,0.256,C.gold);
+          for (const k of [-1,1]) {
+            b.box(k*0.28-0.02,0.047,-0.254,k*0.28+0.02,0.062,0.254,C.gold);
+            for (let i=0;i<3;i++) b.bar([0,0.065,0.13-i*0.06],[k*(0.12+i*0.05),0.065,0.055-i*0.09],0.019,0.012,C.gold,6);
+          }
+        });
+      });
+    }),
     gifts: make((b) => { // what the Phaeacians left: a cauldron on a tripod, plate, cloaks
       const gx = 15.5, gz = 98, gy = ground(gx, gz);
       for (const [x, z, s, c] of [[14.4, 97.4, 0.9, C.clay], [16.9, 98.4, 1.1, C.gold], [15.2, 99.3, 0.7, C.clay], [17.3, 97.3, 0.8, C.clay]]) pot(b, x, z, ground(x, z) - 0.06, s, c);

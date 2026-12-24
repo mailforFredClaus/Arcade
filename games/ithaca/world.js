@@ -1,7 +1,7 @@
 // The rules of the story, with no screen: who saw what, who knows you, who is
 // dead, and how it all ends. sim.js walks about in it; game.js shows it.
 // A turn is a deed or a journey. Looking at a person or opening a menu is free.
-import { PICKS, alive, cast, crowd, follow, couldBe, homerNext, inHomer, HOMER, isRival, left, rivals, scenes, slain, total, whereIs } from './story.js';
+import { guise, PICKS, alive, cast, crowd, follow, couldBe, homerNext, inHomer, HOMER, isRival, left, rivals, scenes, slain, total, whereIs } from './story.js';
 export { alive, cast, crowd, isRival, left, rivals, slain, total, whereIs };
 export const names = {
   beach:'The Beach', road:'The Olive Road',
@@ -9,13 +9,14 @@ export const names = {
   bow:'The Bow', suitors:'The Suitors', dog:'Argos', gate:'Palace Doors', loom:'The Loom',
   chest:'Cedar Chest', shrine:'Athena’s Shrine', ship:'The Ship',
   hut:'The Pig Farm', farm:'Laertes’ Farm', cave:'Cave of the Nymphs', hound:'A guard dog',
+  shoebox:'Blue box',
   gifts:'Gifts of the Phaeacians', orchard:'Laertes’ Orchard', altar:'Altar of Zeus',
   ...Object.fromEntries(Object.entries(cast).map(([id, [name]]) => [id, name])),
 };
 export const places = {
   beach: {
     intro: 'Surf hisses over the sand. The road climbs through the olives to a house you built with your own hands.',
-    spots: ['gifts','cave'],
+    spots: ['gifts','shoebox','cave'],
   },
   road: {
     intro: 'Dust, thyme and cicadas. Your feet remember every stone of this road.',
@@ -47,12 +48,18 @@ export const places = {
   },
 };
 export const items = {
+  sneakers: ['Light-up sneakers', 'Each footfall kindles a flame under your heel. The soles stay cool.', 'sneaker'],
   cloak: ['Beggar’s cloak', 'Athena’s disguise. Those who know your secrets can still see through it.', 'mask'],
   bread: ['Barley bread', 'A last crust from the voyage. Your old hound sleeps in the courtyard.', 'bread'],
   wine: ['Wine jug', 'Pour a round at the feast to draw the suitors’ eyes away.', 'wine'],
   pin: ['Golden brooch', 'A hound hunting a fawn. Penelope pinned it to your cloak the day you left.', 'star'],
   bow: ['Bow of Odysseus', 'Horn, wood and sinew. No other man here can bend it.', 'bow'],
 };
+export function displayName(s, id) {
+  if (id !== 'athena') return names[id];
+  return { shepherd: 'Young shepherd', mentor: 'Mentor', goddess: 'Athena' }[guise(s)];
+}
+export const FLAME_CRY = "“what manner of man are you that you can trod upon flame in this fashion? And yet it doesn't go out or diminish? Clearly you are some sorcerer, or a god in disguise?”";
 // Who is in a place now. The ones who only matter to their own scenes aren't
 // counted among the witnesses.
 const MINOR = ['goat','irus','maid','seer','bard','kin'];
@@ -67,7 +74,7 @@ export function newGame() {
   const people = {};
   for (const id in cast) people[id] = { known:id === 'athena', mood:id === 'athena' ? 'Smiling' : isRival(id) ? 'Amused' : 'Watchful', memory:[] };
   return {
-    place:'beach', turn:1, people, bag:['cloak','bread'], watch:null,
+    place:'beach', turn:1, people, wearing:false, bag:['cloak','bread'], watch:null,
     hour:0, done:{}, path:0, strayed:null, favor:0, suspicion:0, moved:null, goddess:false, after:0,
     met:false, seen:false, dead:{}, fallen:{}, war:false, foes:[], broken:false,
     contest:false, barred:false, exposed:false, won:false, pact:false, plan:false,
@@ -89,9 +96,9 @@ export function attention(s) {
   if (s.war && s.place === 'hall') return 'There is no hiding now.';
   if (s.place !== 'hall') {
     const near = present(s);
-    return near.length ? near.map(id => names[id]).join(' and ') + ' can see you.' : 'You are alone.';
+    return near.length ? near.map(id => displayName(s,id)).join(' and ') + ' can see you.' : 'You are alone.';
   }
-  if (!party(s)) { const near = present(s); return near.length ? near.map(id => names[id]).join(' and ') + ' can see you.' : 'You are alone.'; }
+  if (!party(s)) { const near = present(s); return near.length ? near.map(id => displayName(s,id)).join(' and ') + ' can see you.' : 'You are alone.'; }
   if (uproar(s)) return 'The suitors are furious. Another public offense could cost you your life.';
   if (s.exposed) return 'All eyes are on the king of Ithaca.';
   if (s.contest) return 'The queen has given you leave to try the bow.';
@@ -190,6 +197,13 @@ export function choices(s, topic) {
   const has = item => s.bag.includes(item);
   const home = s.place === 'hall';
   if (s.ending) return [];
+  if (topic === 'sneakers') {
+    if (has('sneakers')) {
+      if (s.wearing) add('sandals','Change back into sandals','sneaker');
+      else add('wear','Put on the light-up sneakers','sneaker');
+    }
+    return options;
+  }
   // What's happening comes first, then the things you can always do.
   const now = scenes(s).filter(q => q.who === topic);
   for (const q of now) for (const pick of q.picks) if (!pick.if || pick.if(s)) add(pick.id,pick.label,pick.icon,pick.note);
@@ -226,6 +240,18 @@ export function choices(s, topic) {
     } else if (s.place === 'room') {
       if (alive(s,'nurse')) add('wash','Let Eurycleia wash your feet','water');
     } else if (s.place === 'sea') add('rest','Lie low until the uproar fades','sun');
+  }
+  if (topic === 'shoebox' && !has('sneakers')) {
+    if (!s.boxOpen) add('openBox','Lift the lid','inventory');
+    else {
+      add('wear','Put on the light-up sneakers','sneaker','Walk a few steps to light them up');
+      add('packShoes','Put them in your bag','inventory');
+    }
+  }
+  if (topic === 'athena' && s.place !== 'beach') {
+    if (guise(s) === 'mentor') add('unveil','“Mentor, why do you have Athena’s eyes?”','eye');
+    add('wisdom','Ask for counsel','talk');
+    add('fireGift',has('sneakers') ? 'Ask about the strange shoes' : 'Ask what the tide brought in','sneaker');
   }
   if (topic === 'gifts' && !s.hidden) add('gifts','Count your treasure','star');
   if (topic === 'orchard') add('orchard','Walk among the trees','yard');
@@ -308,7 +334,9 @@ export function play(previous, choice) {
     const memory = {turn:event.turn, title:event.title, mood, quote};
     person.memory.unshift(memory);
     person.memory.length = Math.min(6, person.memory.length);
-    event.reactions.push({who, ...memory});
+    const reaction = {who, ...memory};
+    if (who === 'athena') reaction.speaker = displayName(s.met && !previous.met ? previous : s,who);
+    event.reactions.push(reaction);
   }
   const whisper = (who, mood, quote, recognizes) => {
     for (const listener of witnesses(s, {privateTo:who})) react(listener,mood,quote,recognizes);
@@ -417,7 +445,60 @@ export function play(previous, choice) {
   } else switch (id) {
     case 'news': s.sang = true; say('He sings the wooden horse: the dark inside it, the smell of the others, and somebody’s teeth chattering. He has most of it wrong. You pull the hood down over your face, so that nobody sees what it does to you.'); break;
     case 'listen': say('An old man, in a patched tunic and a goatskin cap, digging round a tree that doesn’t need it. You’d know the back of that neck anywhere. You could call out. You find that you can’t, yet.'); break;
-    case 'gifts': say('Tripods, cauldrons, woven cloaks and gold. The Phaeacians left more here than you ever won at Troy. It can wait.'); break;
+    case 'gifts': say('Tripods, cauldrons, woven cloaks and gold. The Phaeacians left more here than you ever won at Troy.' + (has('sneakers') ? '' : ' A little way down the sand, a blue box glints in the sun.')); break;
+    case 'openBox':
+      s.boxOpen = true;
+      say('You lift the lid. Two shoes with white laces lie inside. You tap a heel against the box. It flares like a torch. The wood stays cool.');
+      break;
+    case 'packShoes':
+      s.bag.push('sneakers');
+      say('You tie the sneakers together by their laces. Open your inventory to put them on.');
+      break;
+    case 'wear':
+      if (!has('sneakers')) s.bag.push('sneakers');
+      s.wearing = true;
+      say('You lace up the sneakers. Take a step.');
+      break;
+    case 'sandals':
+      s.wearing = false;
+      say('You put the sneakers in your bag. The familiar leather straps fit just as they did before.');
+      break;
+    case 'firestep': {
+      // A footfall is incidental. It never cuts a distraction short, advances
+      // the poem or teaches anybody your name.
+      if (!s.wearing) return previous;
+      for (const who of choice.seen) {
+        if (!p[who] || p[who].sawFlame || who === 'athena' || !alive(s,who) ||
+            whereIs(s,who) !== s.place || s.watch?.ids.includes(who)) continue;
+        const anger = hostile(p[who]) && p[who].mood;
+        p[who].sawFlame = true;
+        react(who,'Afraid',FLAME_CRY);
+        // A fright doesn't forgive an earlier offense.
+        if (anger) p[who].mood = anger;
+      }
+      if (!event.reactions.length) return previous;
+      const first = event.reactions[0].who;
+      event.firestep = true;
+      say(names[first] + (crowd[first] > 1 ? ' recoil. ' : ' recoils. ') + FLAME_CRY);
+      return record(s,event);
+    }
+    case 'unveil':
+      s.unveiled = s.hour;
+      react('athena','Smiling','“You always were hard to fool.”');
+      say('Mentor plants his stick in the dust. Bronze runs up the shaft to a spear point. Under the horsehair crest, two grey eyes are laughing.');
+      break;
+    case 'wisdom': {
+      const words = '“' + hint(s) + '”';
+      react('athena','Watchful',words);
+      say(displayName(s,'athena') + ' draws you aside. ' + words);
+      break;
+    }
+    case 'fireGift': {
+      const words = has('sneakers') ? '“Hephaestus made them for Hermes. He said he wanted to travel light.”' : '“A blue box on your beach, just downhill from the gold. Try the shoes. I have a wager with Hermes.”';
+      react('athena','Amused',words);
+      say(words);
+      break;
+    }
     case 'orchard': say('Thirteen pear trees, ten apple, forty fig. Your father walked you down these rows when you were small and gave them to you by name. Your son would know that story.'); break;
     case 'altar': say(s.dead.penelope || s.dead.son || s.dead.nurse || s.dead.swine || s.dead.cattle ? 'You pour the wine. It runs off the stone and into the dust. Zeus guards guests, and hosts, and he has seen everything.' : 'Zeus, who guards strangers and beggars. Far off, out of a clear sky, it thunders.'); break;
     case 'kiss': scandal('kiss'); break;
@@ -683,7 +764,8 @@ export function strike(previous, who, {fatal = true, one = who} = {}) {
   s.hiddenBow = false;
   if (who === 'athena') {
     s.met = s.goddess = true;
-    event.title = 'The shepherd laughs';
+    s.vanished = s.hour;
+    event.title = 'Athena laughs';
     event.killed = null;
   } else if (fatal) {
     if (crowd[who]) s.fallen[who] = (s.fallen[who] || 0) + 1;
@@ -694,7 +776,10 @@ export function strike(previous, who, {fatal = true, one = who} = {}) {
     dying[who] ? dying[who](person,s) :
     s.broken ? 'He had already thrown down his knife.' :
     ['He folds over the table.','A cup rolls away across the floor.','He goes down among the benches.','The man beside him starts to run.'][slain(s) % 4];
-  if (who === 'athena') return record(s,event);
+  if (who === 'athena') {
+    if (guise(previous) !== 'shepherd') event.text = 'Your arrow passes straight through ' + displayName(previous,'athena') + '. An owl takes wing. “What a way to thank me, Odysseus.”';
+    return record(s,event);
+  }
 
   // What everybody else makes of it.
   if (fatal ? !(before && (isRival(who) || who === 'goat')) && who !== 'kin' : !before) follow(s,fatal ? 'strike-' + who : 'wound-' + who,fatal ? 'You killed ' + names[who] : 'You shot ' + names[who]);
