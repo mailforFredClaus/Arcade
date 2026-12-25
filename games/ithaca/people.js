@@ -15,7 +15,7 @@ export function defineParts(R) {
   const cloth = (b, fn) => b.as('cloth', fn);
 
   // ---- heads ----
-  for (const woman of [false, true]) part(woman ? 'headF' : 'headM', (b) => {
+  for (const woman of [false, true]) part(woman ? 'headF' : 'headM', (b) => b.as('face', () => {
     const w = woman ? 0.93 : 1;
     b.loft([[-0.1, 0.062 * w], [0.0, 0.056 * w], [0.035, 0.05 * w, 0.06, 0, -0.012], [0.06, 0.062 * w, 0.08, 0, -0.016], [0.1, 0.075 * w, 0.092, 0, -0.008], [0.15, 0.081 * w, 0.099], [0.2, 0.08 * w, 0.1, 0, 0.002], [0.25, 0.062 * w, 0.08, 0, 0.004], [0.275, 0.03, 0.04, 0, 0.004], [0.28, 0.001]], s('skin'), { n: 14 });
     // Nose, brows, eyes, mouth, ears.
@@ -28,9 +28,9 @@ export function defineParts(R) {
       b.ball(k * 0.05, 0.115, -0.07, 0.02, s('skin', 1.05), 6, 4, 0.016, 0.014);
     }
     b.box(-0.022, 0.0735, -0.0985, 0.022, 0.0775, -0.085, s('dark')); b.ball(0, 0.0685, -0.0905, 0.018, s('lip'), 7, 4, 0.0065, 0.008);
-  });
+  }));
   // The same heads for anyone close enough to look in the eye.
-  for (const woman of [false, true]) part(woman ? 'headF+' : 'headM+', (b) => {
+  for (const woman of [false, true]) part(woman ? 'headF+' : 'headM+', (b) => b.as('face', () => {
     const w = woman ? 0.92 : 1, jaw = woman ? 0.92 : 1.05, brow = woman ? 0 : 1;
     const g = (x, m, d) => Math.exp(-(((x - m) / d) ** 2)), rows = [];
     const H = [-0.1, -0.03, 0.02, 0.04, 0.052, 0.066, 0.079, 0.092, 0.106, 0.12, 0.134, 0.147, 0.16, 0.173, 0.187, 0.205, 0.222, 0.238, 0.252, 0.262, 0.268, 0.27];
@@ -78,7 +78,7 @@ export function defineParts(R) {
     const lip = (pts, shade) => b.sheet(pts.map((o) => Array.from({ length: 11 }, (_, i) => { const u = i / 10 * 2 - 1, x = u * 0.0225 * m, t = 1 - Math.abs(u) ** 2.2; return [x, 0.0785 + o[0] * t * (woman ? 1.15 : 0.85) + (o[2] || 0) * g(Math.abs(u), 0.24, 0.17) + (o[3] || 0) * g(u, 0, 0.1), lipZ(x) - o[1] * t]; })), s('lip', shade), { around: () => [0, 0.0785, -0.08] });
     lip([[0.0003, 0.002], [0.003, 0.0048], [0.0058, 0.0035, 0.0016, -0.0012], [0.007, 0.0005, 0.0016, -0.0012]], woman ? 0.88 : 0.82); lip([[-0.0003, 0.002], [-0.0035, 0.0055], [-0.0068, 0.004], [-0.0088, 0.0002]], woman ? 1.06 : 0.98);
     let p0 = null; for (let i = 0; i <= 8; i++) { const x = (i / 4 - 1) * 0.0225 * m, q = [x, 0.0786, lipZ(x) - 0.0022]; if (p0) b.bar(p0, q, 0.0008, 0.0008, s('dark', 0.9), 4); p0 = q; }
-  });
+  }));
   // Eyes shut, for a blink or for good.
   part('lids', (b) => { for (const k of [-1, 1]) { b.ball(k * 0.0325, 0.1525, -0.081, 0.0158, s('skin', 0.92), 11, 7, 0.0135, 0.0145); let p0 = null; for (let i = 0; i <= 7; i++) { const a = (i / 7 - 0.5) * 2.3, q = [k * 0.0325 + Math.sin(a) * 0.0162, 0.1492 - Math.cos(a) * 0.0035, -0.0815 - Math.cos(a) * 0.0143]; if (p0) b.bar(p0, q, 0.001, 0.001, s('dark'), 4); p0 = q; } } });
   const curls = (b, list, r, shade = 1) => { for (const [x, y, z, k = 1] of list) b.ball(x, y, z, r * k, s('hair', shade * (0.9 + ((x * 91 + y * 57) % 0.2))), 7, 5); };

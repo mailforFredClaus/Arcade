@@ -4,6 +4,15 @@ import {alive, broke, cast, choices, crowd, displayName, FLAME_CRY, goal, here, 
 import {BOOKS, HOMER, PICKS, SCENES, homerNext, scenes} from '../games/ithaca/story.js';
 import {AXES, HALL, START, build, floorAt, homes, placeAt, seats} from '../games/ithaca/island.js';
 import {Sim} from '../games/ithaca/sim.js';
+import {CENTS, TUNES, pitch, score} from '../games/ithaca/music.js';
+
+// Two flutes, a little apart, that finish together and play nothing out of reach.
+assert.ok(Math.abs(CENTS[0] - CENTS[1]) > 4 && Math.abs(CENTS[0] - CENTS[1]) < 25);
+assert.equal(pitch('D5'), 2 * pitch('D4')); assert.ok(pitch('C4') < pitch('D4') && pitch('B4') < pitch('C5'));
+for (const mood of ['calm','night','war','grief']) for (const tune of TUNES[mood]) {
+  const [a,b] = [tune.a,tune.b].map(score), beats = l => l.reduce((n,[,d]) => n + d, 0);
+  assert.equal(beats(a), beats(b)); assert.ok([...a,...b].every(([f,d]) => (f === 0 || f > 180 && f < 700) && d > 0)); assert.ok(tune.rest[0] < tune.rest[1]);
+}
 
 // The rules always run. The slow parts on foot can be run one at a time: walk, shots, war or poem.
 const part = name => !process.argv[2] || process.argv[2] === name;

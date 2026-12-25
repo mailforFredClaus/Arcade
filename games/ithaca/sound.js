@@ -1,13 +1,14 @@
-// The sound of the place: surf, wind, a hall full of men, the bow, and a lyre
-// that plays a few notes now and then. All made on the spot, no recordings.
+// The sound of the place: surf, wind, a hall full of men, the bow, and two
+// flutes that play now and then (music.js). All made on the spot, no recordings.
 
 import { settings, soundCard } from '../../shared/arcade.js';
+import { TUNES, flute, makeKit, perform, pitch } from './music.js';
 
-let a = null, out = null, noise = null, beds = null, nextNote = 0, phrase = 0, nextDrum = 0;
+let a = null, out = null, noise = null, beds = null;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 function ready() {
-  if (!settings.sound) { if (beds) for (const b of Object.values(beds)) b.gain.setTargetAtTime(0, a.currentTime, 0.1); return false; }
+  if (!settings.sound) { if (beds) for (const b of Object.values(beds)) b.gain.setTargetAtTime(0, a.currentTime, 0.1); playing?.hush(a.currentTime, 0.1); playing = null; was = ''; return false; }
   const card = soundCard();
   if (!card || card.a.state !== 'running') return false;
   if (!a) {
@@ -16,9 +17,12 @@ function ready() {
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     beds = { surf: bed('lowpass', 620, 0.4, 0.13, 0.5), wash: bed('bandpass', 1900, 0.5, 0.1, 0.9), wind: bed('bandpass', 340, 1.2, 0.07, 0.6), crowd: bed('bandpass', 430, 2.2, 3.7, 0.5), talk: bed('bandpass', 980, 3, 5.3, 0.6), fire: bed('highpass', 2600, 0.7, 11, 0.9), sea: bed('bandpass', 4200, 9, 7.4, 1) };
+    kit = makeKit(a, noise, out);
   }
   return true;
 }
+// A few notes on both flutes at once, for a moment that matters.
+function call(names, gap, d, g) { playing?.hush(a.currentTime, 0.2); playing = null; nextTune = a.currentTime + names.length * gap + d + 5; names.forEach((n, i) => { for (const which of [0, 1]) for (const to of [out, kit.hall]) flute(a, kit, to, { at: a.currentTime + 0.05 + i * gap, f: pitch(n) * (which && i < names.length - 1 ? 0.75 : 1), d: i === names.length - 1 ? d : gap * 0.95, g, which }); }); }
 // A sound that never stops: noise through a filter, swelling at its own pace.
 function bed(type, f, q, rate, depth) {
   const src = a.createBufferSource(), flt = a.createBiquadFilter(), swell = a.createGain(), v = a.createGain(), lfo = a.createOscillator(), k = a.createGain();
@@ -68,25 +72,21 @@ export function play(name, { near = 0, pan = 0, k = 1 } = {}) {
     case 'gasp': for (let i = 0; i < 6; i++) puff({ t: Math.random() * 0.15, d: 0.4, g: 0.12, f: 1100 + Math.random() * 900, f2: 1700, q: 2, pan: Math.random() * 1.6 - 0.8 }); break;
     case 'owl': [0, 0.5, 0.72].forEach((t, i) => note({ t, f: i ? 370 : 392, f2: 350, d: i ? 0.18 : 0.42, g: 0.13, type: 'sine' })); for (let i = 0; i < 6; i++) puff({ t: 1 + i * 0.16, d: 0.12, g: 0.09, f: 300, f2: 700 }); break;
     case 'page': puff({ d: 0.12, g: 0.06, f: 2400, f2: 4200 }); break;
-    case 'good': [293.7, 440, 587.3, 740].forEach((f, i) => note({ t: i * 0.09, f, d: 1.4, g: 0.12 })); break;
-    case 'dirge': [220, 207.7, 174.6, 146.8].forEach((f, i) => { note({ t: i * 0.75, f, d: 2.2, g: 0.16 }); note({ t: i * 0.75, f: f / 2, d: 2.6, g: 0.14, type: 'sine' }); }); break;
+    case 'good': call(['D4', 'G4', 'A4', 'D5'], 0.34, 2.4, 0.034); break;
+    case 'dirge': call(['A4', 'F4', 'E4', 'D4'], 0.95, 3, 0.036); break;
   }
 }
 
-// What you should be hearing, sixty times a second. mood: 'calm', 'war' or 'grief'.
-const MODE = [146.8, 164.8, 174.6, 196, 220, 246.9, 261.6, 293.7, 329.6, 349.2, 392, 440];
+// What you should be hearing, sixty times a second.
+// mood: 'calm', 'night', 'war' or 'grief'.
+let kit = null, playing = null, was = '', turn = Math.floor(Math.random() * 6), nextTune = 0;
 export function ambience({ surf, wind, crowd, fire, mood, wake }) {
   if (!ready()) return;
   const t = a.currentTime, to = (b, v) => b.gain.setTargetAtTime(v, t, 0.35);
   to(beds.surf, surf * 0.34 * wake); to(beds.wash, surf * 0.07 * wake); to(beds.wind, wind * 0.09); to(beds.crowd, crowd * 0.5); to(beds.talk, crowd * 0.24); to(beds.fire, fire * 0.045); to(beds.sea, wind * (1 - surf) * 0.006);
-  if (mood === 'war') {
-    if (t > nextDrum) { nextDrum = Math.max(t, nextDrum) + 0.46; const n = Math.round(nextDrum / 0.46); note({ f: n % 4 ? 72 : 96, f2: 44, d: 0.28, g: n % 4 === 3 ? 0.12 : 0.32, type: 'sine' }); if (n % 8 === 0) note({ f: 110, d: 1.6, g: 0.05, type: 'sawtooth' }); }
-  } else if (t > nextNote) {
-    // The lyre: a short wandering phrase, then a long breath.
-    const slow = mood === 'grief' ? 1.8 : 1, i = clamp(Math.round(5 + 4 * Math.sin(phrase * 0.9) + (Math.random() * 3 - 1.5)), 0, MODE.length - 1), f = MODE[i] * (mood === 'grief' ? 0.5 : 1);
-    note({ f, d: 2.6, g: 0.055 }); note({ f: f * 2.002, d: 1.1, g: 0.016, type: 'sine' });
-    if (phrase % 4 === 0) note({ f: MODE[mood === 'grief' ? 0 : [0, 4, 3][(phrase / 4) % 3]] / 2, d: 3.2, g: 0.06 });
-    phrase++;
-    nextNote = t + (phrase % 9 === 0 ? 5 + Math.random() * 5 : [0.42, 0.42, 0.84, 0.42, 1.26][phrase % 5]) * slow;
-  }
+  if (mood !== was) { playing?.hush(t); playing = null; nextTune = t + (was ? 1.6 : 7); was = mood; }
+  if (t < nextTune) return;
+  const list = TUNES[mood], tune = list[turn++ % list.length];
+  playing = perform(a, kit, tune, t + 0.1, mood === 'war' ? 0.036 : 0.042);
+  nextTune = t + playing.last + tune.rest[0] + Math.random() * (tune.rest[1] - tune.rest[0]);
 }

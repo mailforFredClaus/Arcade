@@ -727,7 +727,7 @@ function frame(now) {
   const real = Math.min(0.25, (now - last) / 1000 || 0.016), dt = Math.min(0.05, real);
   last = now;
   // If the machine can't keep up, draw fewer pixels.
-  if (!fixed && sim.awake && !document.hidden) { slow += real; if (++frames === 50) { const f = slow / 50; if (f > 0.027 && quality > 0.5) { if (quality < 0.8 && R.fine) R.fine = false; else quality *= 0.82; fit(); } frames = 0; slow = 0; } }
+  if (!fixed && sim.awake && !document.hidden) { slow += real; if (++frames === 50) { const f = slow / 50; if (f > 0.027 && quality > 0.5) { quality *= 0.82; fit(); } frames = 0; slow = 0; } }
   const p = sim.you, on = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0), still = busy();
   if (!still) {
     if (cancel) { p.draw = 0; cancel = false; }
@@ -788,7 +788,7 @@ function frame(now) {
 
   // And what you can hear from here.
   const shore = Math.max(0, 1 - Math.max(0, ground(p.x, p.z) - 0.5) / 9), indoors = sim.state.place === 'hall' || sim.state.place === 'room', toHall = Math.max(0, 1 - Math.hypot(Math.max(0, Math.abs(p.x) - 18), Math.max(0, p.z + 6)) / 40), quiet = sim.state.war || sim.state.broken || sim.state.dead.penelope ? 0.12 : sim.by.dul1.gone ? 0 : sim.state.hour === 4 ? 1.2 : 1;
-  ambience({ surf: clamp(shore, indoors ? 0.05 : 0.12, 1), wind: indoors ? 0.3 : 1, crowd: toHall * toHall * quiet, fire: indoors ? 1 : 0.2, mood: sim.fighting ? 'war' : sim.state.dead.penelope || sim.state.dead.son ? 'grief' : 'calm', wake: smooth(0, 3, w) });
+  ambience({ surf: clamp(shore, indoors ? 0.05 : 0.12, 1), wind: indoors ? 0.3 : 1, crowd: toHall * toHall * quiet, fire: indoors ? 1 : 0.2, mood: sim.fighting ? 'war' : sim.state.dead.penelope || sim.state.dead.son ? 'grief' : R.skyNow.night ? 'night' : 'calm', wake: smooth(0, 3, w) });
 }
 
 // A picture of the island from somewhere else, for the last page.

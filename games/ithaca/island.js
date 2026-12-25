@@ -331,7 +331,7 @@ export function build(b = new Builder()) {
   b.as('stone', () => { b.box(-7.5, F, -48, 7.5, F + 0.2, -41.6, C.stone); b.box(-7, F, -48, 7, F + 0.4, -42, C.marble); });
   solid(-7.5, F, -48, 7.5, F + 0.2, -41.6); solid(-7, F, -48, 7, F + 0.4, -42);
   at(homes.penelope.x, F + 0.4, homes.penelope.z, Math.PI, () => {
-    b.as('stone', () => { b.box(-0.55, 0, -0.36, 0.55, 0.56, 0.5, C.stone); b.box(-0.58, 0, 0.4, 0.58, 1.95, 0.62, C.stone); b.box(-0.62, 0, -0.42, -0.42, 0.92, 0.5, C.stone); b.box(0.42, 0, -0.42, 0.62, 0.92, 0.5, C.stone); });
+    b.as('plain', () => { b.box(-0.55, 0, -0.36, 0.55, 0.56, 0.5, C.stone); b.box(-0.58, 0, 0.4, 0.58, 1.95, 0.62, C.stone); b.box(-0.62, 0, -0.42, -0.42, 0.92, 0.5, C.stone); b.box(0.42, 0, -0.42, 0.62, 0.92, 0.5, C.stone); });
     b.as('metal', () => { for (const s of [-1, 1]) { b.ball(s * 0.52, 0.98, -0.34, 0.12, C.gold); b.ball(s * 0.52, 2.0, 0.51, 0.1, C.gold); } b.box(-0.58, 1.85, 0.38, 0.58, 1.97, 0.64, C.gold); });
     b.as('cloth', () => b.box(-0.42, 0.56, -0.38, 0.42, 0.62, 0.42, C.crimson));
   });
