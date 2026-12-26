@@ -1,0 +1,20 @@
+# The Classic puzzles: a title, what ties it together, then the theme answers
+# from top to bottom. They pair up by length so the grid stays symmetrical.
+Best of Three | The long answers start with rock, paper and scissors. | ROCKCONCERT PAPERTIGERS SCISSORKICK
+Look Up | The long answers start with the sun, the moon and a star. | SUNNYSIDEUP MOONLIGHTSONATA STARSTUDDED
+Podium Finish | The long answers start with gold, silver and bronze. | GOLDSMITH SILVERSPOON BRONZEAGE
+Not a Clue | The long answers start with rooms from the board game Clue. | KITCHENSINK BALLROOMDANCE LIBRARYCARD
+On the Money | The long answers end with words for money: dough, cheese and bread. | COOKIEDOUGH GRILLEDCHEESE GARLICBREAD
+Top to Bottom | The long answers work their way down the body: shoulder, elbow, heel. | COLDSHOULDER ELBOWGREASE ACHILLESHEEL
+It's Elemental | The long answers start with fire, earth, water and air. | FIREDRILL EARTHTONES WATERCOLOR AIRGUITAR
+Animal Sayings | Horses, pigs and a goose turn up in the long answers. | HOLDYOURHORSES WHENPIGSFLY WILDGOOSECHASE
+In Living Color | The long answers are films with a color in the title. | THEPINKPANTHER YELLOWSUBMARINE THECOLORPURPLE
+All in Good Time | The long answers start with longer and longer times: second, minute, hour, day. | SECONDWIND MINUTEHAND HOURLYRATE DAYTRIPPER
+Shelf Life | The long answers are classic novels. | THEGREATGATSBY THESECRETGARDEN TREASUREISLAND
+Key Phrases | The long answers start with keys on a computer keyboard. | SPACECADET CONTROLFREAK RETURNPOLICY ESCAPEROOM
+Road Food | The long answers are dishes named after American places. | BOSTONCREAMPIE MEMPHISBARBECUE DENVEROMELETTE
+Breakfast Is Served | Eggs, coffee and pancakes turn up in the long answers. | EGGONYOURFACE COFFEETABLEBOOK PANCAKEMAKEUP
+Inner Circle | The long answers start with planets: Mercury, Earth and Venus. | MERCURYRISING EARTHSHATTERING VENUSWILLIAMS
+Weather Permitting | Clouds, weather and rainbows turn up in the long answers. | HEADINTHECLOUDS UNDERTHEWEATHER CHASINGRAINBOWS
+Play Ball | Put "ball" after the first word of each long answer: basketball, fireball, football, snowball. | BASKETCASE FOOTLOOSE SNOWDRIFT FIREESCAPE
+

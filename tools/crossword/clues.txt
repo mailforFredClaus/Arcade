@@ -1,0 +1,1771 @@
+# Every word in the crosswords with its clues: WORD | clue | another clue ...
+# After a change, run: node tools/crossword/build.mjs
+AARP | Org. for people over 50
+ABANDONS | Leaves behind for good
+ABC | “Good Morning America” network | Simple as ___
+ABEL | Brother of Cain | Third man in Genesis
+ABIDE | Put up with | The Dude does this, in “The Big Lebowski”
+ABLE | Up to the task | Having what it takes
+ABOUNDED | Was plentiful
+ABOUT | Roughly | Concerning
+ABSORB | Soak up
+ACCESSORY | Scarf or belt, for example
+ACCRUING | Building up, as interest
+ACE | Top card in the deck | Serve that isn’t touched
+ACELA | Fast Amtrak train | Northeast Corridor speedster
+ACES | Best pair to be dealt in poker | Hotshot pilots
+ACHES | Flu symptoms | Is sore all over
+ACHILLESHEEL | One weak spot in an otherwise strong hero
+ACIDS | They turn litmus paper red | Vinegar and lemon juice
+ACLU | Civil rights org.
+ACRE | About three quarters of a football field | Bit of farmland
+ACRES | Farm measurements | “Green ___” (sitcom about a farm)
+ACT | Part of a play | Do something | Pretend | Tread the boards
+ACTOR | Tom Hanks or Denzel Washington | One with lines to learn
+ACTS | Play parts | Behaves
+ACTUP | Misbehave
+ACURA | Honda’s luxury brand
+ADAPT | Adjust to new conditions | Turn a novel into a film, say
+ADD | Put two and two together | Say further | Tack on | Work out a sum
+ADDS | Throws in | Totals up
+ADIDAS | Sneaker brand with three stripes
+ADLIB | Make up lines on the spot | Go off script
+ADOPT | Take home from the shelter | Bring into the family
+ADORE | Love to bits | Be crazy about
+ADRIFT | Floating without a course
+ADS | They interrupt your favorite show | Super Bowl breaks | Posters on the subway, often | What this arcade doesn’t have
+AFAR | From a great distance | Where to admire someone from
+AFFORD | Have the money for | Be able to pay for
+AFRO | Rounded hairdo | Do for a young Michael Jackson | Big hair of the 1970s | Style that needs a pick | Natural hairstyle
+AGAPE | With mouth wide open
+AGASSI | Tennis champ Andre
+AGE | What candles on a cake show | Get on in years | Ice or Stone follower | Number that goes up every birthday | Mature, like cheese
+AGENDA | List for a meeting
+AGENT | 007, for one | Star’s representative
+AGES | A very long time | Grows older | Mellows, as wine | What seems to pass in a waiting room
+AGO | In the past | Long, long follower
+AGREE | See eye to eye | Say yes
+AHA | “Now I get it!” | “Take On Me” band | Cry of discovery
+AHEAD | In the lead | “Go right ___!”
+AID | Help out | First ___ kit
+AIDE | Assistant | Senator’s helper
+AIM | Point at the target | Goal
+AIR | What’s in a balloon | It’s all around you
+AIRED | Broadcast | Freshened, as a room
+AIRGUITAR | Pretend instrument for a rock fan
+AISLE | Walkway for a bride | Window seat alternative
+AKA | Letters before an alias | Also called, for short
+ALAMODE | With ice cream
+ALARM | Morning wake-up call | It might go off at 6 a.m.
+ALAS | “Woe is me!” | “___, poor Yorick!” | Sad sigh of a word | “Unfortunately...” | Word of regret | Cry in a tragedy
+ALBUM | “Abbey Road” or “Thriller” | Place for photos
+ALE | Pub order | Ginger ___ | Pint in a tavern | Brown or pale drink | Brew at an inn
+ALEC | Actor Baldwin | Smart ___ | Guinness of “Star Wars”
+ALEVE | Advil alternative | Pain reliever in a blue bottle
+ALL | Everything | The whole shebang | 100 percent | Every last bit | “That’s ___, folks!” | Tide laundry rival
+ALOE | Plant that soothes sunburn | Soothing gel ingredient
+ALOHA | Hello and goodbye in Honolulu | Hawaiian greeting
+ALONE | By oneself | “Home ___” (1990 film)
+ALONG | Beside the length of | Sing-___
+ALOT | Tons | Oodles
+ALOUD | So others can hear | How to read to a child
+ALPHA | Beta’s predecessor | First Greek letter
+ALTAR | Where couples say “I do” | Church table
+ALUMNI | People at a class reunion
+AMID | Surrounded by | In the middle of
+AMISS | Not quite right | Wrong
+AMMO | Paintballs, say | Snowballs, in a snowball fight
+AMONG | In the middle of | “___ Us” (game with crewmates)
+AMOUNT | Quantity
+AMP | Guitarist’s box | Make louder, with “up” | Roadie’s burden
+AMPS | Gear for a rock band | Electric current units
+ANARCHY | State with nobody in charge
+ANCHOR | It keeps a ship in place
+ANCHORMAN | Will Ferrell film with Ron Burgundy
+AND | Plus | Ampersand’s meaning
+ANDES | Machu Picchu’s mountains | South American range
+ANEW | Once more | From the top
+ANGLE | Corner measurement | Fish with a hook
+ANGST | Teenage dread | Worried feeling
+ANIME | “Pokemon” or “Sailor Moon” genre | Japanese cartoons
+ANKLE | It’s just above the foot | Joint that’s easily sprained
+ANNOY | Bug | Get on someone’s nerves
+ANNUAL | Once a year
+ANON | Soon, to Shakespeare | Unsigned, for short | Shortly, to Juliet
+ANT | Tiny picnic pest | Colony member | “A Bug’s Life” bug | Hill resident
+ANTE | Put in the first chip | Poker player’s first payment | It starts the pot
+ANTI | Against | Opposed to | Opposite of pro
+ANTS | Hill builders | Picnic crashers
+ANXIETY | Worry
+ANY | No matter which | “___ questions?” | Even one
+ANYONE | No particular person
+APART | Not together | Into pieces
+APE | Gorilla or orangutan | Copy | King Kong, for one
+APERTURE | Opening in a camera lens
+APES | Chimps and gorillas | Planet rulers, in film
+APEX | Highest point | Tip-top
+APPS | They’re found on phones | Mozzarella sticks and wings, for short | Uber and Instagram | Phone downloads
+ARC | Rainbow’s shape | Path of a fly ball | Part of a circle
+ARCH | Half of the McDonald’s logo | St. Louis landmark
+ARCS | Curved lines | Paths of basketballs
+ARE | “You ___ here” | Exist | Word after “we” or “you” | “How ___ you?” | “The Times They ___ a-Changin’”
+AREA | Length times width | Region | Neighborhood | ___ 51 | Carpet measurement | Surrounding space
+AREAS | Parts of town | Zones
+ARES | Greek god of war | Son of Zeus who loved a fight
+ARETOO | “Am not!” comeback
+AREWE | “___ there yet?” | Back seat question start
+ARIA | Opera solo | Big moment for a soprano | Song for Pavarotti
+ARIEL | Little Mermaid’s name | “The Tempest” spirit
+ARISE | “___, Sir Lancelot!” | Get up
+ARISES | Comes up
+ARK | Noah’s boat | Indiana Jones’s lost find
+ARLO | Folk singer Guthrie | “The Good Dinosaur” dinosaur | Guthrie who sang “Alice’s Restaurant” | Woody’s singing son
+ARMOR | Knight’s suit | Metal outfit
+ARROW | It’s shot from a bow | One-way street sign
+ARSENALS | Weapon stores
+ART | What fills a museum | Paintings and such | School subject with paints | Work on a wall
+ARTEMIS | Greek goddess of the hunt
+ARTERIAL | Like blood leaving the heart
+ARTIE | Bandleader Shaw
+ARTS | Crafts’ partner | Theater, dance and painting, for example
+ASANA | Yoga pose | Downward dog, for one | Pose on a mat
+ASAP | “Right away!” in an office | “Hurry!” letters | Quickly, in memos
+ASH | What’s left after a campfire | Tree with tough wood | Pokemon trainer Ketchum
+ASHES | Fireplace leftovers | Dust’s partner
+ASHORE | On the beach
+ASIA | Largest continent | Where Mount Everest is
+ASIDE | Words for the audience only | Out of the way
+ASIF | “Yeah, right!” | “In your dreams!”
+ASK | Pose a question | Put a question to
+ASKED | Wanted to know
+ASKS | Inquires | Poses a question
+ASOF | Starting from | Beginning on
+ASSEMBLED | Put together
+ASSESSOR | Property tax official
+ASSET | Plus | Something worth having
+ASSIGNED | Gave out, as homework
+ASSUME | Take for granted
+ASTER | Daisy relative | Fall bloomer
+ASTI | Italian sparkling wine | Italian city known for its bubbly
+ATE | Had dinner | Put away | Cleaned one’s plate | Gobbled up
+ATEAM | Mr. T’s TV group, with “The” | Best of the bunch
+ATEAT | Bothered for a long time | Nagged
+ATM | It gives you twenties | Bank machine
+ATOM | Tiny bit of matter | Molecule part
+ATOMIZER | Perfume sprayer
+ATRIA | Hotel lobbies open to the sky | Upper parts of the heart
+ATROCITY | Terrible act
+ATSEA | Lost and confused | On a cruise
+ATTACHED | Joined on, like an email file
+ATTACK | Go on the offensive
+ATTAIN | Reach, as a goal
+ATTEMPT | Give it a go
+ATTENDEE | One at the conference
+ATTIC | Top-floor storage space | Where old trunks gather dust
+ATTITUDE | Teen’s sass
+AVAST | “Stop!” to a pirate
+AVE | Park or Fifth, for short | “___ Maria”
+AVENGERS | Iron Man, Thor and friends
+AVIAN | Having to do with birds | Kind of flu
+AVID | Really keen | Like a big fan
+AVIS | Rental car company | Hertz rival
+AVOID | Steer clear of | Dodge
+AWAITED | Looked forward to
+AWARD | Oscar or Emmy | Prize
+AWFUL | Terrible | Really bad
+AXES | Lumberjacks’ tools | Graph lines
+AXLE | Bar between two wheels | Wheel connector
+BACON | Eggs’ partner | It sizzles at breakfast
+BAD | Spoiled, as milk | Michael Jackson album after “Thriller”
+BAH | Scrooge’s word before “Humbug!” | “Humbug!” preceder
+BAIT | Worms, for example | Hook hider
+BALLROOMDANCE | Waltz or foxtrot
+BAN | Prohibit | Forbid
+BANE | Batman foe | Source of misery
+BAPTISM | Church ceremony with water
+BAR | Place for a pint | Chocolate unit | Where everybody knows your name, on “Cheers”
+BARITONE | Voice between tenor and bass
+BARONESS | Noble lady
+BASE | Second, for one | Bottom part | Home plate, for one
+BASKETCASE | Nervous wreck
+BAT | Halloween flier | Louisville Slugger, for one
+BATH | Place for a rubber duck | Tub time
+BATTLES | Parts of a war
+BEACON | Guiding light
+BEADS | Mardi Gras throws | Necklace parts
+BEAR | Goldilocks’s porridge maker | Put up with | Yogi or Paddington
+BEAU | Boyfriend, in old movies | Actor Bridges
+BEBOP | Charlie Parker’s kind of jazz | Dizzy Gillespie’s music
+BECOMES | Turns into
+BED | Place for breakfast on Mother’s Day | King or queen
+BEDS | Flower plots | Mattress store display
+BEDTIME | When kids get a story
+BEE | Honey maker | Spelling contest | Buzzing insect
+BEERS | Six-pack contents | Bar orders
+BEES | Makers of honey | Buzzing workers
+BESET | Troubled on all sides | Attacked from every direction
+BEST | Top-notch | “May the ___ man win” | Second to none
+BETA | Alpha follower | Test version of software
+BFF | Close pal, in a text | Bestie
+BIAS | Unfair leaning | Prejudice
+BIBLE | Book in a hotel drawer | Genesis to Revelation
+BIN | Recycling container | Toy holder
+BINARY | All ones and zeros
+BIRD | Robin or wren | Feeder visitor
+BISHOP | Piece that moves diagonally
+BISON | Animal on an old nickel | Yellowstone grazer
+BIT | Nibbled | Small piece
+BLAH | Dull | Boring
+BOB | Swingy haircut | Dylan or Marley
+BOO | Ghost’s word | Unhappy crowd’s cry | Halloween shout
+BOSTONCREAMPIE | Custard-filled dessert with chocolate on top
+BOUT | Boxing match | Match in a ring
+BOWED | Acknowledged the applause
+BOY | “Oh ___!” | It’s announced with blue balloons | Peter Pan, forever
+BRAG | Toot one’s own horn
+BREAD | Sandwich need | Bakery buy
+BREATH | Mint’s target
+BRIBE | Money under the table | Pay off
+BRIDGE | Brooklyn landmark over the East River
+BRIE | Soft French cheese | Cheese that’s baked and served with crackers
+BRIG | Jail on a ship | Ship’s lockup
+BROAD | Wide | Philadelphia street name
+BROKERS | Wall Street workers
+BRONZEAGE | Time after the Stone one
+BROWNIE | Fudgy square
+BUD | Flower-to-be | Pal
+BUDS | Close friends | Roses-to-be
+BUILDS | Uses Legos
+BUN | Hamburger holder | Ballerina’s hairdo
+BURST | Popped, like a bubble | Went pop
+BUS | Kids take it to school | Public transport
+BUSINESS | Company
+BUT | “No ifs, ands or ___s” | However | Except
+BYE | “So long!” | Round off for a top team
+CABS | Rides you hail | Yellow cars in New York
+CAESAR | Salad with croutons and romaine
+CALLED | Phoned
+CAM | Dashboard recorder, for short | Web attachment?
+CANS | Six-pack parts | Recycling bin items
+CAP | Baseball player’s hat | Bottle top
+CAR | Garage occupant | It has a trunk but isn’t an elephant | Train unit | Prius or Mustang
+CARDS | Deck of 52 | Hallmark products
+CAREER | Life’s work
+CASA | Mi ___ es su ___ | House in Spain
+CASE | Detective’s assignment | Phone protector | Two dozen cans
+CASES | Lawyers take them | Sherlock’s work
+CAT | Garfield, for one | Purring pet | Dr. Seuss’s hat wearer
+CAUSE | Make happen | Effect’s partner
+CAUSED | Brought about
+CBS | “60 Minutes” network | “Survivor” network
+CENT | Penny | Lincoln’s coin
+CEO | Head of a company | Person in a corner office
+CHAMP | Title holder | Winner, for short
+CHANNELED | Spoke for a spirit
+CHARGE | Plug in, as a phone
+CHASINGRAINBOWS | Going after impossible dreams
+CHEAP | Not costing much | Like a bargain
+CHEAPER | On sale, say
+CHEERS | Boston bar of 1980s TV
+CHESS | Game with bishops and knights | Game that ends in mate
+CHI | Letter that looks like an X | Tai ___
+CHIEFS | Kansas City team
+CHIMES | Wind-blown porch music
+CHIN | Beard’s place | What a violin rests under
+CHINA | The Great Wall’s country | Fine plates
+CHIP | Partner for dip | Poker piece
+CHURCH | Place with a steeple
+CIA | Spies’ org. | Langley org.
+CITE | Quote as a source | Mention in a footnote
+CITI | Mets’ field name | Bank name
+CLASSICS | “Emma” and “Moby-Dick”
+CLAW | Lobster’s pincer | Cat’s scratcher
+CLAY | Potter’s need | French Open court surface
+CLIENTS | Lawyer’s customers
+CLIMB | Go up a rope | Go up
+CLOSE | Near | Shut
+CLUB | Golfer’s need | Place to dance
+CLUE | You’re reading one | Game with Colonel Mustard
+CNN | Channel for news junkies | Cable news pioneer
+COALESCE | Come together into one
+COAST | Go downhill without pedaling | Seaside
+COAT | Winter wear | Layer of paint
+COBRA | Hooded snake | Snake charmer’s snake
+COCOA | Hot drink with marshmallows | Winter warmer
+COD | Fish and chips fish | Cape in Massachusetts
+CODE | Programmer’s output | Secret writing
+COFFEETABLEBOOK | Big, glossy volume for guests to flip through
+COLA | Pepsi, for one | Soda choice
+COLDSHOULDER | Unfriendly treatment
+COLLEGES | Places for freshmen
+COLONY | Ant community
+COMA | Soap opera patient’s state, often | Long, deep sleep
+COMBAT | Kind of boots
+COME | “Here, boy!” | Opposite of go
+COMET | Halley’s is famous | One of Santa’s reindeer
+COMPASS | Hiker’s direction finder
+CONCERNS | Worries
+CONDONED | Let slide, as bad behavior
+CONE | Ice cream holder | Orange traffic marker
+CONTINENT | Africa or Asia
+CONTROL | Ctrl on a keyboard | Be in charge of
+CONTROLFREAK | One who can’t let others do it their way
+COO | Dove’s sound | Bill and ___
+COOKIEDOUGH | Ice cream flavor with raw-batter chunks
+COP | One walking the beat | Officer
+CORD | Firewood unit | It plugs in
+COTTAGES | Cute country homes
+COUNTRIES | France and Spain
+CRAB | Creature that walks sideways | Mr. Krabs, for one
+CRAM | Study at the last minute | Stuff
+CRATE | Dog’s traveling box | Wooden box
+CREAM | Coffee add-in | It rises to the top
+CREW | Rowing team | Ship’s staff
+CROP | Trim a photo | Farmer’s harvest
+CROSSES | Goes over
+CRUELEST | Most mean
+CRY | Need tissues | What onions make you do
+CUBE | Rubik’s puzzle | Ice shape
+CULT | Kind of classic film | Fanatical group
+CURE | Doctor’s goal | “Friday I’m in Love” band, with “The”
+CURL | Hair twist | Exercise for the biceps
+CURSE | Witch’s spell | Mummy’s threat
+CUSTARD | Frozen dessert like soft serve
+CYAN | Printer ink color | Greenish blue
+DADS | June honorees | Pops
+DAM | Beaver’s project | Hoover, for one
+DANCING | What the Stars are doing on ABC
+DARE | Truth’s alternative | “I ___ you!”
+DATED | Went out with
+DAYS | There are seven in a week | Calendar squares
+DAYTRIPPER | Beatles hit about a one-way ticket
+DEADLINE | Time it’s due by
+DEALERS | Casino workers with cards
+DEALS | Black Friday attractions | Hands out cards
+DEAN | College official | Singer Martin
+DEBIT | Kind of bank card | Opposite of credit
+DECEIT | Trickery
+DECIDE | Make up one’s mind
+DECK | Pack of cards | Place for a grill
+DECOR | Room’s look | Interior designer’s concern
+DEDICATED | Fully committed
+DEED | Good thing for a Scout to do | Homeowner’s paper
+DEEPER | Farther down
+DELI | Place for pastrami on rye | Where to order a sub
+DELL | Farmer’s place, in song | Laptop brand
+DEN | Lion’s home | Cub Scouts’ group
+DENIM | Jeans material | Levi’s fabric
+DENVER | Mile High City
+DENVEROMELETTE | Egg dish with ham, peppers and onions
+DEPOT | Train station | Home ___
+DERIVES | Works out from a source
+DESCRIBE | Put into words | Tell what something looks like
+DESIRE | Streetcar’s name, in a play
+DESK | Place for homework | Office furniture
+DEVIL | Pitchfork carrier | Tasmanian ___
+DIABETES | Condition treated with insulin
+DIAL | Old phone part | Soap brand
+DICE | Yahtzee need | Cut into cubes
+DID | “I ___ it my way” | Finished
+DIE | One of a pair of dice | Run out of battery
+DIES | Quits, as an engine | Loses all battery power
+DIET | Kind of soda | Try to lose weight
+DIG | Use a shovel | Like, to a hippie
+DIGS | Uses a shovel | Really likes, in the 1960s
+DIN | Loud, unpleasant noise | Noisy start to dinner?
+DIOCESE | Bishop’s area
+DIS | Put down | Insult
+DISC | Frisbee, for one | CD or DVD | It’s thrown in Ultimate | Old computer storage
+DISGRACE | Shame
+DIY | Home Depot shopper’s letters | Like home projects
+DNA | Double helix | Evidence at a crime lab | Genetic code
+DOC | Dwarf with glasses | “What’s up, ___?”
+DOE | Buck’s mate | A deer, a female deer
+DOES | “___ it hurt?” | Bucks’ partners
+DOG | “Beware of” animal | Hot ___ | Beagle or boxer
+DOGMA | Firm beliefs | Unquestioned teachings
+DOLE | Pineapple brand | Hand (out)
+DOME | Top of the U.S. Capitol | Rounded roof
+DON | Put on | Draper on “Mad Men”
+DOSED | Gave medicine to
+DOTED | Showered with love, with “on” | Was a loving grandparent
+DOTS | Ladybug’s markings | Morse code bits
+DOWNLOAD | Get from the internet
+DRAG | Pull along | Real bore
+DRAMAS | Tragedies, for example
+DRAWN | Sketched | Like a cartoon
+DRESS | Bride’s purchase | Put clothes on
+DREW | Detective Nancy | Barrymore of “E.T.”
+DRILL | Dentist’s tool | Fire practice
+DRIVE | Golf shot off the tee | Take the wheel
+DRNO | First James Bond film | Bond villain of 1962
+DROP | Let fall | Lemon ___
+DROWNED | Covered in syrup, as pancakes
+DUE | Like library books | Expected
+DUET | Song for two | “Islands in the Stream,” for one
+DUNNO | “Beats me!” | “Your guess is as good as mine”
+DUO | Batman and Robin, for example | Simon and Garfunkel, for one
+DUTY | “Call of ___” | Jury ___
+DWELL | Live | Reside
+DYED | Like Easter eggs | Not naturally blonde
+DYER | One who works with colors | Hair colorist
+DYES | Colors for Easter eggs | Changes the color of
+DYNASTY | Family of rulers
+EAR | Corn unit | Place for a bud | It’s in the middle of “heart”
+EARLIEST | First
+EARN | Bring home | Make, as money
+EARS | Mickey Mouse hat features | Rabbit’s long features
+EARTHSHATTERING | Hugely important, as news
+EARTHTONES | Browns, tans and olive greens
+EASE | Comfort | Lack of difficulty
+EASED | Made less painful | Let up | Moved slowly and carefully
+EAST | Where the sun rises | Right, on a map | New York’s side of the U.S. | Beast’s direction?
+EASY | “Piece of cake!” | Not hard
+EAT | Have a bite | Chow down | Have dinner
+ECHO | Canyon sound | Amazon speaker
+ECIG | Vaper’s device | Juul, for one
+EDDY | Little whirlpool | Swirl in a stream
+EDGE | Brink | U2 guitarist, with “The”
+EDIT | Fix the typos | Cut and paste, say
+EDITED | Improved, as a draft
+EDITH | “All in the Family” wife | Singer Piaf
+EDNA | “The Incredibles” designer Mode | Poet ___ St. Vincent Millay
+EEK | “A mouse!” | Cry at a mouse
+EGAD | “Good heavens!” | “Holy moly!” of old
+EGG | Omelet need | It’s laid | Easter hunt find
+EGGONYOURFACE | What you have after an embarrassing mistake
+EGO | Self-importance | Big head’s problem | Id’s companion
+EGON | Harold Ramis’s “Ghostbusters” role
+EGOS | Stars’ big problems | Swelled heads
+EIGHT | Octopus’s arm count | Number of maids a-milking
+ELBOWGREASE | Hard scrubbing
+ELDER | Older | Wise tribe member
+ELDEST | First-born
+ELECT | Vote in | Choose by ballot
+ELECTION | November event
+ELEMENT | Gold or oxygen | Periodic table entry
+ELEMENTAL | Basic, like wind and fire
+ELF | Will Ferrell Christmas movie | Santa’s helper
+ELI | Quarterback Manning | Inventor Whitney | Yale student | Peyton’s brother | Wallach of Westerns | Hebrew priest in Samuel
+ELIE | “Night” author Wiesel
+ELISE | “Für ___” (piano favorite) | Beethoven piano piece dedicatee | “Für” follower
+ELK | Large deer | Rocky Mountains animal
+ELLE | “Legally Blonde” lead | Fashion magazine
+ELLIE | “Up” wife | “Jurassic Park” scientist
+ELSE | Otherwise | “Anything ___?”
+ELSEWHERE | In some other place
+ELVIS | “Hound Dog” singer | The King
+EMAIL | It’s in your inbox | Send online
+EMBARKED | Set out on a journey
+EMIL | Actor Jannings, first Best Actor winner | Runner Zatopek with three golds in Helsinki
+EMILY | Dickinson or Blunt | One of the Bronte sisters
+EMIT | Give off | Send out, as light
+EMMA | Actress Stone or Watson | Jane Austen matchmaker
+EMPLOYEE | One on the payroll
+EMT | Ambulance worker | 911 responder
+EMU | Bird that can’t fly | Tall Australian bird
+ENCLOSES | Puts in the envelope too
+END | Finish | Last word in a fairy tale | Conclusion | Wrap up | Tail | Stop
+ENDED | Finished | Over
+ENDORSE | Sign the back of a check
+ENDS | Finishes | Stops | Odds’ partners
+ENEMIES | Batman and the Joker | Foes | Friends’ opposites
+ENERO | First month in Mexico | Calendario start
+ENFORCE | Make people obey, as a law
+ENGINEER | Train driver
+ENHANCE | Make better
+ENID | Oklahoma city | Children’s author Blyton
+ENOS | Son of Seth in the Bible
+ENSURE | Make certain
+ENTERED | Came in
+ENTERS | Walks in | Types in
+ENTIRE | Whole
+ENTIRETY | The whole thing
+ENTREE | Main course
+ENTS | Tolkien’s walking trees | Treebeard and others
+ENVIABLE | Making others jealous
+ENVIOUS | Green, so to speak
+ENVOY | Diplomat | Government messenger
+EON | A very, very long time | Many millennia
+EONS | Ages and ages | Seemingly forever
+EPA | Clean air org. | Pollution watchdog
+EPEE | Olympic fencing sword | Fencer’s weapon | Blade with a bell guard | Sword in a crossword, often
+EPIC | “The Odyssey,” for one | Grand in scale
+EPISODE | One of a TV season
+ERA | Pitcher’s stat | Period of history | Victorian, for one | Taylor Swift tour stop? | Long stretch of time | Notable time | Roaring Twenties, for example | Time to remember
+ERAS | Taylor Swift’s record-breaking tour | Long stretches of history
+ERGO | Therefore | Descartes’s “therefore”
+ERIC | Clapton of rock | “The Little Mermaid” prince
+ERIE | Great Lake | Pennsylvania port | Lake by Cleveland | Canal of song
+ERNIE | Bert’s roommate | Rubber Duckie’s owner
+ERODE | Wear away | Wash away, as a beach | Lose ground
+EROS | Greek god of love | Cupid’s Greek cousin
+ERR | Make a mistake | Slip up | What to do is human
+ERROR | 404 page message | Shortstop’s slip
+ESCAPED | Got out of jail
+ESCAPEROOM | Puzzle-filled place where you’re locked in for fun
+ESSAY | English class assignment | Thoreau’s piece
+ESSAYS | College application parts | Works by Emerson
+ESSEN | German city on the Ruhr | Eat, in Berlin
+EST | N.Y. winter hours | Business sign abbr. | Founded, for short | Clock setting in Miami | Superlative ending
+ESTATE | Rich person’s property
+ESTEE | Lauder of cosmetics | Lauder with a perfume
+ESTER | Fragrant compound | Fruity-smelling compound
+ETA | When a pilot expects to land | Zeta follower | Greek H | GPS guess
+ETAL | And others, in a bibliography | Footnote abbr.
+ETC | And so on | List-ending abbr. | “You get the idea” | “Blah, blah, blah”
+ETHAN | Actor Hawke
+ETNA | Sicilian volcano | Mount that erupts | Europe’s hot spot? | Italian peak that smokes
+ETON | School for British princes | Collar or jacket type | College near Windsor Castle
+ETSY | Site for handmade gifts | Crafter’s online shop
+ETTA | “At Last” singer James | Singer James
+ETUDE | Chopin practice piece | Piano student’s piece
+EURO | Money in Madrid | Dollar’s cousin overseas
+EUROS | Cash in Paris | Change in Rome | Francs’ replacements
+EVA | “Green Acres” star Gabor | WALL-E’s love, as he says it
+EVE | Night before Christmas | Apple eater in Eden | December 31, for one | Adam’s mate | First lady?
+EVEN | Tied | Like 2, 4 and 6
+EVENT | Wedding or concert | It goes on the calendar
+EVER | “Happily ___ after” | At any time
+EVERY | Each | All of them
+EVIL | Like a movie villain | Dr. of “Austin Powers”
+EWE | Mother in the flock | Ram’s mate | Wool source
+EWERS | Pitchers | Water jugs
+EXCEPT | But
+EXCISE | Kind of tax
+EXECUTED | Carried out, as a plan
+EXHALE | Breathe out | Let the air out
+EXILE | Napoleon’s punishment | Send away for good
+EXIT | Sign over a theater door | Way out
+EXPLORES | Does what Dora does
+EXTRA | Bonus | Person in a crowd scene
+EYE | Needle’s hole | Hurricane’s center | It’s under a brow
+EYELET | Hole for a shoelace
+EYES | Potato features | Windows to the soul
+EYESORE | Ugly building
+FADED | Like old jeans
+FAILURE | Flop
+FAN | Cheering person in the stands | Summer cooler
+FAR | A long way | Not near | “So ___, so good”
+FAST | Quick | Go without food
+FAT | Butter or lard | ___ Tuesday
+FATE | Destiny | What the stars decide
+FAUNA | Flora’s companion | Animals
+FAVE | Most-liked, in slang | Top pick
+FBI | Agents Mulder and Scully’s org. | G-men’s org.
+FDA | Drug approvers | Food label org.
+FEAR | Arachnophobia, for example | Be afraid of
+FEATS | Amazing achievements | Strongman’s acts
+FEE | Service charge | ATM annoyance | Giant’s first word, before “fi, fo, fum”
+FEEBLE | Weak
+FEED | Give dinner to | Social media stream
+FEELS | Touches | Has emotions
+FEES | Airline baggage charges | Lawyers’ charges
+FEET | They’re twelve inches each | Shoes go on them
+FETA | Greek salad cheese | Crumbly cheese
+FEVER | Sign of the flu | “Saturday Night ___”
+FIFA | World Cup org. | Soccer’s governing body
+FILE | Nail smoother | Folder’s contents
+FINDS | Comes across | Flea market treasures
+FINISH | End of a race
+FIREDRILL | School evacuation practice
+FIREESCAPE | Metal stairs outside an apartment building
+FIRM | Kind of mattress | Law office
+FISTS | Rock hands, in a hand game | Balled-up hands
+FIT | In good shape | Tantrum
+FLAG | It has 50 stars | Pole topper
+FLAK | Harsh criticism | Heat from critics
+FLAT | Tire problem | Like a pancake
+FLAW | Imperfection | Diamond’s weakness
+FLAWS | Nobody’s perfect because of these
+FLOE | Polar bear’s perch | Sheet of floating ice
+FLUID | Brake or lighter liquid | Like a liquid
+FOE | Enemy | Friend’s opposite
+FOIL | Leftovers wrap | Spoil, as a plot
+FOLLOWER | Social media fan
+FOOTLOOSE | Kevin Bacon’s dancing film
+FOR | In favor of | On behalf of | “What’s it good ___?” | Not against | “A is ___ apple”
+FORE | Golfer’s warning | Warning on the links
+FRAIL | Weak and delicate | Easily broken
+FRAY | Come apart at the edges | Brawl
+FREAKY | “___ Friday” (body-swap film)
+FRO | To and ___ | Big do, for short
+FULL | Unable to eat another bite | Kind of moon
+FUNGUS | Mushroom, for one
+FUR | Mink’s coat | Cat’s coat
+FURIOUS | Fast’s partner, in a film series
+FUSED | Joined together | Melted into one
+GAGA | Lady who sang “Poker Face” | Head over heels
+GAIN | Pain’s partner at the gym | Laundry detergent brand
+GALAS | Fancy parties | Red-and-yellow apples
+GAP | Jeans store at the mall | “Mind the ___” (London warning)
+GARLICBREAD | Buttery side with spaghetti
+GAS | Helium or neon | What a hybrid uses less of | Fill-up at the pump
+GATE | Airport waiting area | Fence opening
+GAY | Kind of pride | Pride parade word | Marvin’s surname before he added an E | Merry, in “Deck the Halls” | Like Neil Patrick Harris
+GEAR | Low or reverse | Camping stuff
+GED | H.S. dropout’s goal | H.S. diploma alternative
+GEL | Hair stuff | Come together, as a plan
+GEMS | Rubies and emeralds | Jeweler’s stock
+GENE | Bit of DNA | Kelly of “Singin’ in the Rain”
+GENITIVE | Possessive case, in Latin
+GENX | Millennials’ predecessors
+GEODE | Rock with crystals inside | Plain rock with a sparkly secret
+GERM | Bug you can catch | Hand sanitizer target
+GET | Understand | Obtain | Fetch
+GETREAL | “Oh, come on!”
+GETS | Understands | Receives | Picks up
+GHOST | Casper, for one | Vanish from a dater’s texts
+GIG | Band’s booking | Musician’s job
+GILDA | “SNL” original Radner | Rita Hayworth title role
+GINA | Rodriguez of “Jane the Virgin” | Torres of “Firefly”
+GIS | Army people | Judo outfits
+GLAD | Happy | Trash bag brand
+GLAUCOMA | Eye doctor’s concern
+GLEN | Scottish valley | Narrow valley
+GLOW | What fireflies do | Radiate
+GNAT | Tiny annoying flier | Pesky little bug
+GNATS | Little swarmers
+GNU | African antelope | Animal with a silent G
+GOALS | Soccer scores | New Year’s list
+GOAT | Tom Brady or Simone Biles, to fans | Billy ___
+GOD | Zeus or Thor | “Oh my ___!”
+GOLDEN | Kind of retriever
+GOLDSMITH | Maker of fine rings and crowns
+GOO | Sticky stuff | Slime
+GOT | Understood | Received | “___ milk?”
+GOTCHA | “I understand!”
+GOTIT | “Understood!” | Outfielder’s shout under a fly ball
+GOTTA | “I’ve ___ go!” | “You ___ be kidding!”
+GOUDA | Dutch cheese with a wax rind | Cheese that sounds “good-a”
+GOUT | Big toe trouble | Ailment of Henry VIII
+GRAY | Like an elephant | Cloudy-day color
+GREED | One of the seven deadly sins | It’s good, to Gordon Gekko
+GRILLEDCHEESE | Melty sandwich served with tomato soup
+GRIN | Cheshire Cat’s feature | Big smile
+GRIP | Hold tight | Film crew member
+GUM | It’s chewed, not swallowed | Bubble source
+GURUS | Wise teachers | Experts
+HAHA | “That’s funny!” | “Good one!”
+HALF | 50 percent | It might be better, in marriage
+HAM | Easter entree | Overactor
+HAMMERS | Nails’ partners
+HANDICAP | Golfer’s number
+HANGS | Puts up, as a picture
+HANSEL | Gretel’s brother
+HARM | Hurt | Damage
+HAT | Place for a rabbit, in magic | Fedora or beanie
+HATE | Can’t stand | Love’s opposite
+HATERS | They’re gonna hate, in song
+HAULING | Doing a truck’s job
+HAVE | Own | To ___ and to hold
+HBO | “Game of Thrones” network | “The Sopranos” channel
+HEAD | Boss | Hat’s place
+HEADERS | Page tops
+HEADFIRST | How to dive in
+HEADINTHECLOUDS | What a daydreamer has
+HEADSETS | Gamers and call center workers wear them
+HECK | “What the ___?” | “Darn it!”
+HEDGES | Garden borders
+HELP | Beatles film with an exclamation point | SOS
+HENS | French gifts on day three of Christmas | Egg layers
+HER | “That’s not his, it’s ___s” | 2013 film with a talking operating system
+HERA | Wife of Zeus | Queen of Olympus
+HERE | “Present!” | Roll call answer | X marks it, on a map
+HERON | Long-legged wading bird | Blue bird of the marsh
+HEY | “___ Jude” | “Yo!”
+HINDER | Get in the way of
+HINT | Little clue | Bulb button in this game
+HIPPIE | Flower child
+HIPS | They don’t lie, to Shakira | Hula dancers move them
+HIRE | Give a job to | Take on staff
+HIT | Smash success | Single or double
+HIVE | Bees’ home | Busy place
+HIVES | Beekeeper’s places | Itchy reaction
+HIYA | “What’s up?” | Friendly greeting
+HOG | Take more than one’s share | Harley, in slang
+HOLDYOURHORSES | “Wait just a minute!”
+HOLES | Swiss cheese has them | There are 18 on a golf course
+HOMES | Realtor’s listings | Where hearts are?
+HONESTY | Best policy, they say
+HOPING | Keeping fingers crossed
+HOPS | Moves like a bunny | Beer ingredient
+HORROR | “The Shining” genre
+HORSE | Mr. Ed, for one | Kentucky Derby runner
+HOST | Party giver | Jimmy Fallon, for one
+HOTDOG | Ballpark snack
+HOURLYRATE | Pay for sixty minutes’ work
+HOWL | Wolf’s cry | Cry at the moon
+HOWSO | “In what way?” | “Can you explain?”
+HUGE | Enormous | Gigantic
+HULA | Dance in a grass skirt | Luau dance
+HUM | Refrigerator’s sound | Sing without the words
+HUMAN | Like you and me | To err is this
+HUMOR | Comedian’s gift | Funny bone’s sense
+HUSTLERS | Pool hall con artists
+HUTS | Tropical homes | Pizza places?
+IBET | “Yeah, sure” | “Oh, no doubt,” said doubtfully
+ICANT | “There’s no way for me!” | “Sorry, my hands are tied”
+ICARUS | He flew too close to the sun | Boy with wax wings
+ICE | Drink cooler | Rink surface | Frosty cube | Decorate, as a cake
+ICEBERGS | Titanic dangers
+ICED | Like cupcakes and some coffee | Put frosting on
+ICEDIN | Stuck at a frozen airport
+ICET | “Law and Order: SVU” rapper | Rapper who plays a TV detective
+ICON | Desktop picture | Screen symbol
+ICONS | You click them | Legends
+ICU | Hospital area | Serious ward | Critical care letters
+ICY | Slippery, like winter roads | Like a cold stare
+IDARE | “Do ___ ask?” | “How ___ put this?”
+IDEA | Light bulb over one’s head | Brainstorm | Thought | Inventor’s need | Something to toy with
+IDEAL | Perfect | Couldn’t be better
+IDES | Bad day for Caesar | March day to beware
+IDEST | What “i.e.” stands for | “That is,” in Latin
+IDID | “Who ate the last cookie?” answer | “Guilty!”
+IDO | Wedding vow | Altar words | Short promise with a long commitment
+IDOL | “American ___” | Teen’s hero
+IGNORES | Pays no attention to
+ILIAD | Homer’s Trojan War poem | Achilles story
+ILL | Under the weather | Sick | Down with something | Needing a doctor | Not feeling well
+IMITATE | Do an impression of
+IMPORT | Bring in from abroad | Italian car in America, say
+INAROW | Consecutively | Tic-tac-toe goal, with “three”
+INDEED | “That’s certainly true”
+INDIGO | Color between blue and violet
+INDOOR | Like a mall fountain
+INFO | What FAQs give | 411
+INK | Tattoo, in slang | Squid’s squirt
+INN | Room at this was full on Christmas | Cozy place to stay
+INNS | Country places to stay | Holiday ___
+INPEN | How confident solvers fill in crosswords
+INS | Outs’ opposites | Useful connections
+INSTANT | Like some coffee and oatmeal
+INSTEAD | As a substitute
+INTO | Really enjoying | Fond of | “___ the Woods”
+INUIT | Igloo builder | Arctic people
+INURE | Toughen up | Get used to hardship
+IODINE | Antiseptic that stains
+ION | Charged particle | Atom with a charge
+IONS | Charged particles | Battery movers | Sodium and chloride in salt water
+IOTAS | Tiny amounts | Greek I’s
+IOU | Borrower’s note | Promise to pay | Note from a debtor
+IPSO | ___ facto
+IRA | Retirement plan | Gershwin who wrote lyrics | Nest egg letters
+IRAN | Tehran’s country | Persia, today
+IRIS | Colored part of the eye | Van Gogh flower
+IRMA | “___ la Douce” | 2017 hurricane
+IRONY | “Rain on your wedding day,” to Alanis | A fire station burning down, for example
+IRS | April collectors | Tax org.
+IRULE | “I’m the best!” | Winner’s boast
+ISEE | “Got it” | Words before “dead people” in a film
+ISLE | Man or Skye | Gilligan’s place
+ISLET | Tiny bit of land in the sea | Small key
+ISNT | “___ it obvious?” | “This ___ funny!”
+ISOLDE | Tristan’s love
+ITALY | Boot on the map | Rome’s country
+ITCH | Reason to scratch | Mosquito bite’s effect
+ITS | “___ a boy!” | “___ a Wonderful Life” | “___ raining men!” | “___ a small world” | Belonging to that thing
+ITSALIVE | Dr. Frankenstein’s cry
+ITSELF | “History repeats ___” | “A house divided against ___...” | “The only thing we have to fear is fear ___”
+KEEPON | Don’t stop
+KEEPS | Hangs on to | For good, with “for”
+KEN | Barbie’s guy | Ryan Gosling’s “Barbie” role
+KETO | Low-carb diet | Diet that skips the bun
+KID | Baby goat | Tease | Billy the ___
+KILN | Potter’s oven | Hot spot for a potter
+KITCHENSINK | Everything but this
+KNOT | Scout’s skill | Shoelace problem
+KNOTS | Ship’s speed units | Massage targets
+KOALA | Australian animal that isn’t a bear | Eucalyptus eater
+KOI | Colorful pond fish | Fish in a Japanese garden
+KOSHER | Like Hebrew National hot dogs
+LAB | Place for test tubes | Popular retriever
+LABELS | Can wraps
+LABS | Friendly retrievers | Where rats run mazes
+LACKS | Doesn’t have
+LAMINATE | Cover in plastic
+LAMPS | Genies’ homes | Nightstand lights
+LAND | Touch down | What Columbus was glad to see
+LANDED | Got to the gate, nearly
+LANE | Bowling alley division | Superman’s Lois
+LAP | Santa’s seat for kids | Once around the track
+LAPTOP | MacBook, for one
+LAREDO | Texas city on the Rio Grande
+LARGER | More sizable
+LAST | After all the others | “___ Christmas” (Wham! hit)
+LASTS | Doesn’t run out | Goes on
+LATE | Not on time | Past the due date
+LATELY | In recent times
+LATENT | Hidden, as talent
+LATER | “See ya!” | Not now
+LAW | Order’s partner | Police officer’s concern | Something to be broken by crooks
+LAWS | Congress makes them | Newton had three
+LAY | Put down | Produce an egg
+LAYIN | Easy shot off the backboard
+LEAD | Star’s role | Be in first place | Heavy metal
+LEADERS | Kings and presidents
+LEAF | Rake target | Canada’s flag has one
+LEAN | Not fatty | Tilt, like Pisa’s tower
+LEAP | Kind of year with 366 days | Big jump
+LEARN | Pick up a skill | Find out
+LEAVE | Go away | Exit
+LEAVES | Fall raking pile
+LED | Was in front | Was winning | Efficient kind of bulb
+LEDTO | Resulted in | Brought about
+LEE | Bruce of martial arts | General at Gettysburg | Spike who directed “Do the Right Thing” | Stan of Marvel Comics | Harper who wrote about a mockingbird
+LEFT | Not right | Took off
+LEG | Turkey drumstick | Part of a relay race
+LEGENDS | Bigfoot and King Arthur stories
+LEGS | Table supports | A spider has eight
+LEI | Hawaiian welcome gift | Flowers around the neck
+LEND | Let borrow | Do what a library does
+LENDS | Lets have for a while | ___ a hand (helps)
+LENGTH | How long it is
+LENS | Camera part | Half of a pair of glasses
+LEO | Lion in the zodiac | DiCaprio, to friends | MGM lion
+LEON | Panetta or Redbone | Spinks who beat Ali
+LESS | Not as much | More’s opposite
+LET | Allow | Landlord’s word in London | Tennis do-over
+LETHAL | Deadly
+LETHE | River of forgetfulness in Hades
+LETITBE | Last album the Beatles released
+LETTING | Allowing | Renting out
+LEUKEMIA | Illness of the blood
+LEVI | Strauss of jeans | Jeans maker Strauss
+LEVIS | 501 jeans
+LIAR | Pants-on-fire person | Pinocchio, at times
+LIBRARYCARD | Free ticket to borrow books
+LICE | School nurse’s search | Tiny head pests
+LIE | It makes Pinocchio’s nose grow | Fib | Not the truth | Golf ball’s position | Tell a tall tale | White ___ | Stretch out
+LIED | Told a fib | Wasn’t honest
+LIES | Untruths | Fibs | Isn’t truthful
+LIFE | Board game with a spinner | Cereal that Mikey likes
+LIKES | Thumbs-ups on Facebook | Is fond of
+LILY | Easter flower | Harry Potter’s mother
+LIMP | Walk with a sore foot | Like cooked spaghetti
+LINEN | Cool summer fabric | Tablecloth material
+LINES | Disney World waits | Actor’s memory work
+LIONS | Pride members | Detroit team
+LIP | Balm target | Back talk
+LIPO | Fat-removing surgery, for short | Tummy job, for short
+LISA | Bart’s sister | “Mona ___”
+LIST | Santa checks his twice | Grocery shopper’s need
+LIT | Turned on, as a lamp | Like a birthday candle
+LIVE | Not taped | “Saturday Night ___”
+LOCI | Places, in Latin | Places, in math
+LODGES | Ski resort buildings
+LOG | Fireplace item | Captain’s record
+LOGIC | Mr. Spock’s strength | Sudoku solver’s tool
+LOGS | Fireplace fuel | Cabin materials
+LOIRE | France’s longest river | French river with castles
+LOKI | Thor’s brother | Trickster god
+LOL | “That’s funny,” in a text | Texter’s laugh
+LOOT | Pirate’s haul | Stolen goods
+LORNA | ___ Doone cookies | Luft who’s Liza’s half sister
+LOSER | One who didn’t win | Second-place finisher, harshly
+LOSERS | They didn’t win
+LOSS | Win’s opposite | L in the standings
+LOST | TV show about a plane crash on an island | Needing directions
+LOT | Place to park | Whole bunch
+LOUIE | Armstrong, familiarly | Song title said twice by the Kingsmen
+LOW | Like a nearly dead battery | Moo
+LUCID | Clear-headed | Easy to understand
+LUNG | Breathing organ | Air bag?
+LURE | Fishing bait | Tempt
+LUTE | Minstrel’s instrument | Guitar’s old relative
+MACAU | Chinese gambling center | Asia’s Las Vegas
+MACAW | Colorful parrot | Rainforest parrot
+MAD | ___ Hatter | Alfred E. Neuman’s magazine
+MAGIC | Hogwarts subject | Orlando basketball team
+MAINE | Lobster state | State that borders only one other
+MALIBU | Barbie’s beach town
+MAN | Chess piece | Isle in the Irish Sea | “___ in the Mirror”
+MANE | Lion’s pride? | Horse’s hair
+MANIA | Craze | Beatle___
+MAP | Treasure hunter’s guide | Atlas page
+MAR | Scratch up | Spring month, for short
+MARKED | Like a treasure spot with an X
+MARS | Bruno who sang “Uptown Funk” | The Red Planet
+MAS | More, in Mexico | Pas’ partners
+MASS | Catholic service | M in E = mc2
+MATE | Check’s follow-up | Friend in Australia
+MATH | Algebra or geometry | Subject with problems
+MATTERS | Is important
+MAY | Month with Mother’s Day | Is allowed to | April showers’ payoff month | “___ the Force be with you” | Might
+MAYO | BLT spread | Tuna salad need
+MEAN | What Regina George is | Average
+MEANINGS | Dictionary contents
+MEDEA | Jason’s vengeful wife | Euripides play
+MEETING | It could have been an email
+MEG | Ryan of “Sleepless in Seattle” | “Little Women” sister
+MEGA | Really big | ___ Millions (lottery)
+MEH | “It’s just OK” | Shrugger’s review
+MELT | What snowmen do in spring | Tuna sandwich with cheese
+MEME | Grumpy Cat, for one | Funny picture that spreads online
+MEMO | Office note | Note to the staff
+MEMPHISBARBECUE | Tennessee’s dry-rubbed ribs, for example
+MEN | “Of Mice and ___” | X-___ (Marvel team) | Restroom sign
+MENACE | Dennis, for one
+MENLO | Edison’s ___ Park
+MENSA | Club for people with high IQs | Smart set?
+MENTIONED | Brought up
+MENU | What a waiter hands you | List of dishes
+MEOW | Kitty’s comment | Siamese sound
+MERCURYRISING | Sign of a hot day on an old thermometer
+MERE | Only | Nothing more than
+MESS | Teenager’s room, often | What toddlers make
+MET | Got together | New York baseball player | Was introduced to
+METAPHOR | “Life is a highway,” for one
+METHANE | Gas from cows
+METHOD | Way of doing something
+METRO | Paris subway | D.C. subway
+MICAH | Book of the Bible after Jonah
+MIDST | Middle | “In the ___ of...”
+MIKE | Tyson of boxing | One you might drop after a great speech
+MILK | Cookies’ partner | Cereal need
+MILLION | One followed by six zeros
+MINED | Dug for gold
+MINI | Tiny Cooper car | Short skirt | Smallest size of crossword here
+MINUTEHAND | It goes around once an hour
+MISSILE | Cuban crisis cause of 1962
+MODE | Airplane ___ | Way of doing things
+MODEM | Internet hookup box | Old screeching computer device
+MOM | May honoree | “Because I said so” speaker | Upside-down “wow”
+MONK | Monastery resident | TV detective with many phobias
+MONO | Kissing disease | Not stereo
+MOONLIGHTSONATA | Famous piano piece by Beethoven
+MOP | Kitchen floor cleaner | Bucket’s partner
+MOPED | Sulked | Low-power motorbike
+MORE | Oliver Twist’s request | Extra
+MOSS | Rolling stones don’t gather it | Green growth on rocks
+MOTET | Sacred choral piece | Piece for a church choir
+MOTIVES | Reasons to commit crimes
+MOTOR | It makes a boat go | Lawn mower part
+MOVES | Chess turns | Relocates
+MRED | TV’s talking horse | Horse of course, of course
+MRI | Hospital scan | Body scan in a tube | Noisy test in a hospital
+MTV | “Video Killed the Radio Star” channel | Music video pioneer
+MUCH | A lot | “Thank you so ___!”
+MUDDY | Like boots after rain
+MUIR | Naturalist John | Redwoods lover John
+MULTI | Many, as a prefix | Vitamin or task starter
+MUTED | Silenced on Zoom | Turned the sound off
+NAMES | Tag contents | Baby book list
+NAP | Afternoon snooze | Kindergarten break | What cats do all day
+NARRATED | Did what Morgan Freeman does so well
+NATE | “Ted Lasso” coach nicknamed “the Great” | Silver who predicts elections
+NATURAL | Not flat or sharp
+NAVE | Church’s main part | Pews’ place
+NAVY | Popeye’s outfit, once | Dark blue
+NBA | Lakers’ org. | Hoops org. | LeBron’s league
+NEAR | Close by | Not far
+NEAT | Tidy | “Cool!” | Without ice, at a bar
+NEED | Can’t do without | “All You ___ Is Love”
+NEEDS | Must have | Has to have
+NEGATIVE | Like a good COVID test
+NEMESIS | Archenemy
+NEMO | Lost clownfish of film | Captain of the Nautilus
+NEON | Bright sign gas | Gas in Las Vegas signs
+NEONS | Glowing signs | Bright colors
+NEPHEW | Huey, Dewey or Louie, to Donald
+NERD | “Star Trek” convention-goer, stereotypically | Tiny candy piece from Wonka
+NERDS | Bookish types | Tiny, crunchy candies
+NET | Goalie’s place | It’s in the middle of a tennis court | Fisherman’s need
+NEW | Just out of the box | “What’s ___?”
+NEWT | Eye of ___ (witch’s ingredient) | Small salamander
+NFL | Super Bowl org. | Touchdown org.
+NICK | Small cut | Saint in a red suit
+NIGHT | Day’s opposite
+NILE | River through Egypt | Cleopatra’s river
+NINE | Baseball team size | Number of lives for a cat
+NIP | Small bite | Tuck’s partner
+NITROGEN | Most of the air you breathe
+NOAH | Ark builder | “The Notebook” hero
+NOBLE | Barnes’s partner | Duke or earl
+NOEL | Carol word | “The First ___”
+NOISE | Racket | Loud sounds
+NOISY | Like a vacuum cleaner | Loud
+NOLAN | “Oppenheimer” director | Pitching great Ryan
+NON | Oui’s opposite | “No” in Nice | Prefix meaning “not”
+NONE | Not any | Zero
+NOR | Neither’s partner | “Neither rain ___ snow...” | “Neither here ___ there” | Word with neither | “Hide ___ hair”
+NORA | “Sleepless in Seattle” director Ephron | “A Doll’s House” woman
+NORTHWARD | Toward the top of the map
+NOSE | It runs when you’re sick | Rudolph’s red feature | Glasses rest on it
+NOUSER | Chuck Berry’s “___ Going...” or two-word “helpful it ain’t”
+NOVEL | Book club choice | New and different
+NOW | This very second | “What do we want? When do we want it?” answer
+NPR | “All Things Considered” network | Public radio inits.
+NSA | Eavesdropping org. | Codebreaking org. | Snowden’s old org. | Secret-keeping govt. org.
+NUCLEI | Centers of atoms
+NURSES | Hospital workers in scrubs
+OAK | Acorn’s tree | Sturdy tree
+OAKS | Acorn droppers | Sturdy trees
+OASES | Desert stops | Palm-shaded watering holes
+OASIS | “Wonderwall” band | Green spot in the desert
+OATEN | Like Cheerios | Like some bread | Made with a breakfast grain
+OATER | Western film | John Wayne film, for example
+OATHS | Doctors and presidents take them | Solemn promises
+OBITS | Last notices, for short | Final write-ups
+OBLONG | Longer than it is wide
+OBOE | Orchestra’s tuning instrument | Double-reed woodwind
+OBSCURED | Hid from view
+OBVIOUS | Plain to see
+OCALA | Florida city known for horses | City south of Gainesville | Horse country city in Florida
+OCEAN | Pacific, for one | Clooney’s “Eleven” role | Whale’s home
+OCTET | Group of eight
+ODD | Like 1, 3 and 5 | Strange | Not even
+ODE | Keats poem | “___ to Joy”
+ODES | Poems of praise | Keats works
+ODESSA | Ukrainian port on the Black Sea
+ODOR | Smell | Skunk’s defense
+OFFS | Face-___ (hockey starts) | Trade-___
+OFTEN | A lot of the time | Frequently
+OFUSE | Helpful: “Can I be ___?”
+OGLE | Stare at rudely | Look a little too long
+OGRE | Shrek, for one | Swamp dweller of film
+OHIO | Cleveland’s state | State that’s round on the ends and high in the middle
+OHNO | “This is terrible!” | Yoko’s shocked cry?
+OIL | Salad dressing need | It gets changed at a garage
+OINK | Sty sound | Pig’s comment
+OKRA | Gumbo pod | It’s fried in the South
+OLD | Like an antique | Not new | Getting on in years | “___ MacDonald Had a Farm”
+OLE | Bullfight cheer | “Bravo!” in Spain | Cheer with a cape | Flamenco shout | Grand ___ Opry | Seville shout
+OLEG | Fashion designer Cassini | Jackie Kennedy’s designer Cassini
+OLGA | Gymnast Korbut | One of Chekhov’s “Three Sisters”
+OMAN | Muscat’s country | Yemen’s neighbor
+OMAR | Actor Sharif | “The Wire” stickup man
+OMEN | Black cat, to some | Sign of things to come
+OMENS | Signs from above | Bad-luck signs
+OMG | “I can’t believe it!” in a text | Shocked texter’s letters | Teen’s “Wow!”
+OMIT | Leave out | Skip over
+OMITS | Leaves out | Skips
+ONCE | “___ upon a time” | Just one time
+ONE | Number on a dollar bill | Loneliest number, in song | “Hole in ___” | A single | Uno, in English | First of all?
+ONES | Tip jar bills | Singles | Small bills | Column on the right, in addition
+ONSET | Beginning | Start | Ready to be filmed
+ONSITE | Where the work is
+ONTAP | Like draft beer | Ready to be poured
+ONTO | Aware of | “You’re ___ something!” | Up and over, as a stage
+ONTOE | Like a ballerina | Way to dance in “Swan Lake”
+ONTOP | Where the cherry goes | In the lead
+ONUS | Burden | Responsibility
+OOHS | Fireworks sounds | Aahs’ partners
+OOPS | “My bad!” | “...I did it again” lead-in
+OPALS | October birthstones | Milky gems
+OPED | Newspaper opinion piece | Page with columns
+OPEN | 24-hour store’s sign | “___ sesame!”
+OPRAH | “You get a car!” host | Talk show queen
+OPT | Choose | Make a choice | Decide, with “for”
+ORANGE | Fruit that’s hard to rhyme
+ORB | Glowing ball | Crystal ball, for one | Sphere
+ORCA | Shamu, for one | Black-and-white whale
+ORCAS | SeaWorld whales, once | Killer whales
+ORE | Miner’s find | Rock with metal in it
+OREO | Cookie that’s dunked in milk | Cookie with a creme center
+ORES | Miners dig them | Metal-bearing rocks
+ORGANIC | Whole Foods label
+ORGANS | Heart and liver | Church instruments
+ORIENTED | Got one’s bearings
+ORIGINAL | Not a copy | KFC recipe
+ORION | Hunter in the night sky | Constellation with a belt
+OSHA | Workplace safety org. | Hard hat org. | Job site rule makers
+OSIRIS | Egyptian god of the underworld
+OSLO | Norway’s capital | Where the Nobel Peace Prize is given
+OTHERS | Everyone else
+OTIS | Elevator name | Redding of soul
+OTTO | “The Simpsons” bus driver | Name that’s the same backward
+OUI | Yes, in Paris | “Yes” from Pepe Le Pew | French agreement
+OUR | “___ Town” | Belonging to you and me
+OURS | Not theirs | Yours and mine
+OUT | Umpire’s call | Not in
+OUTDO | Be better than | Go one better than
+OUTPACING | Going faster than
+OVAL | Racetrack shape | President’s office shape
+OVERS | Do-___ (second chances) | Cricket sets of six
+OVID | “Metamorphoses” poet | Roman poet
+OWES | Is in debt | Has a tab
+OWING | In debt
+OXIDE | Rust, for one
+PACED | Walked nervously back and forth
+PACT | Agreement | Treaty
+PAD | Place to write notes | Apartment, in 1960s slang | Lily’s leaf
+PAIN | “Ouch!” cause | No gain without this
+PAIR | Two of a kind | Socks come in one
+PAN | Frying need | Boy who never grows up
+PANCAKEMAKEUP | Thick stage cosmetic
+PANE | Window glass | It’s broken by a baseball
+PAPA | Mama’s husband | Bear who found his porridge eaten
+PAPAYA | Tropical fruit with black seeds
+PAPERTIGERS | They look scary but aren’t
+PAR | Golfer’s goal | Golf course standard
+PASS | Quarterback’s throw | Get a C or better
+PASSER | Quarterback, at times
+PASSERBY | Person on the street
+PAT | Butter bit | Gentle tap
+PATROL | Night guard’s round
+PAWS | Panda’s feet | Puppy’s four
+PAY | Fork over the money | Settle the bill
+PBS | “Sesame Street” network | “Downton Abbey” network | Network with pledge drives
+PEDAL | Bike part | Use a bicycle
+PEEL | Banana slip-up? | Take the skin off
+PEERS | Equals | Jury members, to the accused
+PEG | Place to hang a hat | Cribbage piece
+PELE | Brazilian soccer legend | Three-time World Cup winner
+PELICAN | Bird with a pouch
+PEN | Pig’s place | Sty | Ink holder
+PENAL | ___ code | Having to do with prison
+PER | For each | Miles ___ hour | A, on a price tag | Amount ___ serving | $5 ___ person
+PERIL | Danger | Great danger
+PERM | Curly hair treatment | Salon job
+PERU | Machu Picchu’s country | Paddington Bear’s homeland | Lima’s land | Llama land
+PET | Dog or cat | Teacher’s favorite
+PETER | Rabbit in Mr. McGregor’s garden | Spider-Man’s first name
+PETITE | Small dress size
+PETRI | Lab dish name
+PETS | Cats and dogs | Strokes, as a cat
+PETULANT | Childishly sulky
+PHASE | Full moon, for one | It’ll pass, parents hope
+PHIL | TV doctor | Groundhog who predicts the weather
+PIE | Apple dessert | Pizza | 3.14 sounds like it
+PIG | Babe or Wilbur | Animal in a blanket?
+PILL | Something hard to swallow | Tablet
+PITT | Brad of “Fight Club” | University with Panthers
+PLAN | Heist need | Architect’s drawing
+PLANE | It takes off | Boeing product
+PLAYLIST | Spotify user’s creation
+PLEA | “Not guilty,” for one | Heartfelt request
+PLOT | Story line | Garden patch
+PLUG | Bathtub stopper | Outlet insert
+POET | Robert Frost or Maya Angelou | One who may know it
+POLITICS | Bad Thanksgiving dinner topic
+POLO | Sport on horseback | Marco’s reply in the pool
+POOH | Bear with a honey pot | Christopher Robin’s bear
+POOR | Low on cash | Like a D grade
+POOREST | Having the least
+PORE | Tiny skin opening | Study closely, with “over”
+POSE | Stand still for a photo | Model’s job
+POSED | Smiled for the camera
+POSH | Victoria of the Spice Girls | Fancy
+PRECISE | Exact
+PREMIERES | Red carpet movie nights
+PRESIDE | Be in charge of a meeting
+PRESTIGE | High standing
+PREY | Lion’s lunch | Hawk’s target
+PRIMER | First coat of paint
+PRO | One paid to play | Con’s opposite | Expert
+PROMO | Ad for an upcoming show | Movie plug
+PRONE | Lying face down | Likely (to)
+PROPOSE | Get down on one knee
+PROS | They’re weighed against cons | They get paid to play
+PROSE | Not poetry | Novelist’s writing
+PROTOCOL | Official way to do things
+PROVERB | “A stitch in time saves nine,” for one
+PSST | “Hey, you!” | “Want to hear a secret?” | Whisperer’s word
+PST | Seattle winter hrs. | Clock setting in L.A. | Three hours behind EST
+PUB | British bar | Place for darts and a pint
+PUBLIC | Kind of library
+PUBLICAN | British innkeeper
+PUEBLO | Colorado city south of Colorado Springs
+PUMA | Mountain lion | Sneaker brand with a leaping cat
+PUN | Dad joke, often | Groaner
+PURE | 100 percent | Like the driven snow
+PURSUE | Chase
+PYRAMID | Pharaoh’s tomb
+RACER | Speed ___ (cartoon driver)
+RACES | NASCAR events | 5Ks and 10Ks
+RADIO | AM/FM device | Car dashboard music maker
+RAG | Cleaning cloth | Scott Joplin tune
+RAGES | Throws furious fits | Storms
+RAILING | Staircase grip
+RAISES | What good workers get
+RAMP | Skateboarder’s need | Wheelchair access
+RAMPARTS | “O’er the ___ we watched”
+RAN | Went for a jog | Was a candidate | Managed
+RANG | Sounded, as a bell | Phoned
+RANON | Talked too long
+RANTS | Goes on and on angrily | Long angry speeches
+RAP | Kendrick Lamar’s music | Jay-Z’s genre
+RAPS | Performs like Eminem | Performs “Hamilton”
+RARE | Hardly ever seen | How to order a bloody steak | Like a four-leaf clover | Not common
+RARER | Less cooked, as steak
+RAREST | Hardest to find
+RAT | Tell on someone | Pizza-carrying subway animal | “Ratatouille” hero
+RATATAT | Machine-like knocking sound
+RATE | Give stars to | Speed
+RAVINE | Narrow, steep valley
+RAW | Like sushi | Uncooked
+RAY | Bit of sunshine | Charles who sang “Georgia on My Mind”
+RAYON | Silky man-made fabric | Fabric made from wood pulp
+RAYS | Sunbeams | Tampa Bay team
+RBI | Slugger’s stat | Hitter’s stat
+READ | Enjoyed a good book | What you’re doing right now
+READS | Enjoys a book | Belongs to a book club
+REALM | Kingdom | King’s land
+REALMS | Kingdoms
+REAP | Gather the harvest | Sow’s follow-up
+REAR | Back end | Bring up, as children | Caboose’s place
+REBA | McEntire of country | Country star McEntire
+RED | Stoplight color | Taylor Swift album with “All Too Well” | Color of embarrassment | Santa suit color | Like a fire engine
+REDO | Do over | Try again
+REDS | Cincinnati team | Merlot and Malbec
+REED | Clarinet mouthpiece | Marsh plant
+REEF | Coral formation | Clownfish’s home
+REFER | Send to a specialist | Direct (to)
+REGAL | Fit for a king | Royal
+REGENT | King’s stand-in
+RELEASE | Let go | Put out, as an album
+RELY | Depend (on) | Count (on)
+REMASTER | Give an old album better sound
+REMUS | Twin of Rome’s founder | Professor Lupin
+RENE | Philosopher Descartes | Painter Magritte | Russo of “Thor”
+RENEW | Extend a library loan | Extend, as a subscription
+REP | One gym lift | House member, for short
+REPEL | Drive back | What bug spray should do
+REPLACE | Swap out, as a battery
+REPO | Car taken back, for short | Kind of man, in a 1984 film
+REPRESENT | Speak for
+RERUN | Old episode | TV show you’ve seen before
+RESALE | Second-hand deal
+RESET | Router’s button | Start over
+RESIDUES | Sticky stuff left behind
+RESIGN | Quit
+RESORTS | Vacation spots
+RESPECT | Aretha Franklin spelled it out | R-E-S-P-E-C-T
+REST | Take a break | Everything else | Musician’s silence
+RESTS | Takes a break | Quarter and half notes’ silent partners
+RESULT | Outcome | Final score | What comes of it
+RESULTED | Came about
+RETORTED | Snapped back
+RETREAT | Go back, in battle
+RETRO | Like bell-bottoms today | Cool in an old way
+RETURNPOLICY | What to check before you take back a gift
+REUBEN | Sandwich with sauerkraut and corned beef
+REUNITE | Get the band back together
+REV | Gun, as an engine | Sunday speaker, for short
+REVENUES | Company’s incomes
+REVOLT | Uprising
+RIB | Barbecue piece | Make fun of
+RID | Free (of) | Get ___ of
+RIDES | Fair attractions | Ferris wheel and bumper cars
+RIDING | On horseback
+RIG | Big truck | Oil driller
+RINSE | Lather follow-up | Dishwasher cycle
+RIO | Brazilian city with a giant statue | 2016 Olympics city
+RIOT | Very funny person | Unruly crowd’s event | Quiet ___ (heavy metal band)
+RIOTS | Wild uprisings
+RIPE | Ready to pick | Like yellow bananas
+RIPPLE | Little wave
+RISE | Get out of bed | What dough does
+RISEN | Out of bed | Up and about
+RISOTTO | Creamy Italian rice dish
+RITA | “Lovely” meter maid | Moreno of “West Side Story”
+RITES | Last ___ | Ceremonies
+RITUAL | Regular ceremony
+RIVAL | Coke, to Pepsi | Competitor
+RIVER | Amazon or Mississippi | “Moon ___”
+RNA | Vaccine molecule | DNA’s cousin | Cell messenger
+ROAD | Why did the chicken cross it? | Abbey ___
+ROB | Hold up | Steal from
+ROBERTO | Baseball’s Clemente
+ROCKCONCERT | Woodstock or Lollapalooza event
+ROD | Fishing pole | Singer Stewart
+RODE | Was on horseback | Took a bus
+ROE | Fish eggs | Caviar | Sushi topping
+ROGUE | Han Solo, for one | X-Men member with a white streak
+ROLLER | Kind of skate or coaster
+ROOMIE | One who shares the rent
+ROOTS | Alex Haley saga | Tree’s underground parts
+ROPE | Cowboy’s lasso | Tug-of-war need
+ROSA | Parks who kept her seat | Bus boycott’s Parks
+ROSE | Valentine’s Day flower | “Titanic” heroine
+ROT | Go bad, as fruit | Decay
+ROVER | Mars explorer | Dog’s name
+ROWS | Theater seating | Movie theater lines
+RSVP | Invitation request | Letters on an invitation
+RUE | Regret | McClanahan of “The Golden Girls”
+RUN | Pull in a stocking | Go for a jog | Home ___
+RUSTIC | Like a cabin
+RUSTLERS | Cattle thieves
+RYE | Deli bread | Whiskey for a Manhattan
+SAAB | Swedish car that’s no longer made | Car brand once owned by GM
+SABOTAGE | Beastie Boys hit about undermining
+SAC | Spider’s egg holder | Tiny pouch
+SAD | Blue | Down in the dumps
+SADISTIC | Extremely cruel
+SAGA | Long story | “Twilight” series, for one
+SAIL | Go by boat | It catches the wind | Boat’s sheet
+SAKE | Japanese rice wine | Drink with sushi
+SALT | Pepper’s partner | Margarita rim
+SAME | Identical | Diner’s “I’ll have what she’s having”
+SAMOA | Coconut Girl Scout cookie | Pacific island nation
+SAND | Beach stuff | Hourglass filler
+SANK | Went to the bottom | What the Titanic did
+SANSA | Arya’s sister on “Game of Thrones” | Stark who becomes Queen in the North | Sophie Turner’s Stark role
+SAP | Maple syrup source | Drain, as energy
+SARAH | Abraham’s wife | Silverman of comedy
+SARI | Mumbai wrap | Indian dress | Garment at a Delhi wedding
+SAT | Took a chair | Test for college-bound kids
+SATON | Squashed, as a hat | Kept quiet about
+SAUCE | Spaghetti topper | Pizza layer
+SAUDI | Riyadh resident | ___ Arabia
+SAVE | Goalie’s stop | Put money in the bank
+SAW | Lumberjack’s tool | Noticed
+SAY | Speak | “Simon ___s”
+SCALE | Bathroom weigher | Fish’s bit of skin
+SCAN | Use a supermarket checkout | Look over quickly
+SCAR | “The Lion King” villain | Harry Potter’s forehead feature
+SCARE | Haunted house goal | Say “Boo!” to
+SCHOOLS | Fish groups
+SCISSORKICK | Swimmer’s or soccer star’s leg move
+SCRAP | Bit of paper | Throw away
+SCREECHES | Owl sounds
+SCRUB | Clean hard | TLC won’t have one
+SEA | Mermaid’s home | Red or Dead | Sailor’s place | Large body of water | “Under the ___” | Salt source
+SEAL | Animal that balances a ball | “Kiss from a Rose” singer
+SEALED | Closed, as an envelope
+SEAN | Connery or Penn | Penn or Astin
+SEANCE | Meeting with a medium
+SEARS | Chicago tower’s old name | Store with a famous catalog
+SEAT | Theater ticket info | Place to sit
+SECONDWIND | New burst of energy
+SECS | Bits of a min. | Parts of a min.
+SECT | Religious group | Small religious group
+SECTOR | Part of the economy
+SECURES | Ties down
+SEDANS | Four-door cars
+SEE | Go out with | Lay eyes on | “___ you later!” | Understand
+SEED | Watermelon spit-out | Ranked tennis player
+SEEDED | Like rye bread | Ranked, at Wimbledon
+SEEK | Hide’s partner | Look for
+SEEM | Appear | Look | Come across as
+SEER | Fortune teller | One with a crystal ball
+SEES | Goes out with | Spots
+SEESTO | Takes care of
+SEEYA | “Later!” | “Bye!”
+SEINE | River through Paris | Eiffel Tower’s river
+SELFIES | Phone pictures of oneself | Shots that need long arms
+SEMI | Eighteen-wheeler | Half circle start
+SEMINARS | College discussion classes
+SEND | Email button | Mail
+SENDS | Mails | Puts in the mail
+SENIOR | Fourth-year student
+SENIORS | Prom-goers, mostly
+SENNA | Formula 1 legend Ayrton
+SENT | Mailed | Email folder
+SENTENCE | Judge’s decision
+SENTIENCE | Movie robot’s awakening
+SERGE | Suit fabric | French singer Gainsbourg
+SERGEANTS | Three-stripers
+SERUM | Skin care drops | Captain America’s strength source
+SESSIONS | Therapists’ hours
+SET | Ready’s follower | Tennis match part | Put the forks and plates out
+SETH | Rogen or MacFarlane | Meyers of late night
+SETS | Puts down | Tennis match parts
+SETTO | Brief fight | Scuffle
+SEVENTEEN | Magazine for teenage girls
+SEVERITY | Harshness
+SEW | Make a quilt | Use a needle and thread
+SHAFT | Mine opening | Isaac Hayes’s movie theme
+SHAH | Old ruler of Iran | Ruler overthrown in 1979 | Persian king
+SHAME | “What a ___!” | “For ___!”
+SHARE | Split with others | Kindergarten lesson | Facebook button
+SHE | “___ Loves You” | That girl | ___-Hulk
+SHEEN | Glossy shine | Martin or Charlie
+SHERIFFS | Old West lawmen
+SHH | Librarian’s word | “Quiet!”
+SHIELD | Captain America’s defense
+SHINE | Polish | “Rise and ___!”
+SHIRTS | Skins’ opponents
+SHOOT | Take pictures | Try for a basket
+SHORE | Where the waves end | Jersey ___
+SHORTEN | Hem
+SHOT | Doctor’s jab | Photo
+SHOTS | Doctor’s jabs | Basketball attempts
+SHOWINGS | Movie times
+SHY | Like a wallflower | Bashful | Timid
+SIC | Word in brackets after a mistake | “Attack!” to a dog
+SIDE | Fries, for one | Coleslaw, on a menu
+SIGN | Taurus or Leo | Use a pen on the dotted line
+SILENCE | It’s golden
+SILO | Farm tower | Grain tower
+SILVERSPOON | It’s in a rich baby’s mouth
+SIN | Lust or envy | Vegas’s kind of city
+SINE | Trig function | Cosine’s partner | Wave type in math
+SINGS | Does karaoke | Belts it out
+SINS | There are seven deadly ones
+SIR | Title for Paul McCartney | Knight’s title
+SIREE | “Yes ___!” | “No ___, Bob!”
+SIRI | Voice in an iPhone | “Hey” follower on an iPhone | Alexa’s rival
+SISTERLY | Like Elsa and Anna’s bond
+SIT | Command to a dog | Take a load off
+SITE | Web spot | Construction place
+SITON | Refuse to release, as news | Use as a chair
+SIX | Half a dozen | Highest number on a die
+SKATER | Ice rink figure
+SKI | Go down a slope | Jet ___
+SKIN | Banana peel | Tattoo’s place
+SKY | Blue expanse | It’s the limit
+SKYE | Scottish island | Largest of the Inner Hebrides | Terrier type
+SLAG | Metal waste | Smelter’s leftovers
+SLAIN | Like dragons in fairy tales
+SLANG | “Lit” or “sus,” for example | “Ain’t” and “gonna”
+SLAP | High five sound | Hit with an open hand
+SLED | Snow day need | “Rosebud” in “Citizen Kane”
+SLEEVE | Arm cover
+SLEW | Whole bunch | Defeated a dragon
+SLICED | Like most bread
+SLOW | Like a snail | Yellow sign near a school | Not fast
+SLY | Like a fox | Stallone’s nickname
+SMARTEST | At the top of the class
+SMEE | Captain Hook’s right-hand man | “Peter Pan” pirate | Hook’s first mate
+SMELLS | “___ Like Teen Spirit”
+SMOOTH | Not chunky, as peanut butter
+SNAG | Little problem | Sweater’s problem
+SNAIL | Escargot | Slow garden creature
+SNAKE | Garden of Eden tempter | Rattler
+SNAP | Rice Krispies sound | Finger sound
+SNAPPING | Kind of turtle that bites
+SNARE | Drum with a rattle | Trap
+SNOWDRIFT | Winter pile-up
+SOFAS | IKEA buys
+SOIL | Gardener’s dirt | Make dirty
+SOLACE | Comfort in sadness
+SOLE | Bottom of a shoe | One and only
+SOLO | Han of “Star Wars” | By yourself
+SOME | A few | Not all
+SOON | In a little while | Before long | Any minute now
+SORE | Achy after a workout | Kind of loser
+SORT | Put in order | Kind
+SORTA | “Kinda” | Somewhat, casually
+SORTS | Separates, as laundry
+SOS | Abba hit that’s a cry for help | Ship’s distress call | Kind of soap pad | Three dots, three dashes, three dots
+SOUVENIR | Snow globe or T-shirt from a trip
+SOW | Mother pig | Plant, as seeds
+SPA | Place for a massage | Mud bath place | Pampering place
+SPACECADET | Person whose mind is always elsewhere
+SPARTAN | Simple and bare
+SPAS | Facial places | Places with hot stones
+SPCA | Pet protection org.
+SPEARS | Britney of pop
+SPECS | Glasses
+SPED | Went over the limit | Drove too fast
+SPEEDS | Bicycle’s 10, perhaps
+SPEND | Shell out | Use money
+SPF | Sunscreen number | Sunblock letters
+SPINACH | Popeye’s power food
+SPLASH | Cannonball result
+SPLIT | Banana dessert | Ballerina’s stretch
+SPOONFUL | Sugar amount for Mary Poppins
+SPOT | “Dick and Jane” dog | Leopard’s mark
+SPRAYS | Uses a hose
+STAFF | Wizard’s stick | Workers
+STAGE | Place for a play | “All the world’s a ___” | Actor’s place
+STAIR | Step | One of a flight
+STALWART | Loyal and dependable
+STANCE | Batter’s position
+STAND | Get up | Lemonade seller’s place
+STAR | Top of a Christmas tree | Ryan Gosling, for one | Sheriff’s badge shape | Night twinkler | The sun, for one
+STARE | Look without blinking | What cats do at walls
+STARSTUDDED | Like the red carpet at the Oscars
+STARTERS | Appetizers
+STARTS | Begins
+STASH | Secret supply | Hide away
+STATIONED | Posted, as a soldier
+STATUES | Easter Island’s famous heads, for example
+STAY | Dog trainer’s command | Not go
+STEALTH | Ninja’s skill
+STEAM | Sauna cloud | What a boiling kettle lets off
+STEEP | Like a hard hill to climb | What tea has to do
+STEER | Turn the wheel | Use the wheel
+STELLA | Name shouted by Marlon Brando | ___ Artois
+STEM | Wineglass part | Rose part | Apple part | Science and math fields, for short
+STENO | Shorthand pro | Office pool worker of old | Court note-taker
+STEP | Dance move | Stair
+STEPS | Fitbit count
+STEPSIN | Takes over
+STEREOS | Sound systems | Car speaker systems
+STEROID | Drug that gets athletes banned
+STEW | Beef and carrots dish | Slow cooker dish | Worry
+STILES | Gates’ cousins on English footpaths
+STINT | Period of work | Short time on the job
+STIR | Use a spoon | Shaken alternative for a martini
+STIRRED | Not how Bond takes his martini
+STOIC | Not showing feelings | Like the Queen’s Guard
+STOMACH | Butterflies’ place when you’re nervous
+STONE | Rolling band member | Emma of “La La Land”
+STONER | Cheech or Chong character
+STORAGE | Phone’s gigabytes
+STORE | Place to shop | Put away for later
+STORIES | Librarian’s readings to kids
+STORMED | Angrily left, with “out”
+STOUT | Guinness, for one | Dark beer
+STRAITS | Dire ___ (“Money for Nothing” band)
+STRESS | Finals week feeling
+STRICT | Like a no-nonsense teacher
+STRIDES | Long steps
+STRONG | Able to lift a lot
+STYLE | What fashionistas have
+SUB | Teacher for the day | Long sandwich
+SUE | Take to court | A boy with this name had a hard life, in song
+SUED | Took to court
+SUGAR | Sweet stuff | Coffee sweetener
+SUITE | Fancy hotel room | “The Nutcracker” piece
+SULTAN | Jasmine’s father in “Aladdin”
+SUN | Center of our solar system | Reason for shades
+SUNNYSIDEUP | Way to order eggs
+SUNRISE | Rooster’s cue
+SUPERHERO | Clark Kent, secretly
+SUPERIOR | Biggest Great Lake
+SUPPORTED | Held up
+SUPREME | Diana Ross, once
+SURE | “No problem!” | Without any doubt
+SUSHI | California roll, for one | Food with chopsticks
+SUV | Big family car | Explorer or Highlander
+SWAT | Hit a fly | Elite police team
+SWEAR | Use bad words | Take an oath
+SWEARS | Uses bad words | Takes an oath
+SWEETS | Candy and cookies
+SWIM | Do laps | Use the pool
+SWORE | Used bad words | Took an oath
+TAB | Bar bill | Key next to Q | Browser window part
+TABOO | Party game with forbidden words | Off-limits
+TACO | Food on Tuesday | Shell food
+TAD | Little bit | Wee bit
+TADA | Magician’s cry | “Behold!”
+TAG | “You’re it!” game | Price holder | Shirt’s itchy part
+TAHOE | Lake on the California-Nevada border | Big Chevy SUV
+TAIL | What a happy dog wags | Heads’ opposite
+TAILORED | Made to fit
+TAKERS | “Any ___?”
+TAKES | Film director’s tries | Grabs
+TALIA | Shire of “Rocky” | Shire of “The Godfather” | Adrian’s portrayer in “Rocky”
+TALLY | Keep score | Count
+TAN | Beach vacation souvenir | Light brown
+TANG | Astronauts’ orange drink | Sharp taste
+TAPE | Gift wrapper’s need | Scotch, maybe
+TAPED | Not live | Stuck with Scotch
+TAR | Sticky road stuff | “___ Heel” (North Carolinian)
+TARA | Scarlett O’Hara’s home | Plantation in “Gone With the Wind”
+TAROT | Fortune teller’s cards | Deck with Death and The Fool
+TASER | Police officer’s stunner
+TATER | Tot in the freezer | Spud
+TATERTOT | Crispy little potato bite
+TAXED | What tea was, before Boston’s party | Like income
+TEA | Drink with crumpets | Boston Harbor dump of 1773 | Gossip, in slang | Chamomile, for one
+TEAM | There’s no “I” in this | Yankees or Mets
+TEARING | Ripping
+TEARS | Signs of crying | Rips
+TEAS | Green and black drinks | Afternoon parties in London
+TEATREE | Shampoo oil source
+TEE | Golf ball holder | Casual shirt
+TEEN | Person learning to drive | High schooler
+TEENAGE | Like the Mutant Ninja Turtles
+TEENS | High schoolers | Seventeen readers
+TELLER | Penn’s silent partner
+TEMP | Short-term office worker | Fever check, for short
+TEMPT | What the dessert cart does | Entice
+TEN | Perfect score | Dime’s worth | Fingers count | Bowling pins count
+TENANT | Rent payer
+TEND | Look after | Care for, as sheep
+TENETS | Basic beliefs
+TENT | Camper’s shelter | Circus cover
+TERI | Hatcher or Garr | Garr of “Young Frankenstein” | “Desperate Housewives” star Hatcher
+TERM | President’s four years | Semester
+TERMS | Conditions’ partner
+TERSE | Short and to the point | Not wordy
+TESLA | Electric car | Inventor Nikola
+TESLAS | Cars that get plugged in
+TESS | “___ of the D’Urbervilles” | “Working Girl” role | Hardy girl | Thomas Hardy heroine
+TEST | School quiz | “This is only a ___” | Exam
+TESTABLE | Like a good scientific theory
+TESTAMENT | Old or New Bible part
+TETRA | Colorful aquarium fish | Little aquarium fish
+TEXTS | LOL and BRB places | Sends an emoji, say
+THAT | Not this one | “Who’s ___ girl?”
+THE | Most common word in English | “___ End” | Start of many titles
+THECOLORPURPLE | Alice Walker novel filmed with Whoopi Goldberg
+THEGREATGATSBY | Jay’s Long Island parties are in this novel
+THEN | After that | Now’s partner
+THEPINKPANTHER | Peter Sellers film with Inspector Clouseau
+THESE | The ones here | “___ boots are made for walkin’”
+THESECRETGARDEN | Mary Lennox finds a hidden key in this novel
+THINE | Yours, in the Bible | “Drink to me only with ___ eyes”
+THINNESS | Paper’s quality
+THIS | Not that | “___ is it!”
+THOR | Hammer-swinging Avenger | Thursday’s namesake
+THREATS | “Or else!” and others
+THREE | Little pigs count | Stooges count
+THRU | Drive-___ | Fast-food drive-___ sign
+THUS | Therefore | And so
+TIDAL | Kind of wave | Like waves the moon pulls | Music streaming service co-owned by Jay-Z, once
+TIDES | The moon causes them | They go in and out
+TIE | Father’s Day gift | 3-3, for example
+TIER | Wedding cake level | Stadium level | Level
+TIES | Father’s Day gifts | Soccer scores, often
+TILE | Scrabble piece | Bathroom floor piece
+TILT | Pinball foul | Lean
+TIMON | “The Lion King” meerkat | Shakespeare’s man of Athens
+TIN | Can material | Woodman’s metal in Oz
+TINA | Turner or Fey | “What’s Love Got to Do With It” singer Turner
+TINT | Car window darkening | Bit of color
+TIP | Waiter’s reward | End of a pencil
+TIRE | Michelin product | Get sleepy
+TISSUE | Kleenex
+TITLE | Book cover words | Champion’s prize
+TIVO | TV recorder | Old DVR name
+TLC | “Waterfalls” trio | Nurse’s gift, for short
+TNT | Wile E. Coyote’s boom stuff | Explosive letters
+TOE | Little piggy | Sock’s end
+TOGA | “Animal House” party outfit | Caesar’s outfit
+TOLL | Bridge charge | Turnpike fee
+TON | 2,000 pounds | Whole lot
+TONED | Like gym-goer’s muscles | Like abs after lots of planks | Softened, with “down”
+TONI | Morrison who wrote “Beloved” | Braxton who sang “Un-Break My Heart” | Collette of “Hereditary” | Basil who sang “Mickey”
+TOO | Also | As well
+TOOL | Hammer or saw | Shed item
+TOP | Spinning toy | Shirt or blouse
+TOPS | At the very most | Spinning toys
+TORN | Unable to choose | Ripped
+TORRENTS | Heavy downpours
+TOSCA | Puccini opera
+TOTE | Beach bag | Lug
+TOW | Pull a broken-down car | What a parking offender may get
+TRACE | Tiny bit | Copy through thin paper
+TRAD | Kind of jazz, for short
+TRAIN | Thomas, for one | Amtrak ride
+TRAINEE | One learning the ropes
+TRANSIENT | Not lasting
+TRAP | Mouse catcher | Venus flytrap’s bite
+TRAPDOOR | Magician’s stage exit
+TRASH | It’s taken out weekly
+TRATTORIA | Casual Italian restaurant
+TRAVEL | See the world | Go places
+TRAVELS | Gulliver’s trips
+TRAY | Cafeteria need | Waiter carries it
+TREASUREISLAND | Long John Silver’s novel
+TREATED | Paid for dinner
+TREE | Family history chart | Place for a tire swing
+TREES | Forest makeup | Paper sources
+TRES | Uno, dos, ... | Very, in French
+TRIM | Decorate a Christmas tree | Short haircut
+TRIO | The Three Tenors, for one | Destiny’s Child, for one
+TROOP | Girl Scout group | Scout group
+TROOPS | Soldiers
+TROPE | Love triangle, in rom-coms | Overused plot device
+TROT | Horse’s pace | Turkey ___ (Thanksgiving run)
+TROUBLE | River City had this, in “The Music Man”
+TROUBLES | Problems
+TROY | City with a wooden horse surprise | Helen’s city
+TRUCE | Fight ender | White flag’s meaning
+TRUE | False’s opposite | Kind of or false question
+TRYIT | “You might like the taste!”
+TSAR | Old Russian ruler | Ivan or Peter
+TSO | General on a Chinese menu | Chicken dish general
+TURNED | Went bad, as milk
+TUTU | Ballerina’s skirt | “Swan Lake” skirt
+TWINS | Mary-Kate and Ashley | Minnesota team
+TYPE | Use a keyboard | Blood ___
+TYSON | Boxer who bit an ear | Chicken nugget brand
+UFO | Roswell sighting | It might be from Mars
+UMA | “Pulp Fiction” star Thurman | “Kill Bill” star Thurman
+UNDER | Below | Beneath
+UNDERTHEWEATHER | Sick
+UNDO | Ctrl+Z | Reverse
+UNIT | Inch or ounce | Apartment
+UNITE | Come together | “Workers of the world, ___!”
+UNITED | Delta rival
+UNO | Card game with a one-word shout | One, in Spain | Number before dos | Game with Draw Four cards | Mattel card game
+UNREST | Trouble in the streets
+UPBEAT | Cheerful
+UPFRONT | Honest and open
+UPS | Brown truck company | Downs’ partners
+UPTO | “What are you ___?” | As many as
+URGED | Strongly encouraged | Pushed
+URL | Web address | www address
+URN | Coffee dispenser | Keats’s Grecian subject
+USA | Springsteen was born in it | Olympic chant
+USE | Put to work | “It’s no ___!”
+USED | Not new, like some cars | Secondhand
+USER | One with a password | Computer owner | Software customer
+USES | Puts to work | Takes advantage of | Applications
+USING | Putting to work
+USSR | The Beatles were back in it | Cold War inits.
+UTAHAN | Salt Lake City resident
+UTE | Salt Lake City athlete | Native of the Four Corners area
+UTERUS | Womb
+VALUE | Worth | What something is worth
+VAN | Mystery Machine, for one | Soccer mom’s ride
+VASE | Place for a dozen roses | Flower holder
+VEIN | Blood carrier | It may be blue on your wrist
+VENUE | Concert place | Where the show is
+VENUS | Serena’s sister | Second planet from the sun
+VENUSWILLIAMS | Five-time Wimbledon singles champion with a champion sister
+VERB | Run or jump | Action word
+VESSELS | Ships
+VET | Pet’s doctor | Dog’s least favorite doctor
+VIDEO | YouTube post | TikTok post
+VIE | Compete | La ___ en rose
+VIEW | Penthouse feature | Joy Behar’s show, with “The”
+VIP | Backstage pass letters | Big shot
+VITAL | Really important | Necessary for life
+VOLUME | Remote control button
+VOTES | Fills in a ballot | Election day count
+VOW | Solemn promise | “I do,” for one
+VULTURE | Circling desert bird
+WANNA | “I ___ Hold Your Hand,” casually | “___ bet?”
+WAR | Peace’s opposite | Card game for kids | Tolstoy topic
+WARN | Give a heads-up to | Say “Look out!”
+WARNINGS | Speeders are lucky to get these
+WARTIME | When Rosie was a riveter
+WARY | On one’s guard | Cautious
+WASTE | Haste makes it | Squander
+WATERCOLOR | Paint for a delicate landscape
+WEE | Tiny | Small, in Scotland
+WEED | Garden pest | Dandelion, to a gardener
+WEEKS | There are 52 in a year | Vacation units
+WEEP | Cry
+WENT | Left | “___ to the market”
+WEPT | Cried | Sobbed
+WET | Like a swimmer | Soaked
+WHAT | “Say ___?” | “Huh?”
+WHATNOT | Things of that sort
+WHEAT | Kansas crop | Bread grain
+WHEELER | Four-___ (off-road vehicle)
+WHENPIGSFLY | “Never gonna happen!”
+WHERE | “___’s Waldo?” | In which place
+WHEREAS | “On the other hand...” legally
+WHO | “___’s on first?” | Horton hears one | “___ dunnit?”
+WHOOPS | “My mistake!”
+WILDGOOSECHASE | Hopeless hunt
+WISER | More like an owl
+WITNESS | One who takes the stand
+WOES | Troubles | Miseries
+WOMAN | “Pretty ___” | Wonder ___
+WON | Came in first | Money in South Korea
+WOOF | Dog’s remark | Kennel sound
+WORKABLE | Like a practical plan
+WORST | Opposite of best | Bottom of the barrel
+WRAP | Tortilla sandwich | Get a gift ready
+WRENCH | Plumber’s tool
+WRONG | Not right | Like two that don’t make a right
+YACHT | Billionaire’s boat | Luxury boat
+YAM | Thanksgiving side dish | Orange root vegetable
+YARDS | Football gains | Places with swing sets
+YAY | “Hooray!” | “Woohoo!”
+YEAH | Word the Beatles sang three times in a row | “Uh-huh”
+YEAR | 365 days | 2020, for one
+YELLOW | Banana’s color
+YELLOWSUBMARINE | Beatles cartoon set under the waves
+YELP | Restaurant review site | Hurt puppy’s cry
+YEN | Sushi bar money? | Craving
+YEP | “You got it!” | Casual agreement
+YES | “I’d love to!” | Answer to a proposal, hopefully | Nod’s meaning | “Absolutely!”
+YETI | Himalayan beast | Pricey cooler brand
+YIKES | “That’s scary!”
+YORK | New or Duke of follower | Peppermint patty brand
+YOU | “___ are here” | Who’s reading this?
+YOURS | “What’s mine is ___” | Sincerely follower
+YUAN | Money in Beijing | Chinese currency
+ZERO | Nothing at all | Love, in tennis
+ZONE | Twilight ___ | No-parking area
