@@ -8,7 +8,9 @@
 // column, and every shot uses one of the cannon's shots.
 //
 // A cannon that runs out of shots is gone. One that gets all the way round
-// with shots left waits in a spot beside the track until it's sent again.
+// with shots left waits in a spot beside the track until it's sent again. The
+// waiting ones stand in a line with no gaps: a new one joins the end, and when
+// one leaves, those behind it move up.
 // If there's no spot free for it, the game is lost. Clear every block to win.
 //
 // Time moves in ticks: a cannon takes TPL ticks to pass one row or column.
@@ -148,11 +150,12 @@ export function launch(s, i) {
   return out;
 }
 
-// Send the cannon waiting in spot k round again.
+// Send the cannon waiting in spot k round again. Those behind it move up.
 export function relaunch(s, k) {
   const c = s.slots[k];
   if (!c || s.over || onLoop(s) >= s.cap) return null;
-  s.slots[k] = null;
+  s.slots.splice(k, 1);
+  s.slots.push(null);
   s.pending.push(c);
   return c;
 }
@@ -275,7 +278,9 @@ export function unpack(level, d) {
     s.locked = d.locked;
     s.tick = d.tick;
     s.over = d.over || null;
-    s.slots = d.slots.map((a) => (a ? cart(a) : null));
+    // (Older saves could have gaps between the waiting cannons.)
+    s.slots = d.slots.filter(Boolean).map(cart);
+    while (s.slots.length < d.slots.length) s.slots.push(null);
     s.belt = d.belt.map((a) => ({ ...cart(a), pos: a[3] }));
     s.pending = d.pending.map(cart);
     // Every shot must still be accounted for.

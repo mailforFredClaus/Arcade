@@ -5,7 +5,7 @@
    block goes, so they aren't drawn again with every frame. */
 .layer { position: fixed; display: block; pointer-events: none; }
 
-body { background: #4b4488; }
+body { background: #514e73; }
 
 /* The track, floor and spots are painted once on a canvas of their own,
    under the one where things move. */

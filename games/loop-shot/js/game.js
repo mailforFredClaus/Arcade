@@ -4,7 +4,7 @@ import { TPL, firstBlock, newGame, clone, step, settle, launch, relaunch, addSlo
 import { Quick } from './quick.js';
 import { makeLevel, VERSION } from './levels.js';
 import { PALETTE } from './palette.js';
-import { TAU, FONT, INK, LIFT, LIGHT, HIDDEN, roomFor, block, loadCannons, readyCannons, drawCannon, drawKey, drawLink, glow, rgbOf, art, portrait } from './look.js';
+import { TAU, FONT, INK, LIFT, LIGHT, HIDDEN, roomFor, block, loadCannons, readyCannons, drawCannon, drawKey, drawLink, drawLinkTag, glow, rgbOf, art, portrait } from './look.js';
 import { store, sfx, haptic, unlockAudio, lockViewport, registerOffline } from '../../../shared/arcade.js';
 import { cards, switchRow, toast, confetti, ICON } from '../../../shared/ui.js';
 
@@ -46,7 +46,6 @@ let hintMove = null; // { m, at }
 let moveCount = 0;
 let wonCard = null; // the "cleared!" card, until it has been shown
 let aids = { undo: 0, hint: 0, spot: 0 }; // what's been leaned on this go
-let jammed = false; // nothing left that can be done
 
 // Things in motion.
 const bullets = []; // { cell, c, x, y, t0, dur }
@@ -54,6 +53,7 @@ const pops = []; // { cell, c, t0 }
 const poofs = []; // { x, y, c, t0 }
 const keysFlying = []; // { cell, lock, t0 }
 const hops = new Map(); // cannon id -> { x, y, d, ang, t0 }: where it jumped from
+const glides = new Map(); // cannon id -> { dx, t0, dur }: how far right of its waiting spot it is, sliding up
 const shakes = new Map(); // cannon id -> when it shook "no"
 const flashes = new Map(); // cannon id -> when a mystery showed itself
 const kicks = new Map(); // cannon id -> when it last fired
@@ -69,14 +69,13 @@ let streak = 0, lastShot = 0, lastSound = 0;
 function resetMotion() {
   bullets.length = pops.length = poofs.length = keysFlying.length = rings.length = sparks.length = 0;
   wash = null;
-  for (const m of [hops, shakes, flashes, kicks, lands]) m.clear();
+  for (const m of [hops, glides, shakes, flashes, kicks, lands]) m.clear();
   slide = level.cols.map(() => 0);
   acc = 0;
   vis = state.cells.slice();
   visLocked = state.locked;
   boardDirty = true;
   hintMove = null;
-  jammed = false;
 }
 
 function startLevel(n, resume = false) {
@@ -111,7 +110,9 @@ function startLevel(n, resume = false) {
 function dress() {
   room = roomFor(level);
   const b = document.body.style;
-  b.background = `radial-gradient(120% 70% at 50% 0%, ${room.sky[0]} 0%, ${room.sky[1]} 50%, ${room.sky[2]} 100%) fixed`;
+  // (Only a plain colour here. The room itself is painted on a canvas: see
+  // paintStage. A gradient on the page came out white on iPhones.)
+  b.background = room.sky[1];
   b.setProperty('--theme-1', room.ui[0]);
   b.setProperty('--theme-2', room.ui[1]);
   b.setProperty('--theme-edge', room.ui[2]);
@@ -148,9 +149,12 @@ function tapColumn(j) {
   if (why) {
     shakes.set(c.id, performance.now());
     ripple(at.x, at.y, '#ff6f8a', geo.q * 0.3, geo.q * 0.66, 260);
+    // Show which one it's waiting for.
+    const mate = why === 'mate' ? mateOf(c) : null;
+    if (mate) shakes.set(mate.c.id, performance.now());
     sfx('nope');
     toast(why === 'locked' ? 'Locked. Shoot the block that holds the key.'
-      : why === 'mate' ? 'It’s linked to another cannon. Both have to be at the front.'
+      : why === 'mate' ? `Its partner is ${mate.r} back, ${Math.abs(mate.j - j) === 1 ? 'one column' : `${Math.abs(mate.j - j)} columns`} to the ${mate.j > j ? 'right' : 'left'}. They go when both are at the front.`
         : c.pair ? 'These two go together, and the loop only has room for one.' : 'The loop is full. Wait for a space.');
     requestDraw();
     return;
@@ -172,6 +176,7 @@ function tapColumn(j) {
     const next = front(state, col);
     if (next && next.hid) flashes.set(next.id, now + 160);
   }
+  juggleTip();
   sfx('hop');
   haptic();
   updateHud();
@@ -189,18 +194,46 @@ function tapSlot(k) {
     requestDraw();
     return;
   }
-  const p = slotPos(k);
+  const now = performance.now(), p = slotPos(k);
+  p.x += glideOf(c.id, now);
   const busy = onLoop(state) > 0;
   remember();
   relaunch(state, k);
   follow(level.cols.length + k, busy);
-  hops.set(c.id, { x: p.x, y: p.y, d: geo.q * 0.94, ang: -PI / 2, t0: performance.now() });
+  hops.set(c.id, { x: p.x, y: p.y, d: geo.q * 0.94, ang: -PI / 2, t0: now });
+  glides.delete(c.id);
+  // Everyone behind it moves up one.
+  for (let i = k; i < state.slots.length; i++) if (state.slots[i]) glide(state.slots[i].id, 1, now);
   ripple(p.x, p.y, '#fff', geo.q * 0.3, geo.q * 0.7);
   sfx('hop');
   haptic();
   updateHud();
   savePlay();
   requestDraw();
+}
+
+// A waiting cannon n spots further along the line than it now belongs: it
+// slides up, once it has landed if it's still in the air.
+function glide(id, n, now, after = 0) {
+  if (calm || !n) return;
+  const was = glides.get(id), dx = glideOf(id, now) + n * geo.slotGap;
+  glides.set(id, { dx, t0: Math.max(now + after, was ? was.t0 : 0), dur: 130 + 50 * (dx / geo.slotGap) });
+}
+function glideOf(id, now) {
+  const m = glides.get(id);
+  if (!m) return 0;
+  const k = (now - m.t0) / m.dur;
+  if (k >= 1) { glides.delete(id); return 0; }
+  return m.dx * (1 - ease(k));
+}
+
+// The cannon c is linked to: { c, j: its column, r: how many are in front of it }.
+function mateOf(c) {
+  for (let j = 0; j < level.cols.length; j++) {
+    const i = level.cols[j].findIndex((d) => d !== c && d.pair === c.pair);
+    if (i >= state.heads[j]) return { c: level.cols[j][i], j, r: i - state.heads[j] };
+  }
+  return null;
 }
 
 function undo() {
@@ -227,7 +260,6 @@ function useSpare() {
   remember();
   addSlot(state);
   aids.spot = 1;
-  jammed = false;
   plan = null;
   layout();
   sfx('pop');
@@ -277,12 +309,15 @@ function ticksToAction() {
 }
 
 // Time hurries along while every cannon on the loop is just riding past
-// things it can't shoot, and eases back to normal before the next shot.
+// things it can't shoot, and eases back to normal before the next shot. Not
+// while every spot is taken, though: that's when the player needs the time, to
+// send a waiting cannon off and free its spot before the next one gets back.
 let warp = 1, beltPx = 0;
 const HURRY = 3.6;
 
 function advance(dt, now) {
-  const want = ticksToAction() > 3.5 * TPL ? HURRY : 1;
+  const full = waiting(state) === state.slots.length;
+  const want = !full && ticksToAction() > 3.5 * TPL ? HURRY : 1;
   warp += (want - warp) * Math.min(1, dt / (want > warp ? 220 : 70));
   acc += (dt * tps * warp) / 1000;
   beltPx += dt * 0.06 * warp;
@@ -322,7 +357,9 @@ function happen(now) {
       haptic();
       quiet = true;
     } else if (e.t === 'park') {
-      const p = trackXY(state.tr.total), sp = slotPos(e.slot);
+      // It joins the line from the right, then slides up as far as it can.
+      const p = trackXY(state.tr.total), end = calm ? e.slot : state.slots.length - 1, sp = slotPos(end);
+      glide(e.id, end - e.slot, now, 330);
       hops.set(e.id, { x: p.x, y: p.y, d: geo.bc, ang: p.ang, t0: now });
       kicks.delete(e.id);
       rings.push({ x: sp.x, y: sp.y, c: '#fff', r0: geo.q * 0.3, r1: geo.q * 0.68, dur: 260, width: 3, t0: now + 280 });
@@ -342,27 +379,30 @@ function happen(now) {
   updateHud();
   if (quiet && !state.over) {
     savePlay();
-    if (!onLoop(state)) setTimeout(checkJam, 500);
+    if (!onLoop(state)) setTimeout(checkStuck, 500);
   }
 }
 
-// With the loop empty: is there anything at all that can still be done? If
-// every spot is taken, no cannon waiting has anything to shoot, and any other
-// would come back to no spot, it's over.
-function checkJam() {
-  if (!state || state.over || onLoop(state) || ui.isOpen() || jammed) return;
-  if (waiting(state) < state.slots.length) return;
+// Full spots are no loss: a cannon can still be sent, as long as a waiting one
+// is sent after it in time to free a spot. But if no cannon in the queue can
+// set off (locked, say) and none of those waiting has anything to shoot,
+// nothing will ever change, so say so.
+function checkStuck() {
+  if (!state || state.over || onLoop(state) || ui.isOpen()) return;
+  if (level.cols.some((_, j) => !whyNot(state, j))) return;
   const q0 = Quick.from(state, level), q = q0.twin(), out = [], n = q0.moves(out);
-  for (let i = 0; i < n; i++) {
-    const hits = q.copy(q0).play(out[i]);
-    if (!q.lost && hits) return;
-  }
-  jammed = true;
-  sfx('lose');
-  haptic();
-  for (const c of state.slots) shakes.set(c.id, performance.now());
-  requestDraw();
-  setTimeout(showLost, 500);
+  for (let i = 0; i < n; i++) if (q.copy(q0).play(out[i])) return;
+  sfx('nope');
+  toast('Nothing left can get at its colour. Undo, or start again.', 3600);
+}
+
+// The first few times a cannon goes out with every spot taken: what to do about it.
+function juggleTip() {
+  const told = save.seen.juggle || 0;
+  if (told >= 3 || waiting(state) < state.slots.length) return;
+  save.seen.juggle = told + 1;
+  writeSave();
+  toast('Every spot is taken. Tap a waiting cannon to free one before this gets back!', 3600);
 }
 
 const STAR = (on, i = 0) => `<svg viewBox="0 0 24 24" class="star${on ? ' on' : ''}" style="--i: ${i}"><path d="M12 2.300l2.900 6.200 6.800.800-5 4.700 1.300 6.700-6-3.400-6 3.400 1.300-6.700-5-4.700 6.800-.800z"/></svg>`;
@@ -411,10 +451,10 @@ function win() {
 }
 
 function showLost() {
-  if (!state || (state.over !== 'lost' && !jammed) || ui.isOpen()) return;
+  if (!state || state.over !== 'lost' || ui.isOpen()) return;
   const all = level.cells.reduce((t, c) => t + (c ? 1 : 0), 0), pct = Math.floor((100 * (all - state.left)) / all);
   const canUndo = undoStack.length && undosLeft() > 0;
-  ui.show(`<h2>${jammed ? 'Jammed!' : 'Out of room!'}</h2>${LOST_ART()}<p>${jammed ? 'Every waiting spot is taken, and none of the cannons can get at its colour.' : 'A cannon came back with shots left, and every waiting spot was taken.'} You had cleared <b>${pct}%</b>.</p>
+  ui.show(`<h2>Out of room!</h2>${LOST_ART()}<p>A cannon came back with shots left, and every waiting spot was taken. You had cleared <b>${pct}%</b>.</p>
     <div class="actions"><button class="btn btn-primary" data-action="restart">Try again</button>
     ${canUndo ? `<button class="btn btn-soft" data-action="undo">Undo the last move (${undosLeft()} left)</button>` : ''}
     ${aids.spot ? '' : '<button class="btn btn-soft" data-action="spare">Use the spare spot</button>'}</div>`);
@@ -439,7 +479,8 @@ function hint() {
       $('toast').classList.remove('show');
       return showHint();
     }
-    toast(sure ? 'There’s no way to finish from here. Undo, or start again.' : 'I can’t see a way to finish from here. Undo, or start again.', 3600);
+    // (It only looks at sending one at a time, so there may still be a way by juggling.)
+    toast(sure ? 'There’s no way through one cannon at a time. Juggle them, undo, or start again.' : 'I can’t see a way through one cannon at a time. Juggle them, undo, or start again.', 4200);
     sfx('nope');
   };
   thinking.postMessage({ n, st });
@@ -547,9 +588,11 @@ canvas.addEventListener('pointerdown', (e) => {
   // (Not while the picture is still dropping into place.)
   if (introWait || performance.now() - introAt < 450) return;
   const x = e.clientX, y = e.clientY, reach = geo.q * 0.6;
+  // (Where it's seen to be, so a second tap doesn't send the one sliding up behind it.)
+  const now = performance.now();
   for (let k = 0; k < state.slots.length; k++) {
-    const p = slotPos(k);
-    if (state.slots[k] && Math.abs(x - p.x) < reach && Math.abs(y - p.y) < reach) return tapSlot(k);
+    const p = slotPos(k), c = state.slots[k];
+    if (c && Math.abs(x - p.x - glideOf(c.id, now)) < Math.min(reach, geo.slotGap / 2) && Math.abs(y - p.y) < reach) return tapSlot(k);
   }
   for (let j = 0; j < level.cols.length; j++) {
     const left = level.cols[j].length - state.heads[j];
@@ -677,6 +720,13 @@ function paintStage() {
   const path = (k) => { c.beginPath(); c.roundRect(bx - o - k, by - o - k, bw + 2 * (o + k), bh + 2 * (o + k), Math.max(4, o + k)); };
   const down = (a, b, y0 = py, y1 = py + ph) => { const f = c.createLinearGradient(0, y0, 0, y1); f.addColorStop(0, a); f.addColorStop(1, b); return f; };
 
+  // The room, a little lighter at the top.
+  const sky = c.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, room.sky[0]);
+  sky.addColorStop(0.5, room.sky[1]);
+  sky.addColorStop(1, room.sky[2]);
+  c.fillStyle = sky;
+  c.fillRect(0, 0, W, H);
   // A pool of light behind it all.
   const pool = c.createRadialGradient(W / 2, py + ph * 0.45, 20, W / 2, py + ph * 0.45, pw * 0.85);
   pool.addColorStop(0, 'rgba(255, 255, 255, .13)');
@@ -1075,8 +1125,8 @@ function draw(now, dt = 16) {
   for (let k = 0; k < S; k++) {
     const c = state.slots[k];
     if (!c) continue;
-    const p = slotPos(k), dx = shakeOf(c.id, now), r = hopped(c.id, p.x + dx, p.y - q * 0.03, q * 0.94, -PI / 2, now);
-    moving = moving || r.moving || dx !== 0;
+    const p = slotPos(k), dx = shakeOf(c.id, now) + glideOf(c.id, now), r = hopped(c.id, p.x + dx, p.y - q * 0.03, q * 0.94, -PI / 2, now);
+    moving = moving || r.moving || dx !== 0 || glides.has(c.id);
     drawCannon(g, r.x, r.y, r.d, c.c, { ang: r.ang, label: c.ammo, sx: r.sx, sy: r.sy, noShadow: r.noShadow, px: r.d === q * 0.94 ? Math.round(r.d * dpr) : 0 });
   }
 
@@ -1098,14 +1148,21 @@ function draw(now, dt = 16) {
     }
   }
   // Bars go behind the cannons, so one that reaches past a column doesn't
-  // cover whoever is standing in between.
-  const done = new Set();
+  // cover whoever is standing in between. Every linked cannon wears a tag as
+  // well, in the other one's colour, on the side the other one is. If that one
+  // is too far back to be seen, the bar runs down to the "+3" it's behind.
+  const done = new Set(), tags = [], seenAs = (c, r) => (c.hid && r ? HIDDEN : c.c);
   for (const a of at.values()) {
-    if (!a.c.pair || done.has(a.c.pair) || a.born < 1) continue;
-    for (const b of at.values()) if (b !== a && b.c.pair === a.c.pair) {
-      done.add(a.c.pair);
-      drawLink(g, a.x, a.y + q * 0.04, b.x, b.y + q * 0.04, a.c.c, b.c.c, q * 0.17);
-    }
+    if (!a.c.pair || a.born < 1) continue;
+    const m = mateOf(a.c), b = m && at.get(m.c.id);
+    if (!m) continue;
+    const mine = seenAs(a.c, a.r), its = seenAs(m.c, m.r), side = Math.sign(m.j - a.j);
+    tags.push([a.x + side * q * 0.45, a.y + q * 0.06, its]);
+    if (done.has(a.c.pair)) continue;
+    done.add(a.c.pair);
+    const to = b || morePos(m.j);
+    drawLink(g, a.x + side * q * 0.3, a.y + q * 0.06, b ? to.x - side * q * 0.3 : to.x - side * 12, to.y + (b ? q * 0.06 : 0), mine, its, q * 0.17);
+    if (!b) tags.push([to.x - side * 22, to.y, mine]);
   }
   const order = [...at.values()].sort((a, b) => a.y - b.y);
   for (const a of order) {
@@ -1147,6 +1204,7 @@ function draw(now, dt = 16) {
     g.fillStyle = room.text;
     g.fillText(`+${more}`, p.x, p.y + 0.5);
   }
+  for (const [x, y, c] of tags) drawLinkTag(g, x, y, q * 0.2, c);
 
   // Keys flying to their locks.
   for (let i = keysFlying.length - 1; i >= 0; i--) {
@@ -1268,7 +1326,7 @@ function showRules() {
     ${rule((c) => { BLOCKS(c, 20, 0, 10.5, ['rrr', 'rbr']); drawCannon(c, 16, 42, 34, R, { label: 8 }); drawCannon(c, 54, 42, 34, B, { label: 1 }); }, 'Tap a cannon at the front', 'It rides once round the picture and shoots blocks of its own colour.')}
     ${rule((c) => { BLOCKS(c, 40, 8, 10.5, ['yrb', 'yrb', 'yrb', 'yrb']); drawCannon(c, 16, 30, 36, Y, { ang: 0 }); c.fillStyle = '#ffb300'; c.beginPath(); c.arc(35, 29, 3, 0, TAU); c.fill(); }, 'Only what it can see', 'It looks straight in along each row and column, and shoots the first block if the colour matches. One shot each.')}
     ${rule((c) => drawCannon(c, 36, 30, 58, GR, { label: 20 }), 'The number is its shots', 'At zero the cannon is done. Between them, they have exactly the shots it takes.')}
-    ${rule((c) => { SPOT(c, 18, 32, 31); SPOT(c, 54, 32, 31); drawCannon(c, 18, 31, 34, B, { label: 3 }); }, 'Shots left over?', 'It waits in a spot until you tap it again. If it comes back and every spot is taken, you’re out of room.')}
+    ${rule((c) => { SPOT(c, 18, 32, 31); SPOT(c, 54, 32, 31); drawCannon(c, 18, 31, 34, B, { label: 3 }); }, 'Shots left over?', 'It waits in a spot until you tap it again. If it comes back and every spot is taken, you’re out of room. So with the spots full, send a waiting cannon off to free one in time.')}
     </div>
     <p class="tip">Tapping whatever matches will get you stuck. Look at what’s hiding behind what, in the picture and in the queue, before you send one off.</p>
     <div class="actions"><button class="btn btn-primary" data-action="close">Got it</button></div>`);
@@ -1291,7 +1349,7 @@ function intro() {
     'From here on, the cannon you need is often <b>behind</b> one that can’t do much yet. Sending that one costs you a waiting spot until its colour is uncovered, and you only have a few. Work out which has to go first.');
   first('tight', level.slots < 5, 'Short of room', (c) => { [0, 1, 2, 3].forEach((i) => SPOT(c, 27 + i * 32, 42, 28)); drawCannon(c, 27, 40, 31, B, { label: 6 }); }, `There are only <b>${level.slots === 4 ? 'four' : 'three'}</b> waiting spots on this one. Count them before you send any.`);
   first('mystery', all.some((c) => c.hid), 'Mystery cannons', (c) => drawCannon(c, 75, 42, 76, HIDDEN), 'A grey cannon keeps its colour and its shots to itself until it reaches the front.');
-  first('chain', all.some((c) => c.pair), 'Linked cannons', (c) => { drawLink(c, 42, 45, 108, 45, O, P, 10); drawCannon(c, 42, 42, 60, O, { label: 20 }); drawCannon(c, 108, 42, 60, P, { label: 10 }); }, 'Two cannons joined by a bar set off together. Both have to be at the front, and the loop needs room for two.');
+  first('chain', all.some((c) => c.pair), 'Linked cannons', (c) => { drawLink(c, 42, 45, 108, 45, O, P, 10); drawCannon(c, 42, 42, 60, O, { label: 20 }); drawCannon(c, 108, 42, 60, P, { label: 10 }); }, 'Two cannons joined by a bar set off together. Each wears a tag in the other one’s colour. Both have to be at the front, and the loop needs room for two.');
   first('lock', level.locks > 0, 'Locks and keys', (c) => { BLOCKS(c, 14, 20, 15, ['ggg', 'ggg', 'ggg']); drawKey(c, 36.5, 42, 21); drawCannon(c, 110, 42, 64, B, { locked: true }); }, 'A padlocked cannon can’t set off, and holds up the ones behind it. Shoot the block with the key on it to open the lock.');
   first('hard', level.tier === 'hard', 'Hard level!', null, 'Every 5th level is a hard one. The easy-looking move is usually the wrong one.');
   first('super', level.tier === 'super', 'Very hard level!', null, 'Every 10th level is as tough as they come. Expect to need a few goes, and to learn something from each.');
@@ -1361,7 +1419,7 @@ new MutationObserver(() => {
   lastT = performance.now();
   requestDraw();
   // A card that had to wait for another to go.
-  if (state && (state.over === 'lost' || jammed)) setTimeout(showLost, 60);
+  if (state && state.over === 'lost') setTimeout(showLost, 60);
   else if (state && state.over === 'won' && wonCard) setTimeout(() => { if (wonCard && !ui.isOpen()) wonCard(); }, 60);
 }).observe($('overlay'), { attributes: true, attributeFilter: ['hidden'] });
 

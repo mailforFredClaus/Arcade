@@ -57,7 +57,10 @@ function check(n) {
 
   // Hard, but fair: someone who keeps a number of lines of play in mind
   // (more of them the harder the level is meant to be) can find a way.
-  if (!search(new Quick(level), specFor(n).fair)) fail('the way through is too well hidden');
+  // Which of two equally good lines they'd keep is a toss-up, so toss a few times.
+  let fair = false;
+  for (let mix = 0; mix < 9 && !fair; mix++) fair = !!search(new Quick(level), specFor(n).fair, null, {}, mix);
+  if (!fair) fail('the way through is too well hidden');
 
   // They agree on any old game too, not just on that one.
   const r = rngFor(n * 31 + 5);
@@ -110,6 +113,26 @@ else {
     if (t.over !== 'lost') fail('no spot to come back to should lose');
     addSlot(t); settle(t);
     if (t.over || t.slots.filter(Boolean).length !== 2) fail('the spare spot should save the game');
+    // Juggling: with every spot taken, a cannon can still go out, and is safe
+    // if the waiting one is sent after it before it gets back.
+    const j = newGame({ w: 2, h: 2, cells: [1, 2, 3, 3], cols: [[one(1, 1, 2), one(2, 2, 2)]], slots: 1 });
+    launch(j, 0); settle(j);
+    if (j.over || !j.slots[0]) fail('full spots alone should not lose');
+    if (!launch(j, 0)) fail('a cannon should be able to set off with every spot taken');
+    for (let i = 0; i < j.tr.total - 2; i++) step(j);
+    if (j.over || !relaunch(j, 0)) fail('a waiting cannon should be able to make room');
+    for (let i = 0; i < 6; i++) step(j);
+    if (j.over || j.slots[0]?.id !== 2 || j.belt[0]?.id !== 1) fail('the one coming back should take the spot that was freed');
+  }
+  {
+    // Waiting cannons stand in a line with no gaps, in a saved game too.
+    const s = newGame({ w: 2, h: 2, cells: [1, 1, 1, 1], cols: [[1, 2, 3].map((id) => ({ id, c: 2, ammo: 1 }))], slots: 4 }), ids = (g) => g.slots.map((c) => (c ? c.id : 0)).join('');
+    for (let i = 0; i < 3; i++) { launch(s, 0); settle(s); }
+    if (ids(s) !== '1230') fail(`cannons should wait in the order they came (${ids(s)})`);
+    relaunch(s, 0);
+    if (ids(s) !== '2300') fail(`those behind should move up (${ids(s)})`);
+    settle(s);
+    if (ids(s) !== '2310') fail(`one coming back should join the end (${ids(s)})`);
   }
   {
     // Undo's copies stand alone, half way round included.
