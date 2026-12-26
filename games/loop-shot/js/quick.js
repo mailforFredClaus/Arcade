@@ -116,8 +116,9 @@ export class Quick {
 
   park(id, c, ammo) {
     if (!ammo) return;
-    for (let k = 0; k < this.S; k++) if (!this.sa[k]) { this.sc[k] = c; this.sa[k] = ammo; this.sid[k] = id; this.used++; return; }
-    this.lost = true;
+    if (this.used === this.S) { this.lost = true; return; }
+    const k = this.used++;
+    this.sc[k] = c; this.sa[k] = ammo; this.sid[k] = id;
   }
 
   // Two go round, the second setting off as soon as there's room behind the first.
@@ -161,10 +162,11 @@ export class Quick {
   play(m) {
     const before = this.left;
     if (m >= this.C) {
-      // (It gives up its spot when it goes, and comes back to the first that's free.)
+      // (Those behind it move up when it goes, and it comes back to the end of the line.)
       const k = m - this.C, id = this.sid[k], c = this.sc[k], a = this.sa[k];
-      this.sa[k] = 0;
       this.used--;
+      for (let i = k; i < this.used; i++) { this.sc[i] = this.sc[i + 1]; this.sa[i] = this.sa[i + 1]; this.sid[i] = this.sid[i + 1]; }
+      this.sa[this.used] = 0;
       this.park(id, c, this.lap(c, a));
       return before - this.left;
     }
@@ -204,10 +206,11 @@ export class Quick {
 
 // Look for a way to finish: at each turn, keep the `width` most promising
 // positions and try everything from each. rank, if given, is when the
-// level's own answer sends each cannon (by id).
+// level's own answer sends each cannon (by id). mix, if given, is a number that
+// settles which of two equally promising positions is kept (it's a toss-up).
 // Returns the moves (as numbered by Quick.play), or null if none was found;
 // `null` with done.sure set means there is certainly no way.
-export function search(q0, width = 60, rank = null, done = {}) {
+export function search(q0, width = 60, rank = null, done = {}, mix = 0) {
   let now = [{ q: q0.twin(), at: null }], cut = false;
   const spare = [], out = new Int16Array(q0.C + q0.S), seen = new Set();
   const turns = 400;
@@ -225,7 +228,7 @@ export function search(q0, width = 60, rank = null, done = {}) {
         const h = q.hash();
         if (seen.has(h)) { spare.push(q); continue; }
         seen.add(h);
-        next.push({ q, at, v: worth(q, rank) });
+        next.push({ q, at, v: worth(q, rank) + (mix ? (Math.imul(h % 4294967296 | 0, mix * 2 + 1) >>> 12) / 2097152 : 0) });
       }
       spare.push(nd.q);
     }

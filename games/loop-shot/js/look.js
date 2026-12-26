@@ -286,9 +286,29 @@ export function drawLink(g, ax, ay, bx, by, ca, cb, w = 9) {
   g.save();
   line(ax, ay + w * 0.45, bx, by + w * 0.45, w, 'rgba(16, 10, 40, .4)');
   line(ax, ay, bx, by, w + 2.5, '#1d1932', 'round');
-  line(ax, ay, mx, my, w, PALETTE[ca]);
-  line(mx, my, bx, by, w, PALETTE[cb]);
+  const tint = (c) => (c === HIDDEN ? '#6d6890' : PALETTE[c]);
+  line(ax, ay, mx, my, w, tint(ca));
+  line(mx, my, bx, by, w, tint(cb));
   line(ax, ay - w * 0.2, bx, by - w * 0.2, w * 0.24, 'rgba(255, 255, 255, .5)');
+  g.restore();
+}
+
+// The tag a linked cannon wears: two links of a chain, on the other one's colour.
+export function drawLinkTag(g, x, y, r, c) {
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = 'rgba(16, 10, 40, .4)';
+  g.beginPath(); g.arc(0, r * 0.18, r * 1.14, 0, TAU); g.fill();
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(0, 0, r * 1.1, 0, TAU); g.fill();
+  g.fillStyle = c === HIDDEN ? '#6d6890' : PALETTE[c];
+  g.beginPath(); g.arc(0, 0, r * 0.92, 0, TAU); g.fill();
+  g.rotate(-Math.PI / 4);
+  for (const [w, style] of [[0.5, '#1d1932'], [0.24, '#fff']]) {
+    g.lineWidth = r * w;
+    g.strokeStyle = style;
+    for (const dx of [-0.29, 0.29]) { g.beginPath(); g.roundRect((dx - 0.36) * r, -0.21 * r, 0.72 * r, 0.42 * r, 0.21 * r); g.stroke(); }
+  }
   g.restore();
 }
 

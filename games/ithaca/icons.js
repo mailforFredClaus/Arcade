@@ -1,4 +1,5 @@
 const paths = {
+  sneaker:'M2 14v-4l3-5 4 3 3-1 3 5 5 1q2 0 2 3v3H2zM2 16h20M10 11l3-2m-1 5 3-2M4 13h3',
   inventory:'M4 9a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v11H4zM9 5V3q3-2 6 0v2M4 10q8 5 16 0M11 12v3h2v-3M2 12v6h2m16 0h2v-6',
   people:'M15 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M4.5 20v-2a7 5 0 0 1 14 0v2zM18 5a3.4 3.4 0 0 1 0 6.5m2 2q3 1 3 5h-2M5 5a3.4 3.4 0 0 0 0 6.5M3 13.5q-3 1-2 5h1',
   journal:'M12 6Q9 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15M5 8l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1',
@@ -31,6 +32,7 @@ const paths = {
   jump:'M12 20V5M5 11l7-7 7 7M5 21h14',
   undo:'M9 4 2 10l7 6M3 10h12q10 0 5 10',
   restart:'M3 4v6h6M3 10a9 9 0 1 1 1 7',
+  lyre:'M7 4C2 6 2 13 7 17q5 4 10 0c5-4 5-11 0-13M6 6h12M10 6v12m4-12v12M9 21h6',
   scroll:'M6 21h12V7a2 2 0 0 1 4 0V4H7a3 3 0 0 0-3 3v11H2q0 3 4 3Zm2-12h6m-6 5h6',
 };
 paths.sea = paths.ship;
