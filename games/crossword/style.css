@@ -1,0 +1,148 @@
+.play {
+  position: fixed;
+  inset: 0;
+  padding: calc(var(--safe-top) + 74px) 8px calc(var(--safe-bottom) + 10px);
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+}
+.middle {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+
+.board {
+  --cell: 24px;
+  --ink: #2b3150;
+  flex: none;
+  display: grid;
+  gap: 1px;
+  background: #aeb7d2;
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 5px 0 rgba(59, 71, 196, .16), 0 14px 30px rgba(59, 71, 196, .14);
+  touch-action: none;
+}
+.cell {
+  position: relative;
+  width: var(--cell);
+  height: var(--cell);
+  display: grid;
+  place-items: center;
+  padding-top: calc(var(--cell) * .16);
+  background: #fff;
+  color: #1d2340;
+  font-size: calc(var(--cell) * .64);
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+.cell.black { background: var(--ink); cursor: default; }
+.cell small {
+  position: absolute;
+  top: calc(var(--cell) * .05);
+  left: calc(var(--cell) * .07);
+  font-size: max(7px, calc(var(--cell) * .27));
+  font-weight: 700;
+  color: #59627f;
+}
+.cell.word { background: #d3deff; }
+.cell.sel { background: #ffd65c; }
+.cell.given { color: #2f49dd; }
+.cell.given::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border: calc(var(--cell) * .13) solid transparent;
+  border-top-color: #f0a500;
+  border-right-color: #f0a500;
+}
+.cell.wrong { color: #d32638; }
+.cell.wrong::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), #e0303f calc(50% - 1px), #e0303f calc(50% + 1px), transparent calc(50% + 1px));
+  opacity: .75;
+}
+.cell.pop b { animation: pop .16s ease-out; }
+.cell b { font-weight: inherit; }
+@keyframes pop { 0% { transform: scale(.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.cell.wave { animation: wave .9s ease-out both; }
+@keyframes wave {
+  0% { transform: scale(1); }
+  35% { transform: scale(.82); background: #ffe9a3; }
+  100% { transform: scale(1); }
+}
+
+.clue-bar { display: flex; width: var(--wide); height: var(--clue-h, 50px); border-radius: 14px; overflow: hidden; background: #d3deff; box-shadow: 0 3px 0 #b3c1ea; }
+.clue-bar button { appearance: none; border: 0; background: none; color: #1d2340; cursor: pointer; touch-action: manipulation; }
+.step { flex: none; width: 42px; display: grid; place-items: center; color: var(--blue-2) !important; }
+.step svg { width: 22px; height: 22px; }
+.step:active { background: rgba(77, 91, 230, .16); }
+.clue { flex: 1; min-width: 0; padding: 0 2px; display: flex; align-items: center; gap: 9px; text-align: left; font-size: 16px; line-height: 1.2; font-weight: 700; }
+.clue b { flex: none; font-weight: 900; color: var(--blue-2); }
+.clue.long { font-size: 14px; }
+
+.tools-row { display: flex; gap: 7px; width: var(--wide); }
+.tools-row .tool { flex: 1; width: auto; height: var(--tool-h, 40px); border-radius: 13px; flex-direction: row; gap: 5px; font-size: 13.5px; }
+.tools-row .tool svg { display: block; width: 19px; height: 19px; }
+
+.keys { width: var(--wide); display: grid; gap: 6px; }
+.keys.off { display: none; }
+.keys div { display: flex; justify-content: center; gap: 5px; }
+.key {
+  appearance: none;
+  border: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: calc(var(--wide) / 10 - 4.5px);
+  height: var(--key-h, 46px);
+  padding: 0;
+  border-radius: 9px;
+  background: #fff;
+  color: #1d2340;
+  font-size: 20px;
+  font-weight: 700;
+  box-shadow: 0 2.5px 0 #b9c4e2;
+  cursor: pointer;
+  touch-action: none;
+}
+.key.big { max-width: none; flex-grow: 1.5; display: grid; place-items: center; background: #dfe6f8; color: var(--blue-2); }
+.key.big svg { width: 25px; height: 25px; }
+.key:active, .key.down { background: #c3d0fb; transform: translateY(2px); box-shadow: 0 .5px 0 #b9c4e2; }
+
+/* The clue lists: beside the board when there's room, in a card when not. */
+.side { display: none; }
+.wide .side {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 200px;
+  max-width: 330px;
+  padding: 12px 6px 6px 10px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .78);
+  box-shadow: 0 5px 0 rgba(59, 71, 196, .12), 0 14px 30px rgba(59, 71, 196, .1);
+}
+.wide #cluesBtn { display: none; }
+.side h2, .clue-card h3 { margin: 0 0 6px 8px; font-size: 17px; font-weight: 900; text-align: left; }
+.side ol { flex: 1; overflow-y: auto; }
+.side ol, .clue-card ol { margin: 0; padding: 0; list-style: none; text-align: left; }
+.side li, .clue-card li { display: flex; gap: 8px; padding: 6px 8px; border-radius: 9px; font-size: 15px; line-height: 1.3; font-weight: 600; cursor: pointer; }
+.side li b, .clue-card li b { flex: none; width: 21px; text-align: right; font-weight: 900; color: var(--blue-2); }
+.side li.full, .clue-card li.full { color: #7b84a3; }
+.side li.full b, .clue-card li.full b { color: #9aa3c2; }
+.side li.cross { background: #edf1fd; }
+.side li.on, .clue-card li.on { background: #d3deff; color: #1d2340; }
+.clue-card h3 { margin-top: 12px; }
+
+.seg-btn[data-mode="quick"].on { color: #0c7f6c; }
+.seg-btn[data-mode="classic"].on { color: #ffe08a; background: linear-gradient(180deg, #43357e, #241a4d); }
+.toast { bottom: auto; top: calc(var(--safe-top) + 72px); }

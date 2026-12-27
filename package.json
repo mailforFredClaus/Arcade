@@ -6,9 +6,11 @@
     "serve": "node tools/serve.mjs",
     "test": "node tools/test-levels.mjs 1 120",
     "build": "node tools/build-sw.mjs",
+    "test:ithaca": "node tools/test-ithaca.mjs",
     "test:gem-swap": "node tools/test-gem-swap.mjs 1 60",
     "test:hexit": "node tools/test-hexit.mjs 1 60",
     "test:car-park": "node tools/test-car-park.mjs 30",
+    "test:crossword": "node tools/test-crossword.mjs",
     "test:nonogram": "node tools/test-nonogram.mjs 30",
     "test:star-swarm": "node tools/test-star-swarm.mjs 12 16",
     "test:snake": "node tools/test-snake.mjs 30",
@@ -17,6 +19,6 @@
     "test:new-in-town": "node tools/test-new-in-town.mjs 12 60",
     "test:haywire": "node tools/test-haywire.mjs 12",
     "test:first-chair": "node tools/test-first-chair.mjs",
-    "test:loop-shot": "node tools/test-loop-shot.mjs 1 150"
+    "test:loop-shot": "node tools/test-loop-shot.mjs"
   }
 }
