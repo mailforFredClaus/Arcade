@@ -78,6 +78,11 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .tabs { display: flex; padding: 10px 10px 0; gap: 4px; }
 .tabs button { flex: 1; min-height: 44px; border-radius: 10px; background: none; color: var(--soft); font-size: 20px; }
 .tabs button.on { background: var(--navy); color: #fff; }
+.areas { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
+.areas[hidden] { display: none; }
+.areas button { flex: 1 0 auto; min-height: 40px; padding: 0 11px; border-radius: 10px; background: var(--paper); border: 2px solid var(--line); color: var(--navy); font-size: 17px; }
+.areas button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+@media (max-height: 520px) { .areas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
 .find { padding: 10px 12px 6px; }
 .find input { width: 100%; height: 46px; border: 2px solid var(--line); border-radius: 11px; padding: 0 14px; font: inherit; background: var(--paper); user-select: text; -webkit-user-select: text; }
 .list { flex: 1; overflow-y: auto; padding: 2px 8px 10px; touch-action: pan-y; min-height: 0; }

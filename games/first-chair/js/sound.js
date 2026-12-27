@@ -3,7 +3,7 @@
 
 import { soundCard, settings } from '../../../shared/arcade.js';
 
-let wind, skis, scrape, grind, hum, on = false;
+let wind, skis, scrape, grind, hum, growl, sheet, flap, on = false;
 
 function start() {
   const card = soundCard();
@@ -12,15 +12,19 @@ function start() {
   const len = a.sampleRate * 2, buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   const noise = (type, f, q) => {
-    const s = a.createBufferSource(), b = a.createBiquadFilter(), g = a.createGain();
+    const s = a.createBufferSource(), b = a.createBiquadFilter(), g = a.createGain(), p = a.createStereoPanner?.();
     s.buffer = buf; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0;
-    s.connect(b).connect(g).connect(out); s.start(0, Math.random());
-    return { b, g };
+    s.connect(b).connect(g); if (p) g.connect(p).connect(out); else g.connect(out);
+    s.start(0, Math.random());
+    return { b, g, p };
   };
   wind = noise('bandpass', 400, .6);
   skis = noise('highpass', 2600, .4);
   scrape = noise('bandpass', 1150, 1.4);
   grind = noise('bandpass', 2900, 5);
+  growl = noise('bandpass', 320, 1.1);
+  sheet = noise('bandpass', 2100, .7);
+  flap = noise('bandpass', 620, 2.2);
   const o = a.createOscillator(), g = a.createGain();
   o.type = 'triangle'; o.frequency.value = 74; g.gain.value = 0; o.connect(g).connect(out); o.start();
   hum = { g };
@@ -29,12 +33,13 @@ function start() {
 }
 
 // speed in m/s, how hard the edges are biting 0..1, in the air?, on a lift?
-export function hush() { rush(0, 0, true, false); }
+export function hush() { rush(0, 0, true, false); press(0, 0, 0, 1); }
 // `hard`: how firm the snow is, `slip`: how much the skis are going sideways.
 export function rush(speed, edge, air, lift, hard = 1, slip = 0) {
   if (!settings.sound) { if (!on) return; speed = 0; edge = 0; air = true; lift = false; slip = 0; }
   const card = start();
   if (!card) return;
+  if (lift) press(0, 0, 0, 1);
   const t = card.a.currentTime, k = Math.min(1, speed / 34);
   wind.g.gain.setTargetAtTime(k * k * .5 + (air ? k * .12 : 0) + (lift ? .035 : 0), t, .12);
   wind.b.frequency.setTargetAtTime(260 + k * 900, t, .15);
@@ -44,6 +49,39 @@ export function rush(speed, edge, air, lift, hard = 1, slip = 0) {
   scrape.g.gain.setTargetAtTime(air ? 0 : slip * hard * Math.min(1, speed / 10) * .34 * (.7 + Math.random() * .6), t, .03);
   scrape.b.frequency.setTargetAtTime(850 + k * 700 + Math.random() * 260, t, .04);
   hum.g.gain.setTargetAtTime(lift ? .09 : 0, t, .3);
+}
+
+// The turn itself, as it presses you into the snow: `load` 0..1 and a bit. It
+// starts as a whisper, grows as the edge bites, and stops dead between turns.
+// `way` is which side you're leaning to, so it comes from under the other foot.
+export function press(load, way, speed, hard) {
+  if (!on) return;
+  if (!settings.sound) load = speed = 0;
+  const t = soundCard().a.currentTime, k = Math.min(1, speed / 26), l = load * load * k, side = Math.max(-.6, Math.min(.6, way * .7));
+  growl.g.gain.setTargetAtTime(l * (.34 + .26 * hard), t, .045);
+  growl.b.frequency.setTargetAtTime(190 + 240 * k + 120 * load, t, .06);
+  sheet.g.gain.setTargetAtTime(l * (.10 + .20 * hard) * (.85 + Math.random() * .3), t, .04);
+  sheet.b.frequency.setTargetAtTime((1300 + 1500 * k) * (.55 + .45 * hard), t, .06);
+  for (const n of [growl, sheet, skis]) n.p?.pan.setTargetAtTime(side, t, .08);
+  // A loose jacket, once you're really moving.
+  const f = Math.max(0, speed - 16) / 16;
+  flap.g.gain.setTargetAtTime(Math.min(1.3, f) * .16 * (.25 + Math.random() * .75), t, .018);
+  wind.p?.pan.setTargetAtTime(-side * .4, t, .2);
+}
+// The tip of a pole going in.
+export function tick(side) {
+  const card = settings.sound && soundCard(); if (!card) return;
+  const { a, out } = card, p = a.createStereoPanner?.(), t = a.currentTime;
+  if (p) { p.pan.value = side * .5; p.connect(out); }
+  burst(a, p || out, t, .03, .16, 'bandpass', 2600, 1.4); burst(a, p || out, t + .012, .05, .1, 'highpass', 3800);
+}
+
+// Knees taking a bump: a soft thud in deep snow, a knock and a scrape on firm.
+export function pat(k, soft) {
+  const card = settings.sound && soundCard(); if (!card) return;
+  const { a, out } = card, t = a.currentTime;
+  thump(a, out, t, 74 + 30 * (1 - soft), .09 + .07 * k, .1 + .32 * k);
+  burst(a, out, t, .07 + .08 * k, (.07 + .2 * k) * (.6 + .4 * (1 - soft)), 'bandpass', 500 + 1300 * (1 - soft), .8);
 }
 
 // Along a rail: steel sings, wood rumbles, plastic hisses. k is how fast, 0 for off.

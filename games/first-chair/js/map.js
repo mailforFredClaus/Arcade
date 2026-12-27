@@ -34,6 +34,15 @@ export class TrailMap {
   // Close in on where you are. Slowly, if you're already looking.
   closeIn(p, soft = false) { this.go = { ...this.go, x: p.x, z: p.z, dist: Math.min(this.go.dist, 2300) }; if (!soft) this.cam = { ...this.go }; }
 
+  // One resort of several on the same mountain, from its own downhill side.
+  visit(a) {
+    let dx = 0, dz = 0;
+    for (const l of this.m.lines) if (this.m.areaAt(...l.base) === a.n) { dx += (l.base[0] - l.topp[0]) * l.rise; dz += (l.base[1] - l.topp[1]) * l.rise; }
+    if (!dx && !dz) { const g = this.m.slope(a.x, a.z, [0, 0]); dx = -g[0]; dz = -g[1]; }
+    const turn = Math.atan2(dx, dz) - this.go.yaw;
+    this.go = { ...this.go, x: a.x, z: a.z, yaw: this.go.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)), pitch: .72, dist: clamp(a.r * 2.5 + 500, 1500, 9000) };
+  }
+
   close() { this.abort.abort(); this.g.clearRect(0, 0, this.over.width, this.over.height); }
 
   // Like the map at the bottom of the lift: the base at the foot of the page,
@@ -46,7 +55,7 @@ export class TrailMap {
     const yaw = n ? Math.atan2(bx - ax, bz - az) : 0;       // the way down, which is where to look from
     const x = (x0 + x1) / 2, z = (z0 + z1) / 2, c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
     const wide = (x1 - x0) * c + (z1 - z0) * s, deep = (x1 - x0) * s + (z1 - z0) * c, [pw, ph] = this.free(), shape = pw / ph || 1.6;
-    this.cam = { x, z, yaw, pitch: .82, dist: clamp((Math.max(wide / shape * 1.42, deep * 1.12) + 400) * this.canvas.clientHeight / ph, 900, 14000) };
+    this.cam = { x, z, yaw, pitch: .82, dist: clamp((Math.max(wide / shape * 1.42, deep * 1.12) + 400) * this.canvas.clientHeight / ph, 900, m.areas ? 24000 : 14000) };
     // Then in or out, and across, until every trail fits.
     const W = this.canvas.clientWidth || 1280, H = this.canvas.clientHeight || 800, pts = m.trails.flatMap((t) => t.p.filter((_, i) => i % 5 === 0 || i === t.p.length - 1)).map(([a, b]) => [a, m.land(a, b), b]);
     this.go = this.cam;
@@ -56,7 +65,7 @@ export class TrailMap {
       for (const p of pts) { const q = M.point(vp, ...p), a = (q[0] + 1) / 2 * W, c = (1 - q[1]) / 2 * H; l = Math.min(l, a); r = Math.max(r, a); t = Math.min(t, c); b = Math.max(b, c); }
       const T = 92, B = ph - 84;
       this.pan(pw / 2 - (l + r) / 2, (T + B) / 2 - (t + b) / 2);
-      this.cam.dist = clamp(this.cam.dist * (1 + (clamp(Math.max((r - l) / (pw - 70), (b - t) / (B - T)), .5, 2) - 1) * .8), 900, 15000);
+      this.cam.dist = clamp(this.cam.dist * (1 + (clamp(Math.max((r - l) / (pw - 70), (b - t) / (B - T)), .5, 2) - 1) * .8), 900, m.areas ? 26000 : 15000);
     }
     this.go = { ...this.cam };
   }

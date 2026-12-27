@@ -20,6 +20,7 @@ import { Body, PELVIS } from './ragdoll.js';
 
 export const DT = 1 / 120;
 const PULL = 1.32;             // the hill pulls harder than a real one: it's an arcade
+const HOLD = 25;                // the hardest an edge can push you round, m/s²: two and a half g
 const G = 9.8, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -77,9 +78,9 @@ export class Run {
     this.vspin = 0; this.vflip = 0; this.back = false; this.load = 0; this.wasJump = false;
     this.grabbing = 0; this.grabs = 0; this.grabT = 0; this.down = 0; this.speed = 0; this.crouch = 0; this.slide = 0; this.boosting = 0;
     this.edge = 0; this.coil = 0; this.coilSide = 0; this.over = 0; this.snap = 0;       // the carve
-    this.links = 0; this.linkT = 0; this.linkSide = 0;
+    this.links = 0; this.linkT = 0; this.linkSide = 0; this.across = false;
     this.skid = 0; this.skidT = 0; this.skew = 0; this.side = 1;
-    this.knees = 0; this.kneeV = 0; this.rise = 0; this.wobble = 0; this.light = 0;
+    this.knees = 0; this.kneeV = 0; this.kneeV0 = 0; this.rise = 0; this.wobble = 0; this.light = 0;
     this.body = null; this.lying = false; this.fallT = 0;
     this.rail = null; this.tip = 0; this.offRail = 0;
     this.stale = false; this.hang = 0; this.tricky = false; this.popped = false;
@@ -99,6 +100,7 @@ export class Run {
     else if (this.rail) this.grind(c);
     else { if (this.air) this.fly(c); else this.ride(c); if (this.down <= 0) this.mount(); }
     for (const n of this.others) if (n.body) { n.body.step(this.m, DT, null, (type, d) => { if (type === 'bone') this.say('ouch', d); }); n.x = n.body.x; n.z = n.body.z; n.y = n.body.y - .35; }
+    if (this.others.length) this.stroll();
     this.around();
     if (this.course) this.race();
     if (this.rivals) this.pack();
@@ -115,7 +117,10 @@ export class Run {
 
     // Swinging from one turn to the other is quicker than starting one.
     const steer = c.steer * (this.wobble > 0 ? .55 : 1), turn = Math.abs(steer);
-    this.lean += (steer - this.lean) * Math.min(1, DT * (steer * this.lean < 0 ? 12 + 5 * Math.min(1, this.light * 6) : 8));
+    // It's a body that has to get from one side of the skis to the other, not a
+    // wheel: it goes at once, but it takes its time, and longer at speed.
+    const tips = clamp(6.4 - v * .085, 3.4, 6.4) * (1 + .45 * Math.min(1, this.light * 6));
+    this.lean += clamp((steer - this.lean) * 9, -tips, tips) * DT;
     const lean = Math.abs(this.lean);
     // Brake into a turn and the tails break away.
     const sliding = c.brake > .25 && turn > .3 && v > 6;
@@ -125,15 +130,19 @@ export class Run {
     const bite = clamp((lean - .25) / .5, 0, 1) * (1 - this.skid) * (1 - c.brake * .7) * (.72 + .28 * groom) * Math.min(1, v / 6);
     this.edge += (bite - this.edge) * Math.min(1, DT * (bite > this.edge ? 5.5 : 12));
 
-    // The skis turn quicker the slower you go.
-    const quick = 2.5 / (1 + v / 15) + .42;
-    this.h += this.lean * quick * (.92 + .30 * this.edge + .85 * this.skid + .2 * c.brake) * DT;
-    // Let go, and the tips drift round towards the bottom of the hill.
-    const steep = Math.hypot(g[0], g[1]);
-    if (Math.abs(c.steer) < .08 && steep > .04) {
-      const off = wrap(Math.atan2(-g[0], -g[1]) - this.h);
-      this.h += clamp(off, -1, 1) * Math.min(.55, steep * 1.5) * DT;
-    }
+    // The skis turn quicker the slower you go, and never harder than the snow
+    // can hold: the edges have to bite before the turn tightens, and at speed
+    // that makes it a long one. Sliding the tails round is under no such rule.
+    const steep = Math.hypot(g[0], g[1]), off = wrap(Math.atan2(-g[0], -g[1]) - this.h), quick = 2.5 / (1 + v / 15) + .42;
+    let round = Math.min(quick * (.92 + .30 * this.edge), HOLD * (.56 + .44 * this.edge) * (.84 + .16 * groom) / Math.max(4, v));
+    // Across the hill the turn is finished. It goes on round only if you insist.
+    if (this.lean * off < 0) round *= 1 - .8 * clamp((Math.abs(off) - 1.05) / .75, 0, 1) * clamp((steep - .05) / .1, 0, 1) * clamp((v - 5) / 4, 0, 1);
+    // Carved all the way across: that's how you lose speed without braking.
+    if (Math.abs(off) < .8) this.across = false;
+    else if (!this.across && this.lean * off < 0 && Math.abs(off) > 1.15 && this.edge > .5 && v > 8 && steep > .1) { this.across = true; this.say('across'); }
+    this.h += this.lean * (round + quick * (.85 * this.skid + .2 * c.brake)) * DT;
+    // Let go, and the tips fall away towards the bottom of the hill.
+    if (Math.abs(c.steer) < .08 && steep > .04) this.h += clamp(off, -1, 1) * Math.min(.85, steep * 2.4) * (1 - Math.min(1, lean)) * DT;
 
     if (Math.abs(c.steer) < .6) this.lure(v);
 
@@ -257,7 +266,11 @@ export class Run {
   // The legs give with the ground, so the head doesn't have to.
   bend(push) {
     this.kneeV += (clamp(push, -60, 60) * 3.6 - this.knees * 170 - this.kneeV * 17) * DT;
+    const was = this.kneeV0;
     this.knees = clamp(this.knees + this.kneeV * DT, -.45, .9);
+    // As deep as they go for this one: that's a bump you felt.
+    if (was > 0 && this.kneeV <= 0 && this.knees > .1 && this.speed > 4 && !this.rail) this.say('bump', { k: Math.min(1, this.knees / .5) });
+    this.kneeV0 = this.kneeV;
   }
 
   pop(nx, ny, nz, lip) {
@@ -626,10 +639,20 @@ export class Run {
         if (into < 0) { this.vx -= 1.2 * into * px / l; this.vz -= 1.2 * into * pz / l; }
         if (into < -9) this.crash('Straight into the lodge', was);
       }
-      for (const n of this.others) if (!n.off && !n.down && Math.hypot(n.x - x, n.z - z) < 1.15 && Math.abs(n.y - this.y) < 1.6) {
-        this.fell1(n, this.vx, this.vz);
-        this.say('sorry', { who: n });
-        if (this.speed > 9) this.crash('Wiped out a stranger', [this.vx * .8, this.vy, this.vz * .8]); else { this.vx *= .4; this.vz *= .4; }
+      for (const n of this.others) if (!n.off && !n.down && n.x !== undefined && Math.hypot(n.x - x, n.z - z) < .95 && Math.abs(n.y - this.y) < 1.6 && !(n.hitT > this.t)) {
+        // Square into the back of somebody and you both go down. Anything less
+        // is a bump of the shoulders: they wave a pole at you and ski on.
+        const dx = n.x - x, dz = n.z - z, d = Math.hypot(dx, dz) || .01, sh = Math.sin(n.h || 0) * n.v, ch = Math.cos(n.h || 0) * n.v, into = ((this.vx - sh) * dx + (this.vz - ch) * dz) / d, v = Math.hypot(this.vx - sh, this.vz - ch) || 1;
+        n.hitT = this.t + 1.5;
+        if (into > 9 && into / v > .86) {
+          this.fell1(n, this.vx, this.vz);
+          this.say('sorry', { who: n });
+          this.crash('Wiped out a stranger', [this.vx * .8, this.vy, this.vz * .8]);
+          break;
+        }
+        this.vx = this.vx * .92 - dx / d * 1.2; this.vz = this.vz * .92 - dz / d * 1.2; this.wobble = Math.max(this.wobble, .3);
+        n.push = Math.sign(dx * Math.cos(n.h || 0) - dz * Math.sin(n.h || 0) || 1) * 5;
+        this.say('nudge', { who: n });
       }
     }
     for (const t of m.treatsNear.get(k) || []) {
@@ -713,7 +736,7 @@ export class Run {
       yt.h = Math.atan2(dx, dz);
       yt.x += Math.sin(yt.h) * yt.v * dt; yt.z += Math.cos(yt.h) * yt.v * dt;
     }
-    this.crowd(dt);
+    this.crowd();
   }
 
   // Somebody else goes over, with whatever you were doing added to it.
@@ -723,42 +746,79 @@ export class Run {
     n.body = new Body({ x: n.x, y: n.y, z: n.z, h: n.h || 0, vx: Math.sin(n.h || 0) * n.v * .5 + vx * .7, vy: 1.5 + v * .12, vz: Math.cos(n.h || 0) * n.v * .5 + vz * .7 }, { roll: Math.min(9, v * .4), twist: (this.rnd() - .5) * 8, side: (this.rnd() - .5) * 6, rnd: () => this.rnd() });
   }
 
-  // Other people on the trails: set down ahead of you, taking their time.
-  crowd(dt) {
+  // Other people on the trails: set down ahead of you, taking their time. Most
+  // keep to one side or the other, so there's a way through the middle.
+  crowd() {
     const m = this.m;
     for (const n of this.others) {
       if (n.off) {
         if (this.rnd() > .12) continue;
-        const a = this.h + (this.rnd() - .5) * 1.9, r = 60 + this.rnd() * 170;
+        const a = this.h + (this.rnd() - .5) * 1.9, r = 70 + this.rnd() * 170;
         const t = m.trailAt(this.x + Math.sin(a) * r, this.z + Math.cos(a) * r);
         if (!t || !t.name || t.glade || t.level === 3 || t.length < 200) continue;
         let i = 0, b = 1e9;
         t.p.forEach(([x, z], k) => { const d = Math.hypot(x - this.x - Math.sin(a) * r, z - this.z - Math.cos(a) * r); if (d < b) { b = d; i = k; } });
         if (i > t.p.length - 12) continue;
-        Object.assign(n, { off: false, t, at: i * 6, v: 6 + this.rnd() * 6, wide: 3 + this.rnd() * (t.half * .5), beat: .5 + this.rnd() * .5, ph: this.rnd() * 6, side: (this.rnd() - .5) * t.half * .6, down: 0, born: this.t });
-      }
+        Object.assign(n, { off: false, t, at: i * 6, v: 8 + this.rnd() * 6, wide: 1.5 + this.rnd() * t.half * .2, beat: .5 + this.rnd() * .5, ph: this.rnd() * 6, side: (this.rnd() < .5 ? -1 : 1) * t.half * (.42 + this.rnd() * .28), down: 0, dodge: 0, calm: 1, seen: false, x: undefined, was: null });
+      } else if (n.x !== undefined && Math.hypot(n.x - this.x, n.z - this.z) > 300) n.off = true;
+    }
+  }
+
+  // Everyone else moves as often as you do.
+  stroll() {
+    const m = this.m;
+    for (const n of this.others) {
+      if (n.off) continue;
       if (n.down > 0) {
-        n.down = Math.max(0, n.down - dt);
+        n.down = Math.max(0, n.down - DT);
         if (n.down || !n.body) continue;
         // Up again, and on down the trail from where they ended up.
         const p = n.t.p; let i = 0, b = 1e9;
         p.forEach(([x, z], k) => { const d = Math.hypot(x - n.body.x, z - n.body.z); if (d < b) { b = d; i = k; } });
         i = Math.min(i, p.length - 3); n.at = i * 6;
         const [ax, az] = p[i], [bx, bz] = p[i + 1], d = Math.hypot(bx - ax, bz - az) || 1;
+        n.dodge = 0; n.calm = 1;
         n.side = ((n.body.x - ax) * (bz - az) - (n.body.z - az) * (bx - ax)) / d - Math.sin(this.t * n.beat * 2 + n.ph) * n.wide;
-        n.body = null; n.x = undefined;
+        n.body = null; n.x = undefined; n.was = null;
       }
-      n.at += n.v * dt;
+      n.at += n.v * DT;
       const k = n.at / 6, i = Math.floor(k), p = n.t.p;
       if (i >= p.length - 2) { n.off = true; continue; }
-      const f = k - i, [ax, az] = p[i], [bx, bz] = p[i + 1], d = Math.hypot(bx - ax, bz - az) || 1;
-      const s = n.side + Math.sin(this.t * n.beat * 2 + n.ph) * n.wide, px = n.x, pz = n.z;
-      n.x = ax + (bx - ax) * f + (bz - az) / d * s; n.z = az + (bz - az) * f - (bx - ax) / d * s;
+      // Which way is across comes round gently from one stretch to the next, or
+      // anybody out at the side would hop at every bend.
+      const f = k - i, [ax, az] = p[i], [bx, bz] = p[i + 1], [ox, oz] = p[Math.max(0, i - 1)], [ex, ez] = p[i + 2];
+      const tx = (bx - ox) * (1 - f) + (ex - ax) * f, tz = (bz - oz) * (1 - f) + (ez - az) * f, d = Math.hypot(tx, tz) || 1, sx = tz / d, sz = -tx / d;
+      this.yield(n, sx, sz);
+      const s = n.side + n.dodge + Math.sin(this.t * n.beat * 2 + n.ph) * n.wide * n.calm, px = n.x, pz = n.z;
+      n.x = ax + (bx - ax) * f + sx * s; n.z = az + (bz - az) * f + sz * s;
       n.y = m.height(n.x, n.z);
-      if (px !== undefined) n.h = Math.atan2(n.x - px, n.z - pz);
-      n.lean = -Math.cos(this.t * n.beat * 2 + n.ph) * .0 + Math.sin(this.t * n.beat * 2 + n.ph) * -.5;
-      if (Math.hypot(n.x - this.x, n.z - this.z) > 300) n.off = true;
+      const h = Math.atan2(px === undefined ? bx - ax : n.x - px, px === undefined ? bz - az : n.z - pz), turn = n.h === undefined || px === undefined ? 0 : wrap(h - n.h);
+      n.was = px === undefined ? null : [px, n.wy, pz]; n.wy = n.y;
+      // The trail's own corners are taken gently, not all at once.
+      n.h = px === undefined ? h : n.h + turn * Math.min(1, DT * 7);
+      n.lean = (n.lean || 0) + (clamp(-Math.sin(this.t * n.beat * 2 + n.ph) * .45 * n.calm + clamp(turn, -.4, .4), -.7, .7) - (n.lean || 0)) * DT * 6;
     }
+  }
+
+  // They hear you coming, stop weaving, and get off your line, whichever way is
+  // shorter. Once you've gone by they drift back to where they were.
+  yield(n, sx, sz) {
+    const v = Math.hypot(this.vx, this.vz);
+    let to = 0;
+    if (v > 3 && this.down <= 0 && n.x !== undefined) {
+      const fx = this.vx / v, fz = this.vz / v, dx = n.x - this.x, dz = n.z - this.z, u = dx * fx + dz * fz, w = dx * fz - dz * fx;
+      if (u > -3 && u < 12 + v * 1.9 && Math.abs(w) < 7) {
+        // Which way along the trail's width takes them further from your line.
+        const over = sx * fz - sz * fx;
+        n.way = n.seen ? n.way : Math.sign(w || 1) * Math.sign(over || 1);
+        n.seen = true;
+        const most = n.t.half * 1.05, at = n.side + n.dodge;
+        if (at * n.way < most) to = n.way * (7 - Math.abs(w)) / 7 * 7.5;
+      } else if (u < -3 || u > 70) n.seen = false;
+    } else n.seen = false;
+    n.push = (n.push || 0) + (to - (n.push || 0)) * Math.min(1, DT * 4);
+    n.calm += ((n.seen ? .15 : 1) - n.calm) * DT * 2.5;
+    n.dodge += (n.push - (n.seen ? 0 : n.dodge * .35)) * DT;
   }
 
   // ---- rivals ----
