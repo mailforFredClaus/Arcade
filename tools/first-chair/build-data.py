@@ -42,6 +42,7 @@ RESORTS = {
     'heavenly': (['3f61859b'], 'Heavenly', 'South Lake Tahoe', 'CA'),
     'mammoth': (['ba4944ec'], 'Mammoth Mountain', 'Mammoth Lakes', 'CA'),
     'bachelor': (['df0ebcea'], 'Mt. Bachelor', 'Bend', 'OR'),
+    'hood': (['482cba0a', 'effda1f2', '4edeb68c', '5e705498'], 'Mt. Hood', 'Government Camp', 'OR'),
     'crystal': (['89f555b5'], 'Crystal Mountain', 'Enumclaw', 'WA'),
     'alyeska': (['aacaa8c5'], 'Alyeska', 'Girdwood', 'AK'),
     'sunvalley': (['b9ec1edd'], 'Sun Valley', 'Ketchum', 'ID'),
@@ -64,6 +65,12 @@ RESORTS = {
     'cannon': (['fc60aa08'], 'Cannon Mountain', 'Franconia', 'NH'),
     'sugarloaf': (['ba6f009c'], 'Sugarloaf', 'Carrabassett Valley', 'ME'),
 }
+# A mountain with several resorts on it: what to call each, in the order above.
+AREAS = {'hood': ['Timberline', 'Mt. Hood Meadows', 'Skibowl', 'Cooper Spur']}
+# Other places on it worth finding: name, longitude, latitude, metres across / 2.
+ALSO = {'hood': [('Summit Pass', -121.7432, 45.3059, 650), ('The summit', -121.7016, 45.3675, 900)]}
+# Where runs that belong to no resort count too (west, south, east, north).
+LOOSE = {'hood': (-121.80, 45.28, -121.60, 45.42)}
 LEVEL = {'novice': 0, 'easy': 0, 'intermediate': 1, 'advanced': 2, 'expert': 3, 'extreme': 3, 'freeride': 3}
 NOT_SKI = re.compile(r'hike|hiking|bike|trailhead|walk\b|access road|view trail|uphill|skin ?track|tubing|sledding|snowshoe trail', re.I)
 LIFT = {'gondola': 'gondola', 'cable_car': 'tram', 'mixed_lift': 'gondola', 'chair_lift': 'chair', 'funicular': 'tram',
@@ -80,20 +87,31 @@ def lines(path):
 def gather(work):
     """Every trail and lift of the chosen resorts, kept in WORKDIR once found."""
     path = os.path.join(work, 'chosen.json')
-    if os.path.exists(path):
-        return json.load(open(path))
-    want = {i: r for r, v in RESORTS.items() for i in v[0]}
-    got = {r: {'runs': [], 'lifts': []} for r in RESORTS}
+    had = json.load(open(path)) if os.path.exists(path) else {}
+    want = {i: r for r, v in RESORTS.items() if r not in had for i in v[0]}
+    if not want:
+        return had
+    got = had | {r: {'runs': [], 'lifts': []} for r in want.values()}
+    loose = {r: b for r, b in LOOSE.items() if r in want.values()}
     for kind in ('runs', 'lifts'):
         for line in lines(os.path.join(work, f'{kind}.geojson')):
-            if not any(i in line for i in want):
+            free = loose and kind == 'runs' and '"skiAreas":[]' in line
+            if not free and not any(i in line for i in want):
                 continue
             f = json.loads(line)
             p = f['properties']
-            for r in {want.get(a['properties']['id'][:8]) for a in p.get('skiAreas') or []} - {None}:
+            ids = [a['properties']['id'][:8] for a in p.get('skiAreas') or []]
+            if free:
+                c = f['geometry']['coordinates']
+                while isinstance(c[0], list):
+                    c = c[0]
+                rs = {r for r, (w, s, e, n) in loose.items() if w < c[0] < e and s < c[1] < n}
+            else:
+                rs = {want.get(i) for i in ids} - {None}
+            for r in rs:
                 got[r][kind].append({'g': f['geometry'], 'name': p.get('name'), 'ref': p.get('ref'), 'status': p.get('status'),
                                      'd': p.get('difficulty'), 'uses': p.get('uses'), 'groom': p.get('grooming'), 'glade': p.get('gladed'),
-                                     'type': p.get('liftType'), 'occ': p.get('occupancy')})
+                                     'type': p.get('liftType'), 'occ': p.get('occupancy'), 'in': next((i for i in ids if i in want), None)})
     json.dump(got, open(path, 'w'))
     return got
 
@@ -271,6 +289,21 @@ def build(work, rid, got):
     pts = np.array([c[:2] for f in runs + lifts for c in f['g']['coordinates']])
     lo, hi = pts.min(0), pts.max(0)
     lon0, lat0 = (lo + hi) / 2
+    # Some are down under two names at once: keep the one another piece uses.
+    names = {(r['name'] or '').strip() for r in runs}
+    for r in runs if rid in AREAS else []:
+        last = (r['name'] or '').split(', ')[-1].strip()
+        if ', ' in (r['name'] or '') and last in names:
+            r['name'] = last
+    # A name that two of the resorts both use says which one it means.
+    if rid in AREAS:
+        whose = defaultdict(set)
+        for r in runs:
+            if r.get('in') and r['name']:
+                whose[r['name'].strip()].add(r['in'])
+        for r in runs:
+            if len(whose[(r['name'] or '').strip()]) > 1 and r.get('in'):
+                r['name'] = f"{r['name'].strip()} ({AREAS[rid][ids.index(r['in'])].replace('Mt. Hood ', '')})"
     kx, kz = 111320 * math.cos(math.radians(lat0)), 110990
     W = (hi[0] - lo[0]) * kx + 2 * MARGIN
     D = (hi[1] - lo[1]) * kz + 2 * MARGIN
@@ -307,7 +340,7 @@ def build(work, rid, got):
         for p, r in items:
             by[LEVEL.get(r['d'], 1)] += len(p)
         lv = max(by, key=by.get)
-        glade = any(r['glade'] for _, r in items) or bool(re.search(r'glade|trees|woods|forest\b', nm, re.I))
+        glade = any(r['glade'] for _, r in items) or bool(re.search(r'glade(?! trail)|trees|woods|forest\b', nm, re.I))
         groom = any((r['groom'] or '') not in ('', 'backcountry', 'mogul') for _, r in items)
         mogul = any((r['groom'] or '') == 'mogul' for _, r in items)
         for p in join([p for p, _ in items]):
@@ -356,6 +389,16 @@ def build(work, rid, got):
     head = {'id': rid, 'name': name, 'town': town, 'state': state, 'lat': round(float(lat0), 5), 'lon': round(float(lon0), 5),
             'step': STEP, 'nx': nx, 'nz': nz, 'base': base, 'far': FAR_STEP, 'fn': fn, 'top': round(top), 'low': round(low),
             'runs': out, 'lifts': ls, 'homes': bs}
+    if rid in AREAS:
+        # The middle of each resort on the mountain, and how far it reaches.
+        head['areas'] = []
+        also = [(n, *xz((o, a)), r) for n, o, a, r in ALSO.get(rid, [])]
+        for i, an in zip(ids, AREAS[rid]):
+            c = np.array([xz(c) for f in lifts if f.get('in') == i for c in f['g']['coordinates']])
+            c = np.array([p for p in c if all(math.hypot(p[0] - x, p[1] - z) > r for _, x, z, r in also)])
+            a, b = c.min(0), c.max(0)
+            head['areas'].append({'n': an, 'x': round(float(a[0] + b[0]) / 2), 'z': round(float(a[1] + b[1]) / 2), 'r': round(max(500, float(np.hypot(*(b - a))) / 2))})
+        head['areas'] += [{'n': n, 'x': round(x), 'z': round(z), 'r': r} for n, x, z, r in also]
     js = json.dumps(head, separators=(',', ':'), ensure_ascii=False).encode()
     raw = struct.pack('<I', len(js)) + js + pack16(np.round((H - base) * 4)) + pack16(np.round(FH - base)) + C.tobytes() + FC.tobytes()
     z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)

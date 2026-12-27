@@ -398,11 +398,13 @@ A first-person shooter for the computer: it needs a mouse and a keyboard, so it 
 
 ## First Chair
 
-Skiing, at 29 real American resorts. Every trail is where it really is, with its real name and its real colour, on the real shape of the mountain, and the lifts run where the lifts run. The skiing is quicker and more forgiving than the real thing.
+Skiing, at 30 real American resorts. Every trail is where it really is, with its real name and its real colour, on the real shape of the mountain, and the lifts run where the lifts run. The skiing is quicker and more forgiving than the real thing.
 
 It's made for a tablet on its side with a keyboard and an S Pen, though thumbs work too, and so does a phone.
 
 **Pick a resort** on the map of the country. Gore Mountain, Arapahoe Basin, Copper Mountain and Eldora are marked in red and come first, because you've skied them. The heart on each resort's card adds or takes away others. The card also shows the weather there right now, if there's internet. Everywhere is open from the start.
+
+**Mt. Hood** is the whole volcano: Timberline, Mt. Hood Meadows, Skibowl, Cooper Spur and Summit Pass on one map, along with the runs people really ski off the summit. Buttons above the trail list take you to each. Top to bottom goes from the crater to Government Camp, 5.7 miles and 7,100 feet.
 
 **The trail map** is the mountain itself. Drag to move, pinch to zoom, turn two fingers to turn it. Pass the S Pen over a trail to see its name, tap it for how long and steep it is and its medal times, then **Just ski** or **Race it**. Start typing on the keyboard to find a trail by name. Tap open snow to be dropped there, or tap a lift to ride it. **Draw down the mountain with the S Pen** and your line becomes a race, with gates and medal times of its own. *Sky* and *Time* can follow the real weather and clock at the resort, or be whatever you like.
 
@@ -431,6 +433,7 @@ It's made for a tablet on its side with a keyboard and an S Pen, though thumbs w
 - **Tricks.** Let go of a spin or a flip and it's brought round for you if you've started it properly. Land with your hands off and you've stomped it: more points, and it throws you on down the hill. Still spinning or grabbing when you touch down only just counts, and costs some speed. To go into a jump already spinning, hold a turn as you load it.
 - **Chains.** Each trick is worth more than the last, for as long as the chain lasts. Carving keeps it alive from one kicker to the next.
 - **Catch fire.** Get the boost to the top with a chain of three going and your skis light. While they burn the boost costs nothing and every trick counts for half as much again. Keep landing tricks to keep it lit; a fall puts it out.
+- Other skiers keep to the sides and move over when they hear you coming. Clip one and it's a bump of the shoulders; you have to go square into somebody's back to take you both down.
 - Moguls slow you if you run straight at them, so turn. You'll hear and feel each one in the knees.
 - The snow is different everywhere: groomers hiss and rattle, powder is quiet and deep, and throws up a wall of snow behind each turn.
 - Playing by pen or touch, the tablet hums in your hand as the edges bite, if it can (turn that off with **Vibration** in Settings).
@@ -463,7 +466,7 @@ Every resort has eight stamps to earn, and trails, medals and golds unlock thing
 
 The kickers, moguls, gates and yeti are made up, and so is where the snow guns, huts and signs stand. The game has nothing to do with the resorts, and it's no use for finding your way around a real mountain.
 
-`npm run test:first-chair` sends a practice skier down every trail that can be raced at the first four resorts. `node tools/test-first-chair.mjs all` does every resort, about 2,700 races in under a minute. To rebuild the mountains, or add one, see the top of `tools/first-chair/build-data.py`.
+`npm run test:first-chair` sends a practice skier down every trail that can be raced at the first four resorts. `node tools/test-first-chair.mjs all` does every resort, about 2,900 races in under a minute. To rebuild the mountains, or add one, see the top of `tools/first-chair/build-data.py`.
 
 ## Files
 

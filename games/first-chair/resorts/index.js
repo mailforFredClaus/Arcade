@@ -8,6 +8,7 @@ export const RESORTS = [
   {"id": "heavenly", "name": "Heavenly", "town": "South Lake Tahoe", "state": "CA", "lat": 38.93972, "lon": -119.91196, "top": 3048, "low": 2025, "trails": 129, "lifts": 22, "km": 89, "mix": [9, 56, 35, 29], "kb": 193},
   {"id": "mammoth", "name": "Mammoth Mountain", "town": "Mammoth Lakes", "state": "CA", "lat": 37.63912, "lon": -119.02053, "top": 3351, "low": 2467, "trails": 159, "lifts": 26, "km": 95, "mix": [20, 67, 35, 37], "kb": 153},
   {"id": "bachelor", "name": "Mt. Bachelor", "town": "Bend", "state": "OR", "lat": 43.98421, "lon": -121.68382, "top": 2726, "low": 1738, "trails": 94, "lifts": 12, "km": 90, "mix": [18, 52, 24, 0], "kb": 172},
+  {"id": "hood", "name": "Mt. Hood", "town": "Government Camp", "state": "OR", "lat": 45.34947, "lon": -121.69773, "top": 3390, "low": 1112, "trails": 255, "lifts": 29, "km": 168, "mix": [38, 78, 87, 52], "kb": 863},
   {"id": "crystal", "name": "Crystal Mountain", "town": "Enumclaw", "state": "WA", "lat": 46.93295, "lon": -121.48744, "top": 2122, "low": 1277, "trails": 129, "lifts": 10, "km": 55, "mix": [8, 41, 35, 45], "kb": 156},
   {"id": "alyeska", "name": "Alyeska", "town": "Girdwood", "state": "AK", "lat": 60.96228, "lon": -149.08591, "top": 971, "low": 93, "trails": 91, "lifts": 5, "km": 38, "mix": [5, 32, 30, 24], "kb": 111},
   {"id": "sunvalley", "name": "Sun Valley", "town": "Ketchum", "state": "ID", "lat": 43.66241, "lon": -114.38945, "top": 2780, "low": 1755, "trails": 101, "lifts": 11, "km": 77, "mix": [28, 32, 33, 8], "kb": 134},

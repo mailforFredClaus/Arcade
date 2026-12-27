@@ -280,7 +280,7 @@ function toMap(fresh = false) {
   if (spot) { map.you = spot; map.closeIn(spot); }
   $('keepBtn').hidden = !hold; $('keepBtn').lastElementChild.textContent = hold?.lift ? 'Back on the lift' : 'Keep skiing'; $('youBtn').hidden = !spot;
   picked = null;
-  if (fresh) tab = 'trails';
+  if (fresh) { tab = 'trails'; area = ''; }
   $('find').value = '';
   drawing(false);
   panel();
@@ -290,7 +290,19 @@ function toMap(fresh = false) {
 const hovered = (h) => { if (!picked && h.trail) $('find').placeholder = h.trail.name; };
 const drawing = (on) => { if (!map) return; map.drawMode = on; $('drawBtn').classList.toggle('on', on); $('drawBtn').innerHTML = `${I.pen}${on ? 'Drawing: finger draws' : 'Draw a line'}`; };
 $('drawBtn').onclick = () => { sfx('tap'); drawing(!map.drawMode); if (map.drawMode) toast('Draw from high to low. The S Pen always draws, without this button.', 3200); };
-$('viewBtn').onclick = () => { sfx('tap'); map.home(); };
+$('viewBtn').onclick = () => { sfx('tap'); area = ''; map.home(); panel(); };
+// Several resorts on one mountain: go to one, and list only what's there.
+let area = '';
+const inArea = (p) => !area || mtn.areaAt(...p) === area;
+$('areas').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  sfx('tap');
+  area = b.dataset.area; picked = null; map.picked = null; map.line = null; map.drop = null;
+  const a = mtn.areas.find((q) => q.n === area);
+  if (a) map.visit(a); else map.home();
+  $('list').scrollTop = 0; panel();
+});
 $('skyBtn').onclick = async () => { sfx('tap'); S.opt.sky = SKIES[(SKIES.indexOf(S.opt.sky) + 1) % 4]; save(); if (S.opt.sky === 'live' && !sky) sky = await report(here); light(); };
 $('timeBtn').onclick = async () => { sfx('tap'); S.opt.time = TIMES[(TIMES.indexOf(S.opt.time) + 1) % 5]; save(); if (S.opt.time === 'live' && !sky) sky = await report(here); light(); };
 $('mapBack').onclick = () => { sfx('tap'); if (hold) carryOn(); else toHome(); };
@@ -303,13 +315,15 @@ function panel() {
   const my = mine(here.id), q = $('find').value.trim().toLowerCase();
   $('tabs').innerHTML = TABS.map(([id, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('');
   document.querySelector('.find').hidden = tab !== 'trails';
+  $('areas').hidden = !mtn.areas || (tab !== 'trails' && tab !== 'lifts');
+  if (mtn.areas) $('areas').innerHTML = [['', 'All'], ...mtn.areas.map((a) => [a.n, a.n.replace('Mt. Hood ', '')])].map(([v, n]) => `<button data-area="${esc(v)}" class="${v === area ? 'on' : ''}">${esc(n)}</button>`).join('');
   let h = '';
   if (tab === 'trails') {
-    const all = [...mtn.named.values()].filter((t) => t.name.toLowerCase().includes(q)).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-    if (!q) h += item({ top: 1 }, '<i class="mark" style="color:#ef4d3c">★</i>', 'Top to bottom', my.best.top, 'the longest way down');
+    const all = [...mtn.named.values()].filter((t) => t.name.toLowerCase().includes(q) && (q || inArea(t.main.p[t.main.p.length >> 1]))).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+    if (!q && !area) h += item({ top: 1 }, '<i class="mark" style="color:#ef4d3c">★</i>', 'Top to bottom', my.best.top, 'the longest way down');
     h += all.map((t) => item({ trail: t.name }, mark(t.level), t.name, my.best[t.name], my.trails.includes(t.name) ? 'skied' : '')).join('') || `<div class="empty">No trail called “${esc(q)}” here.</div>`;
   } else if (tab === 'lifts') {
-    h = mtn.lines.map((l) => item({ lift: l.id }, `<i class="mark" style="color:#e5372c">${l.kind === 'drag' ? '↗' : '⇈'}</i>`, l.name, null, `${my.lifts.includes(l.name) ? 'ridden · ' : ''}${feet(l.rise)}`)).join('');
+    h = mtn.lines.filter((l) => inArea(l.base)).map((l) => item({ lift: l.id }, `<i class="mark" style="color:#e5372c">${l.kind === 'drag' ? '↗' : '⇈'}</i>`, l.name, null, `${my.lifts.includes(l.name) ? 'ridden · ' : ''}${feet(l.rise)}`)).join('');
   } else if (tab === 'lines') {
     h = my.lines.map((l, i) => item({ line: i }, '<i class="mark" style="color:#ff2d87">✎</i>', l.name, my.best[`line:${l.id}`], miles(lengthOf(l.p)))).join('') || '<div class="empty">Draw a line down the mountain with the S Pen and it becomes a race, with gates and medal times. The ones you keep are listed here.</div>';
   } else h = goals().map((g) => { const got = didIt(g), to = g.trail || g.lift; return `<${to ? 'button' : 'div'} class="todo ${got ? 'got' : ''}" data-goal="${g.id}"><i>${got ? TICK : ''}</i><div><b>${g.name}</b><span>${esc(sayGoal(g, pace, us() ? 'mph' : 'km/h'))}</span></div></${to ? 'button' : 'div'}>`; }).join('')
@@ -389,7 +403,7 @@ function detail() {
   const todo = (k, v) => goals().filter((g) => g[k] === v && !didIt(g)).map((g) => `<div class="aim"><b>To do</b> ${esc(sayGoal(g, pace, us() ? 'mph' : 'km/h'))}</div>`).join('');
   if (p.lift) {
     const l = p.lift;
-    el.innerHTML = `${shut}<h3>${esc(l.name)}</h3><div class="sub">${{ chair: `${l.seats}-seat chairlift`, gondola: 'Gondola', tram: 'Aerial tram', drag: 'Surface lift' }[l.kind]}${my.lifts.includes(l.name) ? ' · ridden' : ''}</div>
+    el.innerHTML = `${shut}<h3>${esc(l.name)}</h3><div class="sub">${{ chair: `${l.seats}-seat chairlift`, gondola: 'Gondola', tram: 'Aerial tram', drag: 'Surface lift' }[l.kind]}${mtn.areas ? ` · ${mtn.areaAt(...l.base)}` : ''}${my.lifts.includes(l.name) ? ' · ridden' : ''}</div>
       <div class="facts"><div><b>${miles(l.long)}</b><span>long</span></div><div><b>${feet(l.rise)}</b><span>up</span></div><div><b>${feet(l.towers[l.towers.length - 1].y + mtn.base)}</b><span>top</span></div></div>${todo('lift', l.name)}<button class="go" style="width:100%" data-do="lift">Ride it</button>`;
     return;
   }
@@ -397,7 +411,7 @@ function detail() {
   const h = line.map(([x, z]) => mtn.land(x, z)), drop = Math.max(...h) - Math.min(...h), long = lengthOf(line);
   let steep = 0;
   for (let i = 0, step = Math.max(1, Math.round(40 / (long / line.length))); i + step < h.length; i++) steep = Math.max(steep, Math.atan((h[i] - h[i + step]) / Math.max(20, lengthOf(line.slice(i, i + step + 1)))) * 57.3);
-  const sub = p.trail ? `${LEVELS[lv].name}${p.trail.main.glade ? ' · glades' : ''}${p.trail.main.mogul ? ' · moguls' : ''}${my.trails.includes(p.trail.name) ? ' · skied' : ''}` : p.top ? esc(mtn.way.names.join(', ')) : `${LEVELS[lv].name} sort of steep`;
+  const sub = p.trail ? `${LEVELS[lv].name}${p.trail.main.glade ? ' · glades' : ''}${p.trail.main.mogul ? ' · moguls' : ''}${mtn.areas ? ` · ${mtn.areaAt(...p.trail.main.p[p.trail.main.p.length >> 1])}` : ''}${my.trails.includes(p.trail.name) ? ' · skied' : ''}` : p.top ? esc(mtn.way.names.join(', ')) : `${LEVELS[lv].name} sort of steep`;
   el.innerHTML = `${shut}<h3>${p.trail ? mark(lv) + ' ' : ''}${esc(p.trail ? p.trail.name : p.top ? 'Top to bottom' : p.fresh ? 'Your line' : my.lines[p.line].name)}</h3><div class="sub">${sub}</div>
     <div class="facts"><div><b>${miles(long)}</b><span>long</span></div><div><b>${feet(drop)}</b><span>drop</span></div><div><b>${Math.round(steep)}°</b><span>steepest</span></div></div>${hill(line)}${p.trail ? todo('trail', p.trail.name) : ''}
     ${c ? `<div class="medals" id="times">${c.par ? times(c, best) : 'Setting the medal times…'}</div>` : ''}
@@ -435,7 +449,7 @@ let start = null, ghost = null, trace = null, shownScore = 0, acc = 0, prev = nu
 function begin(opts) {
   leaveMap(); hold = null;
   $('over').getContext('2d').clearRect(0, 0, 9999, 9999);
-  run = new Run(mtn, { npcs: opts.course ? 0 : 18, seed: (Math.random() * 1e9) | 0, ...opts });
+  run = new Run(mtn, { npcs: opts.course ? 0 : 14, seed: (Math.random() * 1e9) | 0, ...opts });
   lift = null; paused = false; acc = 0; shownScore = 0; stopFilm(); tape.clear(); reeled = clip = topClip = null; sofar = {}; hushed = false; upright(); spots.length = 0; run.meat = S.opt.meat !== false; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
   S.opt.runs++; save();
   show('ride'); tune();
@@ -820,7 +834,7 @@ function happen(e) {
     case 'safe': call('You got away', '+2,000'); run.score += 2000; sfx('cheer'); stamp('yeti'); break;
     case 'caught': sfx('pain'); break;
     case 'lost': cam = null; prev = null; track.last = null; notice('Off the course: here you are, back on it'); break;
-    case 'sorry': if (run.speed <= 9) notice('Sorry!', 1200); break;
+    case 'nudge': sfx('bump', 0, .5); buzz(12); notice(['Sorry!', 'Excuse me!', 'On your left!'][Math.floor(Math.random() * 3)], 1200); break;
     case 'up':
       keepFall(e.fall); upright(true);
       if (run.sent) { run.sent = false; const p = nearestTrail(); if (p) run.put(...p); notice('The yeti threw you back. This is the nearest trail', 3000); cam = null; prev = null; up = null; }
@@ -1129,11 +1143,12 @@ function rivals(r, k, t, eye) {
     drawSkier(stage, { x: lerp(q.at[0], q.x, k), y: lerp(q.at[1], q.y, k), z: lerp(q.at[2], q.z, k), h, skew: q.skew, incl: s.incl, lean: q.lean, tip: s.tip, bank: q.air ? 0 : Math.atan(sz * g[0] - sx * g[1]) * (1 - Math.min(.7, Math.abs(q.lean))), crouch: Math.max(q.crouch, .2 + Math.abs(s.incl) * .3) + q.knees * .6, air: q.air, sway: q.wobble > 0 ? Math.sin(t * 21) * q.wobble * .5 : 0, v: q.speed, t: t + i }, wear, 1.13, false);
   });
 }
-function strangers(r, eye, t) {
+function strangers(r, k, eye, t) {
   for (const n of r.others) {
     if (n.off || n.x === undefined || Math.hypot(n.x - eye[0], n.z - eye[2]) > 260) continue;
     if (n.body) { drawBody(stage, n.body.p, crowdLook(n.look), { off: n.body.off, plain: true }); drawGear(stage, n.body.loose, crowdLook(n.look)); continue; }
-    drawSkier(stage, { x: n.x, y: n.y, z: n.z, h: n.h || 0, incl: n.lean, lean: n.lean, crouch: .3, tumble: n.down > 0 ? 1.4 : 0, tip: -Math.atan(Math.sin(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[0] + Math.cos(n.h || 0) * mtn.slope(n.x, n.z, [0, 0])[1]), t: t + n.look }, crowdLook(n.look), 1.12, true);
+    const w = n.was || [n.x, n.y, n.z], h = n.h || 0, g = mtn.slope(n.x, n.z, [0, 0]);
+    drawSkier(stage, { x: lerp(w[0], n.x, k), y: lerp(w[1], n.y, k), z: lerp(w[2], n.z, k), h, incl: n.lean, lean: n.lean, crouch: .3, tumble: n.down > 0 ? 1.4 : 0, tip: -Math.atan(Math.sin(h) * g[0] + Math.cos(h) * g[1]), t: t + n.look }, crowdLook(n.look), 1.12, true);
   }
 }
 
@@ -1228,7 +1243,7 @@ function replay(r, dt, t) {
   document.body.classList.toggle('xray', !!a.x);
   if (!R.at) R.at = [x, y, z];
   const s = 1 - Math.exp(-dt * 20); R.at = [lerp(R.at[0], x, s), lerp(R.at[1], y, s), lerp(R.at[2], z, s)];
-  strangers(r, R.eye, t);
+  strangers(r, 1, R.eye, t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
   hush();
   readout(r, dt);
@@ -1322,7 +1337,7 @@ function cineFrame(dt, t) {
   if (p.roll) for (let n = Math.random(); n < beat * 2 && bits.length < 500; n++) bits.push({ x: p.x, y: p.y + .03, z: p.z, vx: vx * .4 + (Math.random() - .5) * 3, vy: vy * .5 + Math.random() * 2.4, vz: vz * .4 + (Math.random() - .5) * 3, t: 0, life: .25 + Math.random() * .4, r: .04 + Math.random() * .05, k: 4, c: SPARK });
   if (lit) for (let n = Math.random(); n < beat * 1.7 && bits.length < 560; n++) { const u = Math.random(), k = Math.random() < .5 ? -.17 : .17, b = .3 + Math.random() * .7; bits.push({ x: p.x - sx * b + sz * k, y: p.y + .06, z: p.z - sz * b - sx * k, vx: vx * .72 + Math.random() - .5, vy: vy * .6 + 1 + Math.random() * 1.8, vz: vz * .72 + Math.random() - .5, t: 0, life: .22 + Math.random() * .32, r: .1 + Math.random() * .15, k: 4, c: FLAME[u < .3 ? 0 : u < .7 ? 1 : 2] }); }
   const view = shoot(mtn, F, C.t, p, C.state, dt, innerHeight > innerWidth);
-  strangers(run, view.eye, t);
+  strangers(run, 1, view.eye, t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
   rush(p.v * .5, down ? Math.abs(p.incl) * .5 : 0, !down, false);
   finishFrame({ ...view, you: [p.x, p.z], down: true, up: [0, 1, 0], focus: [p.x, p.y, p.z], lamp: { at: [p.x, p.y + 3, p.z], to: [0, -1, 0] } }, t, step);
@@ -1466,7 +1481,7 @@ function rideFrame(dt, t) {
   if (r.air && !stage.shadows) { const y = mtn.height(p.x, p.z), gap = p.y - y; if (gap > .5) stage.sprite(p.x, y + .15, p.z, .7 + Math.min(1.2, gap * .12), [.1, .2, .45], .5, 2); }
   // Where a big jump is going to come down.
   if (r.air && r.hang > 1.1 && r.spot) { const [x, z] = r.spot, k = clamp(r.airT / r.hang, 0, 1); stage.sprite(x, mtn.height(x, z) + .3, z, 2.1 - k * .9, [.1, .2, .45], .35 + k * .35, 2); }
-  const own = S.opt.helmet && r.down <= 0 && !r.course?.done;
+  const own = !!S.opt.helmet && r.down <= 0 && !r.course?.done;
   p.eyes = own;
   if (own !== wasOwn) document.body.classList.toggle('helmet', wasOwn = own);
   const skull = drawYou(r, p, k, dt);
@@ -1474,7 +1489,7 @@ function rideFrame(dt, t) {
     const i = r.t * 10, a = ghost[Math.floor(i)], b = ghost[Math.floor(i) + 1];
     if (a && b) { const f = i % 1; drawSkier(stage, { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f), z: lerp(a[2], b[2], f), h: a[3] + wrap(b[3] - a[3]) * f, crouch: .5, t }, GHOST, 1.13, true); }
   }
-  strangers(r, eye, t);
+  strangers(r, k, eye, t);
   if (r.rivals) rivals(r, k, t, own ? null : eye);
   if (r.yeti) drawYeti(stage, r.yeti, mtn.ground(r.yeti.x, r.yeti.z), t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);

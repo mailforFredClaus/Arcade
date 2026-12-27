@@ -129,6 +129,25 @@ function moves() {
     k.steer = 0; for (let i = 0; i < 360; i++) q.step(k);
     if (Math.abs(q.h) > .5) bad.push('let go, and the skis don\'t run down the hill');
   }
+  // Everyone else on the hill moves as often as you do, and gets out of the way
+  // of somebody skiing down who takes no notice of them at all.
+  {
+    let hits = 0, still = 0, hops = 0, met = 0, secs = 0;
+    for (const n of ['Sagamore', 'Showcase', 'Sunway']) for (let s = 1; s < 4; s++) {
+      const p = m.named.get(n).main.p, q = new Run(m, { x: p[0][0], z: p[0][1], face: Math.atan2(p[1][0] - p[0][0], p[1][1] - p[0][1]), npcs: 14, seed: s * 977 }), k = blank(); q.rails = false;
+      for (let i = 0; q.t < 60; ) {
+        while (i < p.length - 1 && Math.hypot(p[i][0] - q.x, p[i][1] - q.z) > Math.hypot(p[i + 1][0] - q.x, p[i + 1][1] - q.z)) i++;
+        if (i > p.length - 9) break;
+        const off = Math.atan2(p[i + 6][0] - q.x, p[i + 6][1] - q.z) - q.h; k.steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(off), Math.cos(off)) * 2.5 + Math.sin(q.t * 1.6) * .5));
+        const was = q.others.map((o) => (o.off || o.body || o.x === undefined ? null : [o.x, o.z]));
+        q.step(k);
+        q.others.forEach((o, j) => { if (!was[j] || o.off || o.body) return; const d = Math.hypot(o.x - was[j][0], o.z - was[j][1]); met++; if (!d) still++; if (d > .4) hops++; });
+      }
+      hits += q.events.filter((e) => e.type === 'sorry').length; secs += q.t;
+    }
+    if (hits > 2 || met < 5e4) bad.push(`ran into ${hits} people in ${secs.toFixed(0)} s`);
+    if (still || hops) bad.push(`other skiers stand still for ${still} steps and hop for ${hops}`);
+  }
   // Short turns pump you along, and finished ones hold you back.
   const pace = (to) => { let s = 1, sum = 0, n = 0; down((q, k) => { if (q.h * s > to) s = -s; k.steer = s; if (q.t > 12) { sum += q.speed; n++; } }, 28); return sum / n; };
   const short = pace(.5), full = pace(1.45);
@@ -194,8 +213,8 @@ function moves() {
   const let1 = fresh(); let1.step(blank()); let1.step({ ...blank(), bail: true });
   if (!(let1.down > 0) || !let1.events.some((e) => e.type === 'crash' && e.chosen)) bad.push('letting go did nothing');
   // Knock a line of people over: they go flying, and get up and ski on.
-  const [bx, bz, bh] = at(12), bowl = new Run(m, { x: bx, z: bz, face: bh, npcs: 3 }); { bowl.meat = true; bowl.vx = Math.sin(bh) * 20; bowl.vz = Math.cos(bh) * 20; }
-  bowl.others.forEach((n, i) => Object.assign(n, { off: false, t, at: 12 * 6 + 5 + i * 2, v: 3, wide: 0, side: 0, beat: 1, ph: 0, down: 0 }));
+  const [bx, bz, bh] = at(12), bowl = new Run(m, { x: bx, z: bz, face: bh, npcs: 3 }); { bowl.meat = true; bowl.vx = Math.sin(bh) * 20; bowl.vz = Math.cos(bh) * 20; bowl.speed = 20; bowl.crash('test'); }
+  bowl.others.forEach((n, i) => Object.assign(n, { off: false, t, at: 12 * 6 + 5 + i * 2, v: 3, wide: 0, side: 0, beat: 1, ph: 0, down: 0, dodge: 0, calm: 1 }));
   const pins = [...bowl.others]; let over = 0;
   for (let i = 0; i < 120 * 12; i++) { bowl.step(blank()); over = Math.max(over, pins.filter((n) => n.body).length); }
   if (!bowl.fell || over < 2) bad.push(`${over} of three people knocked over`);

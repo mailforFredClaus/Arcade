@@ -106,6 +106,13 @@ export class Mountain {
     return y;
   }
 
+  // Which of the resorts on a shared mountain this is.
+  areaAt(x, z) {
+    let best = null, b = 1e9;
+    for (const a of this.areas || []) { const d = Math.hypot(a.x - x, a.z - z) / a.r; if (d < b) { b = d; best = a; } }
+    return best?.n || '';
+  }
+
   // One channel of the painted surface (0..1): 0 groomed, 1 how far the middle
   // of the trail is (1 = 24 m), 2 trees, 3 moguls.
   surface(x, z, ch) {
@@ -497,6 +504,9 @@ export class Mountain {
       at.get(k).push(n);
       N.push(n);
     }
+    // On a mountain of several resorts a run can stop in the open, a traverse
+    // away from the next.
+    const open = (a, b) => { for (let k = .1; k < 1; k += .1) if (this.surface(a.x + (b.x - a.x) * k, a.z + (b.z - a.z) * k, 2) > .2) return false; return true; };
     const last = new Map();
     for (const n of N) { n.prev = last.get(n.t); last.set(n.t, n); if (n.prev) n.prev.next = n; }
     // From the bottom up: the most height to be lost from each point.
@@ -508,6 +518,11 @@ export class Mountain {
       const ci = Math.floor(n.x / CELL), cj = Math.floor(n.z / CELL);
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of at.get((ci + a) * 65536 + cj + b) || []) {
         if (o.t !== n.t && o.y < n.y && Math.hypot(o.x - n.x, o.z - n.z) < 40) tryIt(o, 12);
+      }
+      if (this.areas && !n.next) for (const o of N) {
+        if (o.y >= n.y) break;
+        const d = Math.hypot(o.x - n.x, o.z - n.z);
+        if (o.t !== n.t && d < 900 && n.y - o.y > d * .1 && n.y - o.y + o.best - 12 - d * .1 > n.best && open(n, o)) tryIt(o, 12 + d * .1);
       }
     }
     let top = N[0];
