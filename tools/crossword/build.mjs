@@ -14,11 +14,15 @@ const lines = (f) => readFileSync(here(f), 'utf8').split('\n').filter((l) => l.t
 
 const clues = new Map(lines('clues.txt').map(([word, ...rest]) => [word, rest]));
 const themes = new Map(lines('themes.txt').map(([title, why]) => [title, why]));
-const out = { mini: [], quick: [], classic: [] };
+const out = { mini: [], quick: [], classic: [], giant: [] };
+// Puzzles whose grids were swapped for new ones after the first release: the
+// game forgets that these were solved, once, on anyone's saved game.
+const redone = {};
+for (const [kind, numbers] of lines('redone.txt')) redone[kind] = numbers.split(' ').map(Number);
 const uses = new Map(), missing = new Set();
 
 // The big ones first, so they get the first pick of the clues.
-for (const kind of ['classic', 'quick', 'mini']) {
+for (const kind of ['giant', 'classic', 'quick', 'mini']) {
   for (const [k, title, g] of lines('grids.txt')) {
     if (k !== kind) continue;
     const cells = [...g.replaceAll('/', '')], size = Math.sqrt(cells.length);
@@ -45,6 +49,6 @@ if (process.argv.includes('--missing')) {
   process.exit(1);
 } else {
   const body = Object.entries(out).map(([kind, list]) => `  ${kind}: [\n${list.map((p) => `    ${JSON.stringify(p)},`).join('\n')}\n  ],`).join('\n');
-  writeFileSync(here('../../games/crossword/js/puzzles.js'), `// Written by tools/crossword/build.mjs. Change the clues in\n// tools/crossword/clues.txt and run it again.\nexport const PUZZLES = {\n${body}\n};\n`);
-  console.log(`${out.mini.length} mini, ${out.quick.length} quick, ${out.classic.length} classic; ${uses.size} words, ${[...uses.values()].reduce((a, b) => a + b, 0)} clues`);
+  writeFileSync(here('../../games/crossword/js/puzzles.js'), `// Written by tools/crossword/build.mjs. Change the clues in\n// tools/crossword/clues.txt and run it again.\nexport const PUZZLES = {\n${body}\n};\nexport const REDONE = ${JSON.stringify(redone)};\n`);
+  console.log(`${out.mini.length} mini, ${out.quick.length} quick, ${out.classic.length} classic, ${out.giant.length} giant; ${uses.size} words, ${[...uses.values()].reduce((a, b) => a + b, 0)} clues`);
 }

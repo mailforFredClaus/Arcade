@@ -1,17 +1,21 @@
 // Checks every crossword: the grid is fair and symmetrical, no word repeats,
-// every word has a clue that doesn't give it away, and typing the answers in
+// every word has a clue that doesn't give it away, answers hardly ever come
+// back in another puzzle and clues never do, and typing the answers in
 // the way the game moves you along gets to the end.
 // Usage: node tools/test-crossword.mjs
 
 import { MODES, ACROSS, countOf, getPuzzle, nextSpot } from '../games/crossword/js/logic.js';
 
-const SIZE = { mini: 5, quick: 9, classic: 15 };
+const SIZE = { mini: 5, quick: 9, classic: 15, giant: 21 };
+// How often an answer may come back: in one size, and in the whole game.
+const LIMIT = (word) => (word.length === 3 ? [2, 4] : word.length === 4 ? [1, 2] : [1, 1]);
+const everywhere = new Map(), clueSeen = new Map();
 let failures = 0;
 const grids = new Set();
 
 for (const mode of MODES) {
   let words = 0;
-  const lengths = [];
+  const lengths = [], here = new Map();
   for (let n = 1; n <= countOf(mode); n++) {
     const p = getPuzzle(mode, n), { size, answer, entries, entryAt } = p, N = size * size;
     const problems = [];
@@ -27,12 +31,18 @@ for (const mode of MODES) {
     if (new Set(entries.map((e) => e.clue)).size !== entries.length) problems.push('a clue appears twice');
     if (entries.some((e, k) => k && e.dir === entries[k - 1].dir && e.n <= entries[k - 1].n)) problems.push('numbers out of order');
     for (const e of entries) {
+      const [inSize, inAll] = LIMIT(e.word);
+      here.set(e.word, (here.get(e.word) || 0) + 1);
+      everywhere.set(e.word, (everywhere.get(e.word) || 0) + 1);
+      if (here.get(e.word) > inSize || everywhere.get(e.word) > inAll) problems.push(`${e.word} has been used too often`);
+      if (clueSeen.has(e.clue)) problems.push(`${e.word}: same clue as ${clueSeen.get(e.clue)}`);
+      clueSeen.set(e.clue, `${e.word} in ${mode} ${n}`);
       const clue = e.clue || '';
       if (clue.length < 3 || clue.length > 90) problems.push(`${e.word}: clue is ${clue.length} long`);
       if (/[<>&]/.test(clue)) problems.push(`${e.word}: < > or & in the clue`);
       if (clue.toUpperCase().split(/[^A-Z]+/).includes(e.word)) problems.push(`${e.word}: the clue says it`);
     }
-    if (mode === 'classic' && !(p.title && p.theme)) problems.push('no theme');
+    if (['classic', 'giant'].includes(mode) && !(p.title && p.theme)) problems.push('no theme');
     const key = answer.join();
     if (grids.has(key)) problems.push('same as another puzzle');
     grids.add(key);

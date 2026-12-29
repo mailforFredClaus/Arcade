@@ -5,9 +5,11 @@
 // '#' for black squares, the clues (all the across ones in order, then all
 // the down ones), and for the themed ones a title and what the theme was.
 
-import { PUZZLES } from './puzzles.js';
+import { PUZZLES, REDONE } from './puzzles.js';
 
-export const MODES = ['mini', 'quick', 'classic'];
+export { REDONE }; // which numbers the second set of puzzles changed
+
+export const MODES = ['mini', 'quick', 'classic', 'giant'];
 export const countOf = (mode) => PUZZLES[mode].length;
 
 export const ACROSS = 0, DOWN = 1;

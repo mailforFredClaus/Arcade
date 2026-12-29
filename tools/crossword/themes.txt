@@ -1,4 +1,4 @@
-# The Classic puzzles: a title, what ties it together, then the theme answers
+# The Classic puzzles, then the Giant ones: a title, what ties it together, then the theme answers
 # from top to bottom. They pair up by length so the grid stays symmetrical.
 Best of Three | The long answers start with rock, paper and scissors. | ROCKCONCERT PAPERTIGERS SCISSORKICK
 Look Up | The long answers start with the sun, the moon and a star. | SUNNYSIDEUP MOONLIGHTSONATA STARSTUDDED
@@ -17,4 +17,13 @@ Breakfast Is Served | Eggs, coffee and pancakes turn up in the long answers. | E
 Inner Circle | The long answers start with planets: Mercury, Earth and Venus. | MERCURYRISING EARTHSHATTERING VENUSWILLIAMS
 Weather Permitting | Clouds, weather and rainbows turn up in the long answers. | HEADINTHECLOUDS UNDERTHEWEATHER CHASINGRAINBOWS
 Play Ball | Put "ball" after the first word of each long answer: basketball, fireball, football, snowball. | BASKETCASE FOOTLOOSE SNOWDRIFT FIREESCAPE
-
+Spelling Bee | "Be" turns into "bee" in every long answer. | TOBEEORNOTTOBEE MAYTHEFORCEBEEWITHYOU BEELIEVEITORNOT
+Cat Got Your Tongue | Every "per" and "pur" has started to purr. | PURRPLEHEART PURRFECTTIMING PRACTICEMAKESPURRFECT PURRSONALSPACE PURRSNATCHER
+Something Fishy | Every long answer has gone fishing. | THECODFATHER JUSTFORTHEHALIBUT HOOKLINEANDSINKER HOLYMACKEREL
+Herb Appeal | "Time" has been swapped for "thyme". | THYMEMACHINE LONGTHYMENOSEE THYMEAFTERTHYME ONCEUPONATHYME THYMEISMONEY
+Bready or Not | There's bread, or what goes into it or onto it, in every long answer. | TOASTOFTHETOWN YOUBUTTERBELIEVEIT NAANOFYOURBUSINESS WHEATTHEPEOPLE
+Monster Mash-Up | Familiar phrases, dressed up for Halloween. | CREEPITREAL FANGSFORTHEMEMORIES IFYOUVEGOTITHAUNTIT BONEAPPETIT
+Going Classical | Haydn, Liszt, Chopin and Bach have slipped into the long answers, and the middle one has gone Baroque. | HAYDNSEEK BUCKETLISZT GOINGFORBAROQUE CHOPINSPREE ILLBEBACH
+Shear Nonsense | Sheep have wandered into every long answer. | SHEARLUCK WHODOEWETHINKEWEARE IONLYHAVEEYESFOREWE BAAHUMBUG
+Say Cheese | There's cheese, or a bit of the makings, in every long answer. | WHEYTOGO INQUESOEMERGENCY YOUREGOUDAENOUGH BRIEMINE
+Bear With Me | "Bare" has turned into "bear", and a bear or two has shuffled into the rest. | BEARMINIMUM BEARFACEDLIE BEARNECESSITIES BEARINGGIFTS BEARKNUCKLE

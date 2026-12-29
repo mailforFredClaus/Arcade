@@ -1,6 +1,6 @@
 // Crossword: read the clue, fill in the word.
 
-import { MODES, ACROSS, DOWN, countOf, getPuzzle, nextSpot } from './logic.js';
+import { MODES, REDONE, ACROSS, DOWN, countOf, getPuzzle, nextSpot } from './logic.js';
 import { store, settings, sfx, haptic, unlockAudio, lockViewport, registerOffline } from '../../../shared/arcade.js';
 import { cards, switchRow, toast, confetti, ICON } from '../../../shared/ui.js';
 
@@ -11,10 +11,10 @@ $('menuBtn').innerHTML = ICON.gear;
 
 if (settings.crosswordMistakes === undefined) settings.crosswordMistakes = false;
 
-const MODE_NAME = { mini: 'Mini', quick: 'Quick', classic: 'Classic' };
-const MODE_SIZE = { mini: '5 × 5', quick: '9 × 9', classic: '15 × 15, with a theme' };
-const THEME = { mini: '', quick: 'teal', classic: 'night' };
-const BIGGEST = { mini: 74, quick: 58, classic: 44 }; // squares, in pixels
+const MODE_NAME = { mini: 'Mini', quick: 'Quick', classic: 'Classic', giant: 'Giant' };
+const MODE_SIZE = { mini: '5 × 5', quick: '9 × 9', classic: '15 × 15, with a theme', giant: '21 × 21, with a theme' };
+const THEME = { mini: '', quick: 'teal', classic: 'night', giant: 'red' };
+const BIGGEST = { mini: 74, quick: 58, classic: 44, giant: 38 }; // squares, in pixels
 const SIDE = ['Across', 'Down'];
 
 // ---- saved progress ----------------------------------------------------------------
@@ -26,6 +26,13 @@ const save = (() => {
   const s = store.get(SAVE_KEY, {}) || {};
   const out = { mode: MODES.includes(s.mode) ? s.mode : 'mini', seen: s.seen || {}, runs: s.runs || {} };
   for (const m of MODES) out.runs[m] = Object.assign({ n: 1, done: {}, plays: {} }, out.runs[m]);
+  out.zoom = s.zoom !== false;
+  // The second set of puzzles swapped many of the first for new ones. Those
+  // are there to be solved again.
+  out.set = 2;
+  if (s.runs && !(s.set >= 2)) {
+    for (const [m, list] of Object.entries(REDONE)) for (const n of list) { delete out.runs[m].done[n]; delete out.runs[m].plays[n]; }
+  }
   return out;
 })();
 const writeSave = () => store.set(SAVE_KEY, save);
@@ -68,7 +75,7 @@ function startPuzzle(n, fresh = false) {
     if (puzzle.answer[play.cell]) { cell = play.cell; dir = play.dir; }
   }
   run.n = n;
-  for (const t of ['teal', 'night']) document.body.classList.toggle(`theme-${t}`, THEME[mode] === t);
+  for (const t of ['teal', 'night', 'red']) document.body.classList.toggle(`theme-${t}`, THEME[mode] === t);
   $('levelLabel').textContent = `${MODE_NAME[mode].toUpperCase()} ${n}`;
   $('tierTag').textContent = puzzle.title.toUpperCase();
   buildBoard();
@@ -200,6 +207,7 @@ function checkDone() {
   const next = nextUnsolved();
   run.n = next || puzzle.n;
   writeSave();
+  fit(); // back to the whole grid, if it was zoomed
   render();
   const { size } = puzzle;
   cellEls.forEach((el, i) => {
@@ -275,7 +283,7 @@ function arrow(dr, dc) {
 // ---- drawing the board ------------------------------------------------------------------
 
 const board = $('board');
-let cellEls = [], lastClass = [], lastLetter = [];
+let cellEls = [], lastClass = [], lastLetter = [], lastSpot = '';
 
 function buildBoard() {
   board.innerHTML = '';
@@ -290,6 +298,7 @@ function buildBoard() {
   });
   lastClass = [];
   lastLetter = [];
+  lastSpot = '';
 }
 
 const clueItem = (e, k) => `<li data-action="clue" data-k="${k}"><b>${e.n}</b><span>${e.clue}</span></li>`;
@@ -313,6 +322,24 @@ function pop(i) {
   el.classList.remove('pop');
   void el.offsetWidth;
   el.classList.add('pop');
+}
+
+// Zoomed in, the grid is bigger than its frame: keep the word you're on in
+// view, or at least the square.
+const frame = $('frame');
+let zoomed = false;
+function follow() {
+  if (!zoomed || finished) return;
+  const { cells } = entry(), step = cellEls[1].offsetLeft - cellEls[0].offsetLeft;
+  const go = {};
+  for (const [side, room, at] of [['left', frame.clientWidth, (i) => i % puzzle.size], ['top', frame.clientHeight, (i) => Math.floor(i / puzzle.size)]]) {
+    const edge = step * .8;
+    let from = at(cells[0]) * step - edge, to = (at(cells[cells.length - 1]) + 1) * step + edge;
+    if (to - from > room) { from = (at(cell) - 1.5) * step; to = (at(cell) + 3) * step; }
+    const now = side === 'left' ? frame.scrollLeft : frame.scrollTop;
+    go[side] = from < now ? from : to > now + room ? to - room : now;
+  }
+  frame.scrollTo(go);
 }
 
 function render() {
@@ -339,6 +366,8 @@ function render() {
   $('undoBtn').disabled = !undoStack.length || finished;
   $('checkBtn').disabled = $('hintBtn').disabled = finished;
   $('timer').textContent = clock(time);
+  const spot = `${cell} ${dir}`;
+  if (spot !== lastSpot) { lastSpot = spot; follow(); }
   if (document.body.classList.contains('wide')) {
     for (const id of ['acrossList', 'downList']) {
       const list = $(id);
@@ -372,13 +401,25 @@ function fit() {
   const { size } = puzzle, edge = size - 1 + 5;
   const width = wide ? innerWidth - 2 * 218 - 16 : innerWidth - 16;
   const tall = room - over - (keysOff ? 6 : 3 * (short ? 38 : 44));
-  const px = Math.max(16, Math.min(BIGGEST[puzzle.mode], Math.floor((Math.min(width, tall) - edge) / size)));
-  const boardPx = px * size + edge;
+  let px = Math.max(14, Math.min(BIGGEST[puzzle.mode], Math.floor((Math.min(width, tall) - edge) / size)));
+  // Squares too small for a finger: offer a closer look at part of the grid.
+  const small = puzzle.mode === 'giant' && px < 24;
+  zoomed = small && save.zoom && !finished;
+  $('zoomBtn').hidden = !small;
+  $('zoomBtn').setAttribute('aria-pressed', zoomed);
+  $('zoomText').textContent = zoomed ? 'All' : 'Zoom';
+  if (zoomed) px = 28;
+  const wholePx = px * size + edge, boardPx = Math.min(wholePx, Math.max(tall, 200));
+  frame.style.width = `${Math.min(wholePx, width)}px`;
+  frame.style.height = `${boardPx}px`;
+  frame.classList.toggle('zoomed', zoomed);
+  document.body.classList.toggle('five', small);
   board.style.setProperty('--cell', `${px}px`);
-  root.setProperty('--wide', `${Math.min(width, Math.max(boardPx, 520))}px`);
+  root.setProperty('--wide', `${Math.min(width, Math.max(Math.min(wholePx, width), 520))}px`);
   root.setProperty('--clue-h', `${clueH}px`);
   root.setProperty('--tool-h', `${toolH}px`);
   root.setProperty('--key-h', `${Math.max(34, Math.min(58, Math.floor((room - over - boardPx) / 3)))}px`);
+  follow();
 }
 
 // ---- the keyboard ------------------------------------------------------------------------
@@ -514,11 +555,31 @@ const ui = cards({
   setting: () => render(),
 });
 
+// Zoomed in, a drag slides the grid about, so a tap only counts once the
+// finger lifts without having moved.
+let drag = null;
 board.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('[data-i]');
   e.preventDefault();
-  if (el && !finished) tapCell(+el.dataset.i);
+  if (zoomed) {
+    if (drag) return;
+    drag = { id: e.pointerId, i: el ? +el.dataset.i : -1, x: e.clientX, y: e.clientY, left: frame.scrollLeft, top: frame.scrollTop, moved: false };
+    board.setPointerCapture(e.pointerId);
+  } else if (el && !finished) tapCell(+el.dataset.i);
 });
+board.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.hypot(dx, dy) > 8) drag.moved = true;
+  if (drag.moved) { frame.scrollLeft = drag.left - dx; frame.scrollTop = drag.top - dy; }
+});
+board.addEventListener('pointerup', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { i, moved } = drag;
+  drag = null;
+  if (!moved && i >= 0 && !finished) tapCell(i);
+});
+board.addEventListener('pointercancel', () => { drag = null; });
 for (const id of ['acrossList', 'downList']) {
   $(id).addEventListener('click', (e) => {
     const li = e.target.closest('[data-k]');
@@ -531,6 +592,7 @@ button('menuBtn', () => { sfx('tap'); showSettings(); });
 button('undoBtn', undo);
 button('checkBtn', check);
 button('hintBtn', hint);
+button('zoomBtn', () => { sfx('tap'); save.zoom = !zoomed; fit(); render(); savePlay(); });
 button('cluesBtn', () => { sfx('tap'); showClues(); });
 button('prevBtn', () => { sfx('tap'); stepClue(-1); });
 button('nextBtn', () => { sfx('tap'); stepClue(1); });
@@ -548,7 +610,7 @@ window.addEventListener('pagehide', savePlay);
 
 // A handle for poking at the game from the browser console while testing on this computer.
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-  window.crossword = { write, erase, undo, check, hint, turn, startPuzzle, goToEntry, get puzzle() { return puzzle; }, get letters() { return letters; }, get cell() { return cell; }, get dir() { return dir; }, get finished() { return finished; } };
+  window.crossword = { write, erase, undo, check, hint, turn, startPuzzle, goToEntry, get puzzle() { return puzzle; }, get letters() { return letters; }, get cell() { return cell; }, get dir() { return dir; }, get finished() { return finished; }, get zoomed() { return zoomed; } };
 }
 
 const params = new URLSearchParams(location.search);

@@ -16,8 +16,20 @@ import { rng, layOut, fill, clash, runsOf, Words } from './fill.mjs';
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const [, , wordFile, kind, from, to, secs = 60] = process.argv;
+// Answers mustn't keep coming back, so leave out what the finished grids have
+// used up: 3 letters twice, 4 letters once in this size, longer ones once.
+const used = new Map();
+for (const line of readFileSync(here('grids.txt'), 'utf8').split('\n')) {
+  const [k, , g] = line.split('|').map((s) => s.trim());
+  if (!g) continue;
+  const cells = [...g.replaceAll('/', '')];
+  for (const r of runsOf(cells, Math.sqrt(cells.length))) {
+    const w = r.map((i) => cells[i]).join('');
+    used.set(w, (used.get(w) || 0) + (w.length > 4 || (w.length === 4 && k === kind) ? 2 : 1));
+  }
+}
 const clued = new Set(existsSync(here('clues.txt')) ? readFileSync(here('clues.txt'), 'utf8').split('\n').map((l) => l.split('|')[0].trim()) : []);
-const list = kind === 'mini' ? [...clued].filter((w) => /^[A-Z]{3,5}$/.test(w)).map((w) => [w, 70]) : readFileSync(wordFile, 'utf8').trim().split('\n').map((l) => l.split(' ')).map(([w, s]) => [w, +s + (clued.has(w) ? 25 : 0)]);
+const list = (kind === 'mini' ? [...clued].filter((w) => /^[A-Z]{3,5}$/.test(w)).map((w) => [w, 70]) : readFileSync(wordFile, 'utf8').trim().split('\n').map((l) => l.split(' ')).map(([w, s]) => [w, +s + (clued.has(w) ? 25 : 0)])).filter(([w]) => (used.get(w) || 0) < 2);
 const score = new Map(list);
 const tiers = [54, 50, 40].map((min) => new Words(list.filter(([, s]) => s >= min)));
 
