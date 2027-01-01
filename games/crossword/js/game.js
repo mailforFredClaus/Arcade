@@ -220,7 +220,7 @@ function checkDone() {
   setTimeout(() => {
     if (puzzle !== token || !finished) return;
     ui.show(`<h2>${MODE_NAME[mode]} ${puzzle.n} solved!</h2>
-      ${puzzle.theme ? `<p><b>${puzzle.title}.</b> ${puzzle.theme}</p>` : ''}
+      ${puzzle.theme ? `<p><b>${puzzle.title}${/[?!]$/.test(puzzle.title) ? '' : '.'}</b> ${puzzle.theme}</p>` : ''}
       <div class="stats"><div><b>${clock(time)}</b><span>Time</span></div><div><b>${checks}</b><span>Checks</span></div><div><b>${hints}</b><span>Hints</span></div></div>
       ${old === undefined ? '' : `<p class="best">${best ? 'A new best time for this one!' : `Best time for this one: ${clock(run.done[puzzle.n])}`}</p>`}
       ${next ? '' : `<p>That’s every ${MODE_NAME[mode]} puzzle solved. You can play any of them again from the settings.</p>`}
