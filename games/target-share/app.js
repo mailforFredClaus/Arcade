@@ -1,4 +1,4 @@
-import { registerOffline, store } from '../shared/arcade.js';
+import { registerOffline, store } from '../../shared/arcade.js';
 import { aggregate, sortPairs, byWeek } from './stats.js';
 import { teams, logo } from './teams.js';
 

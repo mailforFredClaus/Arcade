@@ -5,7 +5,7 @@ from pathlib import Path
 import nfl_data_py as nfl
 
 SEASON = 2026
-OUTPUT = Path(__file__).resolve().parents[2] / "target-share" / "season.json"
+OUTPUT = Path(__file__).resolve().parents[2] / "games" / "target-share" / "season.json"
 COLUMNS = [
     "game_id", "game_date", "week", "season_type", "posteam", "play_type",
     "pass_attempt", "two_point_attempt", "passer_player_id", "receiver_player_id",

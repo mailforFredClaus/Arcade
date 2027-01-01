@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
-import {aggregate, sortPairs, byWeek} from '../../target-share/stats.js';
-import {logo} from '../../target-share/teams.js';
+import {aggregate, sortPairs, byWeek} from '../../games/target-share/stats.js';
+import {logo} from '../../games/target-share/teams.js';
 
-const root = new URL('../../target-share/', import.meta.url);
+const root = new URL('../../games/target-share/', import.meta.url);
 const season = JSON.parse(readFileSync(new URL('season.json', root)));
 const fixture = {
   players: {q: {name: 'One'}, q2: {name: 'Two'}, a: {name: 'Same'}, b: {name: 'Same'}},

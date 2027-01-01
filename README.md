@@ -30,7 +30,7 @@ To publish a change: run `node tools/build-sw.mjs`, then commit and push to GitH
 
 ## NFL Target Share
 
-Open **NFL Target Share** from the Arcade home screen or visit [RouteIQ](target-share/). The app ranks quarterback and receiver pairs for the 2026 regular season. Pick a QB, receiver, team or week, select any column to sort, or open a pair for its weekly numbers. Bookmarks stay on the device. Export CSV saves all matching rows.
+Open **NFL Target Share** from the Arcade home screen or visit [RouteIQ](https://mailforfredclaus.github.io/Arcade/games/). The app ranks quarterback and receiver pairs for the 2026 regular season. Pick a QB, receiver, team or week, select any column to sort, or open a pair for its weekly numbers. Bookmarks stay on the device. Export CSV saves all matching rows.
 
 **Target share** divides a player's targets from one quarterback by that quarterback's total passes with an identified receiver. Incomplete and intercepted passes with a target count. Two-point tries, sacks, spikes, plays that did not count, and throws by non-QBs are excluded. Filtering to a week or team changes the denominator. A receiver filter keeps it intact. The default minimum of 100 QB targets helps keep one-off throws out of the top spots. Select **Any QB volume** for all pairs.
 
@@ -43,7 +43,7 @@ npm run test:target-share
 npm run build
 ```
 
-The importer writes `target-share/season.json`. Each weekly record contains week, team, passer and receiver GSIS IDs, targets, receptions, receiving yards and passing touchdowns. Rebuilding `sw.js` lets existing installations pick up the new data when the changes are published. Team logos and player photos come from ESPN. Additional headshots load online when filters change, with team logos as the offline fallback. Inter is distributed under the [SIL Open Font License](target-share/inter-license.txt).
+The importer writes `games/target-share/season.json`. Each weekly record contains week, team, passer and receiver GSIS IDs, targets, receptions, receiving yards and passing touchdowns. Rebuilding `sw.js` lets existing installations pick up the new data when the changes are published. Team logos and player photos come from ESPN. Additional headshots load online when filters change, with team logos as the offline fallback. Inter is distributed under the [SIL Open Font License](games/target-share/inter-license.txt).
 
 ## Ithaca
 
