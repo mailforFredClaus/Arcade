@@ -190,12 +190,31 @@ select:hover, input:hover, .paging button:enabled:hover, #resetFilters:hover { b
 .player { font-size: 18px; letter-spacing: -.03em; font-weight: 680; text-shadow: 0 1px 4px #0004; }
 .from { font-size: 13px; color: #ffffffcb; margin-top: 4px; font-weight: 450; }
 
-.board, dialog {
+.board, dialog, .trend {
   background: white;
   border-radius: 15px;
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
 }
+.trend { grid-column: span 2; padding: 19px 22px 35px; display: grid; gap: 17px; grid-template-rows: auto 1fr; }
+.trend > div { display: flex; align-items: center; justify-content: space-between; }
+.trend h2 { font-size: 16px; letter-spacing: -.03em; padding: 0; }
+.trend span { color: var(--muted); font-size: 13px; }
+.plot {
+  position: relative;
+  margin-left: 34px;
+  min-height: 66px;
+  border-block: 1px solid var(--line);
+  background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
+}
+.plot .scale { position: absolute; right: calc(100% + 8px); top: -7px; font-size: 11px; }
+.plot .scale + .scale { inset-block: auto -7px; }
+.plot button, .plot .gap { position: relative; height: 100%; flex: 1; display: flex; justify-content: center; align-items: flex-end; }
+.plot small { position: absolute; top: calc(100% + 6px); color: var(--muted); font-size: 11px; font-weight: 550; }
+.plot i { background: #92b6ff; width: min(64%, 26px); min-height: 3px; border-radius: 4px 4px 0 0; }
+.plot button:hover i, .plot button[aria-pressed=true] i { background: var(--blue); }
+.plot button:hover small, .plot button[aria-pressed=true] small { color: var(--blue); font-weight: 750; }
+.plot .gap, .plot .gap small { color: #9ba6b6; }
 .board { overflow: hidden; }
 .filters { display: grid; grid-template-columns: 1.75fr 1fr 1fr 1.18fr 183px 41px; gap: 12px; padding: 20px; }
 .search svg { color: #75849b; }
@@ -249,6 +268,7 @@ footer { justify-content: space-between; font-size: 12px; padding: 22px 0 34px; 
 #empty { text-align: center; padding: 48px 16px; border-bottom: 1px solid var(--line); }
 #empty p { margin: 8px auto 20px; color: var(--muted); }
 #empty button, #detail a { color: var(--blue); }
+#detail > a { display: inline-block; margin-top: 10px; font-weight: 600; }
 
 dialog { width: min(94%, 600px); max-width: none; max-height: 85dvh; color: var(--ink); padding: 0; box-shadow: 0 24px 120px #00133b40; }
 body:has(dialog[open]) { overflow: hidden; }
@@ -322,6 +342,13 @@ h2 { font-size: 23px; letter-spacing: -.04em; padding-right: 28px; }
     scroll-padding-inline: 3.5vw;
     scrollbar-width: none;
   }
+  #cards.pair { display: grid; width: 100%; margin-inline: 0; padding: 0; grid-template-columns: 100%; }
+  #cards.pair .card { width: 100%; }
+  .trend { grid-column: 1; padding: 13px 14px 30px; }
+  .trend h2 { font-size: 14px; }
+  .trend span { font-size: 12px; }
+  .plot { margin-left: 27px; }
+  .plot .scale, .plot small { font-size: 10px; }
   .card { flex: none; width: min(82vw, 344px); padding: 12px 18px 15px; scroll-snap-align: start; }
   .photo { right: 20%; height: 100%; }
   .card strong { font-size: 39px; margin: 5px 0 8px; }
@@ -409,6 +436,9 @@ h2 { font-size: 23px; letter-spacing: -.04em; padding-right: 28px; }
 }
 @media (max-width: 385px) {
   #coverage { letter-spacing: -.025em; gap: 4px; font-size: 3.08vw; }
+  .trend > div:first-child { flex-wrap: wrap; gap: 4px; }
+  .trend h2 { font-size: 13px; }
+  .trend span { font-size: 11px; }
   .actions select { padding-left: 33px; padding-right: 26px; background-position: right 7px center; }
   .actions svg { left: 9px; }
   .card { padding-inline: 12px; }

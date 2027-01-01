@@ -50,3 +50,14 @@ export function byWeek({weekly}, pair, team) {
   }
   return [...weeks.values()];
 }
+
+// A known season pair can have zero targets this week. Only omit the row
+// if the QB had no targeted throws, since the share would then be undefined.
+export function pairForWeek(pair, weeks, week) {
+  const line = weeks.find(w => w.week === week);
+  if (!line) return null;
+  return {
+    ...pair, ...line, team: line.club, teams: new Set([line.club]),
+    share: line.targets / line.total,
+  };
+}

@@ -30,9 +30,11 @@ To publish a change: run `node tools/build-sw.mjs`, then commit and push to GitH
 
 ## NFL Target Share
 
-Open **NFL Target Share** from the Arcade home screen or visit [RouteIQ](https://mailforfredclaus.github.io/Arcade/games/). The app ranks quarterback and receiver pairs for the 2026 regular season. Pick a QB, receiver, team or week, select any column to sort, or open a pair for its weekly numbers. Bookmarks stay on the device. Export CSV saves all matching rows.
+Open **NFL Target Share** from the Arcade home screen or visit [RouteIQ](https://mailforfredclaus.github.io/Arcade/games/target-share/). The app ranks quarterback and receiver pairs for the 2026 regular season. Pick either player to narrow the other list, or select a row to see the weekly numbers. Copy the leaderboard address to share your filters and sort order. Bookmarks stay on the device. Export CSV saves all matching rows.
 
 **Target share** divides a player's targets from one quarterback by that quarterback's total passes with an identified receiver. Incomplete and intercepted passes with a target count. Two-point tries, sacks, spikes, plays that did not count, and throws by non-QBs are excluded. Filtering to a week or team changes the denominator. A receiver filter keeps it intact. The default minimum of 100 QB targets helps keep one-off throws out of the top spots. Select **Any QB volume** for all pairs.
+
+Choosing a player or week removes the default cutoff. Any minimum you set yourself stays in effect until you reset the filters. With both players selected, tap a bar in the weekly chart to filter the rankings and CSV to that week. Tap it again for the full season. A short blue mark at 0% means the QB targeted only other receivers. A dash means the QB had no recorded targets that week.
 
 The app works from a local snapshot. Its date is the latest game date included and the last week can be partial. To refresh from [nflverse](https://github.com/nflverse/nflverse-data) using [nfl_data_py](https://github.com/nflverse/nfl_data_py), run these commands at the repo root in a Python 3.11 virtual environment. Only the import needs Python.
 
