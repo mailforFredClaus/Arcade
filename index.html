@@ -21,6 +21,9 @@
       padding: calc(var(--safe-top) + 26px) 18px calc(var(--safe-bottom) + 28px);
     }
     .hello { display: flex; align-items: center; gap: 14px; margin: 6px 4px 22px; }
+    .nfl { display: flex; align-items: center; gap: 5px; margin-left: auto; padding: 8px; border-radius: 14px; background: #ffffffba; text-decoration: none; color: var(--blue-2); font-weight: 800; font-size: 13px; }
+    .nfl::before { content: ""; flex: none; width: 27px; height: 24px; background: url(target-share/logo.svg) center / contain no-repeat; }
+    @media (max-width: 405px) { .hello { flex-wrap: wrap; } .nfl { margin: 0; } }
     .hello img { width: 58px; height: 58px; border-radius: 15px; box-shadow: 0 6px 16px rgba(59, 71, 196, .25); }
     h1 { margin: 0; font-size: 38px; font-weight: 900; letter-spacing: -.02em; line-height: 1; }
     .sub { margin: 4px 0 0; color: var(--muted); font-weight: 700; font-size: 15px; }
@@ -94,6 +97,7 @@
         <h1>Arcade</h1>
         <p class="sub">No ads. Plays offline.</p>
       </div>
+      <a class="nfl" href="target-share/">NFL Target Share</a>
     </div>
 
     <div class="games">
