@@ -28,13 +28,21 @@ Always play from the Home Screen icon: it keeps its own saved progress, separate
 
 To publish a change: run `node tools/build-sw.mjs`, then commit and push to GitHub. Phones pick up the new version the next time the arcade is opened with internet.
 
-## NFL Target Share
+## RouteIQ · NFL Target Share and Offense
 
 Open **NFL Target Share** from the Arcade home screen or visit [RouteIQ](https://mailforfredclaus.github.io/Arcade/games/target-share/). The app ranks quarterback and receiver pairs for the 2026 regular season. Pick either player to narrow the other list, or select a row to see the weekly numbers. Copy the leaderboard address to share your filters and sort order. Bookmarks stay on the device. Export CSV saves all matching rows.
 
 **Target share** divides a player's targets from one quarterback by that quarterback's total passes with an identified receiver. Incomplete and intercepted passes with a target count. Two-point tries, sacks, spikes, plays that did not count, and throws by non-QBs are excluded. Filtering to a week or team changes the denominator. A receiver filter keeps it intact. The default minimum of 100 QB targets helps keep one-off throws out of the top spots. Select **Any QB volume** for all pairs.
 
 Choosing a player or week removes the default cutoff. Any minimum you set yourself stays in effect until you reset the filters. With both players selected, tap a bar in the weekly chart to filter the rankings and CSV to that week. Tap it again for the full season. A short blue mark at 0% means the QB targeted only other receivers. A dash means the QB had no recorded targets that week.
+
+[Offense](https://mailforfredclaus.github.io/Arcade/games/target-share/?view=offense) shows dropbacks, designed runs, scrambles, sacks, target depth, receiving positions and run directions. Choose a situational row to narrow the sample. Down, yards to go, quarter, score, field position, week and opponent carry across views. Each view can export its results to CSV.
+
+**Player opportunities** count targets plus carries per 100 offensive plays. In league view, each player’s denominator is the filtered play count for their team. Traded players appear separately for each team. Scrambles count as carries for usage and as dropbacks for play calling. Team targets include trick plays by other passers. The Targets view uses actual throws by rostered QBs.
+
+**QB coverage** distinguishes team context from a recorded passer. QB drives includes games with one QB playing 100% of offensive snaps plus drives where only one QB threw, took a sack or ran. This estimates the QB on unmarked handoffs. Mixed and unidentified drives outside full-snap games are excluded from QB samples. Full-snap games uses only confirmed games from the nflverse snap-count release, which can lag the play-by-play. All games in team views includes unattributed plays. Kneels, spikes, two-point tries and nullified plays are excluded.
+
+[Compare](https://mailforfredclaus.github.io/Arcade/games/target-share/?view=compare) places two QBs alongside NFL rates under the same situation filters. The NFL baseline pools eligible plays across teams. Top-three and red zone target concentration use each QB’s share weighted by target count. Percentiles require 25 plays per QB and at least two qualifying values. A high percentile indicates a larger value, including for sacks.
 
 The app works from a local snapshot. Its date is the latest game date included and the last week can be partial. To refresh from [nflverse](https://github.com/nflverse/nflverse-data) using [nfl_data_py](https://github.com/nflverse/nfl_data_py), run these commands at the repo root in a Python 3.11 virtual environment. Only the import needs Python.
 
@@ -45,7 +53,7 @@ npm run test:target-share
 npm run build
 ```
 
-The importer writes `games/target-share/season.json`. Each weekly record contains week, team, passer and receiver GSIS IDs, targets, receptions, receiving yards and passing touchdowns. Rebuilding `sw.js` lets existing installations pick up the new data when the changes are published. Team logos and player photos come from ESPN. Additional headshots load online when filters change, with team logos as the offline fallback. Inter is distributed under the [SIL Open Font License](games/target-share/inter-license.txt).
+The importer writes `games/target-share/season.json`. Each weekly record contains week, team, passer and receiver GSIS IDs, targets, receptions, receiving yards and passing touchdowns. The offense section stores individual plays indexed by team game and player ID. Its column layout is defined in `import_season.py` and decoded by `offense.js`. Rebuilding `sw.js` lets existing installations pick up the new data when the changes are published. Team logos and player photos come from ESPN. Additional headshots load online when filters change, with team logos as the offline fallback. Inter is distributed under the [SIL Open Font License](games/target-share/inter-license.txt).
 
 ## Ithaca
 
