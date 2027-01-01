@@ -1,5 +1,5 @@
 import { registerOffline, store } from '../../shared/arcade.js';
-import { aggregate, sortPairs, byWeek } from './stats.js';
+import { aggregate, sortPairs, byWeek, pairForWeek } from './stats.js';
 import { teams, logo } from './teams.js';
 
 const $ = id => document.getElementById(id);
@@ -15,11 +15,11 @@ const saved = new Set(store.get('target-share:2026', []));
 const dialog = document.querySelector('dialog');
 const board = document.querySelector('.board');
 const table = $('results');
-let season, pool, rows, savedOnly = false, page = 0, sort = 'share', descending = true;
+let season, seasonPairs, pool, rows, savedOnly = false, page = 0, sort = 'share', descending = true;
+let minimumOverride = '', selectedPair, pairWeeks;
 
-function playerOptions(field, pairs) {
+function playerOptions(field, pairs, current) {
   const select = $(field);
-  const current = select.value;
   const ids = [...new Set(pairs.map(row => row[field]))];
   select.length = 1;
   const name = id => season.players[id].name;
@@ -29,16 +29,44 @@ function playerOptions(field, pairs) {
   if (ids.includes(current)) select.value = current;
 }
 
-function refreshPool() {
-  pool = aggregate(season, $('team').value, Number($('week').value));
-  playerOptions('qb', pool);
-  refreshReceivers();
+// Populate both selectors from the full season so changing weeks never
+// silently switches players. Either end of the connection can be chosen first.
+function refreshPlayers(qb = $('qb').value, receiver = $('receiver').value) {
+  if (!seasonPairs.some(r => r.qb === qb)) qb = '';
+  playerOptions('receiver', seasonPairs.filter(r => !qb || r.qb === qb), receiver);
+  receiver = $('receiver').value;
+  playerOptions('qb', seasonPairs.filter(r => !receiver || r.receiver === receiver), qb);
+  selectedPair = seasonPairs.find(r => r.qb === qb && r.receiver === receiver);
+  pairWeeks = selectedPair ? byWeek(season, selectedPair, $('team').value) : [];
+  refreshPool();
 }
 
-function refreshReceivers() {
-  const qb = $('qb').value;
-  playerOptions('receiver', pool.filter(row => !qb || row.qb === qb));
+function refreshPool() {
+  const week = Number($('week').value);
+  const focused = savedOnly || week || $('qb').value || $('receiver').value;
+  $('minimum').value = minimumOverride || (focused ? '1' : '100');
+  if (week && selectedPair) {
+    const row = pairForWeek(selectedPair, pairWeeks, week);
+    pool = row ? [row] : [];
+  } else {
+    pool = week ? aggregate(season, $('team').value, week) : seasonPairs;
+  }
   filter();
+}
+
+function updateLink() {
+  const url = new URL(location.href);
+  url.search = '';
+  if (!savedOnly) {
+    for (const field of ['team', 'qb', 'receiver', 'week', 'query']) {
+      const value = $(field).value;
+      if (value && !(field === 'week' && value === '0')) url.searchParams.set(field, value);
+    }
+    if (minimumOverride) url.searchParams.set('minimum', minimumOverride);
+    if (sort !== 'share') url.searchParams.set('sort', sort);
+    if (!descending) url.searchParams.set('asc', '1');
+  }
+  if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
 function filter() {
@@ -52,7 +80,31 @@ function filter() {
   // The highlights always show the highest shares, even when the table is sorted by volume.
   const highlights = sortPairs(rows).slice(0, 3);
   $('cards').innerHTML = savedOnly ? '' : highlights.map(card).join('');
+  renderTrend();
   order();
+}
+
+function renderTrend() {
+  const cards = $('cards');
+  const show = Boolean(selectedPair && rows.length && !savedOnly);
+  cards.classList.toggle('pair', show);
+  if (!show) return;
+  const ceiling = Math.ceil(Math.max(...pairWeeks.map(w => w.targets / w.total)) * 10) / 10;
+  const bars = [...$('week').options].slice(1).map(option => {
+    const week = Number(option.value);
+    const w = pairWeeks.find(line => line.week === week);
+    if (!w) return `<span class="gap" title="Week ${week} · No targeted passes">–<small>${week}</small></span>`;
+    const summary = `Week ${week} · ${w.targets} of ${w.total} targets · ${pct(w.targets / w.total)}`;
+    const height = (w.targets / w.total) / ceiling * 100;
+    return `<button data-week="${week}" aria-pressed="${option.selected}" title="${summary}" aria-label="${summary}">
+      <i style="height:${height}%"></i><small>${week}</small></button>`;
+  });
+  const row = rows[0];
+  const period = $('week').value === '0' ? 'Season' : 'Week ' + $('week').value;
+  cards.insertAdjacentHTML('beforeend', `<section class="trend" aria-label="Weekly target share">
+    <div><h2>Weekly target share</h2><span>${period} · ${row.targets} of ${row.total} targets</span></div>
+    <div class="plot"><span class="scale">${Math.round(ceiling * 100)}%</span><span class="scale">0%</span>${bars.join('')}</div>
+  </section>`);
 }
 
 function card(row) {
@@ -73,6 +125,7 @@ function card(row) {
 }
 
 function order() {
+  updateLink();
   sortPairs(rows, sort, descending);
   table.dataset.metric = ['catches', 'yards', 'td'].includes(sort) ? sort : 'targets';
   $('sort').value = sort;
@@ -106,16 +159,25 @@ function line(row, index) {
   </tr>`;
 }
 
+function emptyMessage() {
+  if (savedOnly && !saved.size) {
+    return '<h3>No saved pairs yet</h3><p>Use the bookmark beside a pair on the leaderboard to save it here.</p><button id="browse">View leaderboard</button>';
+  }
+  const qb = $('qb').value;
+  if ($('week').value !== '0' && !pool.some(r => !qb || r.qb === qb)) {
+    return `<h3>No targeted passes in Week ${$('week').value}</h3><p>There’s no target share to calculate for this selection.</p><button id="allWeeks">Show all weeks</button>`;
+  }
+  return '<h3>No matching pairs</h3><p>Try a lower QB target minimum or clear your filters.</p><button id="clear">Clear filters</button>';
+}
+
 function render(nextPage) {
   page = Math.max(0, Math.min(nextPage, Math.ceil(rows.length / pageSize) - 1));
   const start = page * pageSize;
   const end = Math.min(start + pageSize, rows.length);
   table.tBodies[0].innerHTML = rows.slice(start, end).map((row, i) => line(row, start + i)).join('');
   $('empty').hidden = rows.length > 0;
-  $('empty').innerHTML = savedOnly && !saved.size
-    ? '<h3>No saved pairs yet</h3><p>Use the bookmark beside a pair on the leaderboard to save it here.</p><button id="browse">View leaderboard</button>'
-    : '<h3>No matching pairs</h3><p>Try a lower QB target minimum or clear your filters.</p><button id="clear">Clear filters</button>';
-  $('count').textContent = rows.length ? `${start + 1}–${end} of ${rows.length} pairs` : '0 pairs';
+  if (!rows.length) $('empty').innerHTML = emptyMessage();
+  $('count').textContent = rows.length === 1 ? '1 pair' : rows.length ? `${start + 1}–${end} of ${rows.length} pairs` : '0 pairs';
   $('export').disabled = !rows.length;
   $('page').textContent = `Page ${page + 1} of ${Math.ceil(rows.length / pageSize)}`;
   $('page').parentElement.hidden = rows.length <= pageSize;
@@ -124,13 +186,19 @@ function render(nextPage) {
   $('savedCount').textContent = saved.size || '';
 }
 
-function reset() {
-  $('query').value = $('team').value = $('qb').value = $('receiver').value = '';
-  $('week').value = '0';
-  $('minimum').value = savedOnly ? '1' : '100';
-  sort = 'share';
-  descending = true;
-  refreshPool();
+function reset(params = new URLSearchParams()) {
+  const option = (field, fallback) => {
+    const value = params.get(field);
+    return [...$(field).options].some(o => o.value === value) ? value : fallback;
+  };
+  $('query').value = params.get('query') || '';
+  $('team').value = option('team', '');
+  $('week').value = option('week', '0');
+  minimumOverride = option('minimum', '');
+  sort = option('sort', 'share');
+  descending = params.get('asc') !== '1';
+  seasonPairs = aggregate(season, $('team').value);
+  refreshPlayers(params.get('qb') || '', params.get('receiver') || '');
 }
 
 function tab(showSaved) {
@@ -143,10 +211,13 @@ function tab(showSaved) {
 
 function showPair(row) {
   const weekly = byWeek(season, row, $('team').value);
+  const link = new URLSearchParams({qb: row.qb, receiver: row.receiver});
+  if ($('team').value) link.set('team', $('team').value);
   $('detail').innerHTML = `
     <h2 id="dialogTitle">${escape(row.passer)} → ${escape(row.name)}</h2>
     <p>${$('week').value === '0' ? 'All weeks' : 'Week ' + $('week').value} · ${row.targets} of ${row.total} targets · <b>${pct(row.share)}</b> ${bookmark(row)}<br>
       ${row.catches} receptions · ${row.yards} yards · ${row.td} TD</p>
+    <a href="?${link}">View this pair across all weeks →</a>
     <h3>2026 weekly breakdown</h3>
     <table><thead><tr><th>Week</th><th>Team</th><th>Targets</th><th>Share</th><th>Rec</th><th>Yds</th><th>TD</th></tr></thead>
     <tbody>${weekly.map(w => `<tr class="${w.week === Number($('week').value) ? 'selected' : ''}">
@@ -182,23 +253,32 @@ function init() {
     return `<th data-sort="${key}"><button>${label}${icon('both')}</button></th>`;
   });
   table.tHead.rows[0].innerHTML = '<th>#</th>' + headers.join('') + '<th aria-label="Save"></th>';
-  $('week').onchange = () => {
-    $('minimum').value = savedOnly || $('qb').value || Number($('week').value) ? '1' : '100';
-    refreshPool();
+  $('week').onchange = refreshPool;
+  $('team').onchange = () => {
+    seasonPairs = aggregate(season, $('team').value);
+    refreshPlayers();
   };
-  $('team').onchange = refreshPool;
-  $('qb').onchange = () => {
-    if ($('qb').value) $('minimum').value = '1';
-    refreshReceivers();
+  $('qb').onchange = $('receiver').onchange = () => refreshPlayers();
+  $('minimum').onchange = () => {
+    minimumOverride = $('minimum').value;
+    filter();
   };
-  $('receiver').onchange = $('minimum').onchange = $('query').oninput = filter;
-  $('resetFilters').onclick = reset;
+  $('query').oninput = filter;
+  $('resetFilters').onclick = () => reset();
   $('leaders').onclick = () => tab(false);
   $('saved').onclick = () => tab(true);
   $('export').onclick = exportCSV;
   $('cards').addEventListener('error', e => {
     if (e.target.matches('.photo')) e.target.remove();
   }, true);
+  $('cards').onclick = e => {
+    const bar = e.target.closest('[data-week]');
+    if (!bar) return;
+    const week = bar.dataset.week;
+    $('week').value = $('week').value === week ? '0' : week;
+    refreshPool();
+    $('cards').querySelector(`[data-week="${week}"]`)?.focus({preventScroll: true});
+  };
   for (const id of ['prev', 'next']) $(id).onclick = () => {
     render(page + (id === 'prev' ? -1 : 1));
     board.scrollIntoView();
@@ -219,6 +299,10 @@ function init() {
     }
   };
   document.addEventListener('click', e => {
+    if (e.target.id === 'allWeeks') {
+      $('week').value = '0';
+      refreshPool();
+    }
     if (e.target.id === 'clear') reset();
     if (e.target.id === 'browse') tab(false);
     const button = e.target.closest('[data-save]');
@@ -237,7 +321,7 @@ function init() {
     if (id) showPair(rows.find(r => r.id === id));
   });
   board.hidden = false;
-  refreshPool();
+  reset(new URLSearchParams(location.search));
 }
 
 $('how').onclick = () => {

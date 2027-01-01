@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync} from 'node:fs';
-import {aggregate, sortPairs, byWeek} from '../../games/target-share/stats.js';
+import {aggregate, sortPairs, byWeek, pairForWeek} from '../../games/target-share/stats.js';
 import {logo} from '../../games/target-share/teams.js';
 
 const root = new URL('../../games/target-share/', import.meta.url);
@@ -27,6 +27,22 @@ test('groups by IDs and uses all targets of the selected QB as denominator', () 
   assert.equal(aggregate(fixture, 'SEA', 2).length, 0);
   assert.deepEqual(byWeek(fixture, a, '').map(w => [w.targets, w.total]), [[2, 5], [0, 5]]);
   assert.equal(byWeek(fixture, a, 'SEA').length, 1);
+});
+
+test('a selected pair distinguishes zero share from no QB targets', () => {
+  const pair = aggregate(fixture).find(r => r.id === 'q/a');
+  const weeks = byWeek(fixture, pair, '');
+  const active = pairForWeek(pair, weeks, 1);
+  assert.equal(active.share, 2 / 5);
+  assert.equal(active.team, 'SEA');
+  assert.deepEqual([...active.teams], ['SEA']);
+  const zero = pairForWeek(pair, weeks, 2);
+  assert.equal(zero.id, pair.id);
+  assert.equal(zero.team, 'LV');
+  assert.equal(zero.total, 5);
+  for (const key of ['share', 'targets', 'catches', 'yards', 'td']) assert.equal(zero[key], 0);
+  assert.equal(pairForWeek(pair, weeks, 3), null);
+  assert.equal(pairForWeek(pair, byWeek(fixture, pair, 'SEA'), 2), null);
 });
 
 test('sorts shares by unrounded ratio, using target count to break ties', () => {
