@@ -1,5 +1,5 @@
 // Checks First Chair without a screen: every resort loads and makes sense, and
-// the practice skier races every trail that can be raced.
+// the practice skier races every trail that can be raced and does a day's work.
 //
 //   node tools/test-first-chair.mjs              the four at the front of the queue
 //   node tools/test-first-chair.mjs all          every resort (a few minutes)
@@ -14,9 +14,11 @@ import { Mountain } from '../games/first-chair/js/mountain.js';
 import { goalsFor, sayGoal, didGoal } from '../games/first-chair/js/goals.js';
 import { Tape, between, direct, shoot } from '../games/first-chair/js/cinema.js';
 import { Run, blank, makeCourse, pilot, trial, medals, raceable } from '../games/first-chair/js/engine.js';
+import { KINDS, Task, offers, dice } from '../games/first-chair/js/jobs.js';
+import { SKIS, RANKS, rankOf, upTo, dayFor, streakPay, sayTime, lightAt, OPEN, SHUT } from '../games/first-chair/js/season.js';
 import { RESORTS } from '../games/first-chair/resorts/index.js';
 
-const PI2 = Math.PI / 2;
+const PI2 = Math.PI / 2, WORK = 'work';
 
 const load = (id) => new Mountain(unpack(inflateRawSync(readFileSync(new URL(`../games/first-chair/resorts/${id}.bin`, import.meta.url)))));
 
@@ -65,6 +67,14 @@ function check(id) {
     need(!tell({ type: 'tick' }) && !tell({ type: 'trick', name: 'Backflip' }), `${g.id} done by doing nothing`);
     const done = { steep: () => tell({ type: 'skied', t: on }) && !tell({ type: 'skied', t: on }, { fell: 1 }), trees: () => tell({ type: 'skied', t: on }), win: () => tell({ type: 'finish' }) && !tell({ type: 'finish' }, { rank: 2 }), cork: () => tell(flip) && !didGoal(g, flip, { ...base, on: { name: '?' } }, {}), rails: () => !tell(slide) && tell(slide), turns: () => tell({ type: 'carve', links: 10 }) && !tell({ type: 'carve', links: 9 }), speed: () => tell({ type: 'tick' }, { speed: 25 }), lift: () => tell({ type: 'rode', name: g.lift }), crowd: () => tell({ type: 'fell', fall: { crowd: g.lift, marks: '6.5' } }) && !tell({ type: 'fell', fall: { crowd: g.lift, marks: '5.5' } }), fire: () => !tell({ type: 'fire' }, { t: 4, fire: 9 }) && tell({ type: 'tick' }, { t: 25, fire: 2 }) && !tell({ type: 'tick' }, { t: 25 }), score: () => tell({ type: 'tick' }, { score: 15000 }) }[g.id]();
     need(done, `${g.id} doesn't tick off when it's done`);
+  }
+
+  // Every chair has work at the top of it, three different kinds, all of them
+  // on a line you can ski, and worded properly.
+  for (let i = 0; i < m.lines.length; i += Math.ceil(m.lines.length / 6)) {
+    const l = m.lines[i], jobs = offers(m, l, { rnd: dice(l.id + 1), rank: 9 });
+    need(jobs.length >= 3 && new Set(jobs.map((j) => j.kind)).size === jobs.length, `${jobs.length} jobs off ${l.name}`);
+    for (const j of jobs) need(KINDS[j.kind] && j.pay > 0 && j.pay % 5 === 0 && j.line.p.length > 8 && !/undefined|NaN/.test(j.say + j.name + j.who), `a job off ${l.name} makes no sense: ${j.say}`);
   }
 
   let n = 0, falls = 0, missed = 0, gates = 0, slow = 0;
@@ -266,14 +276,66 @@ function moves() {
   return bad;
 }
 
-if (!isMainThread) { parentPort.on('message', (id) => parentPort.postMessage(check(id))); } else {
+// A day's work, done twice: once properly, and once by somebody who's no use at it.
+// Copper has all of it.
+function work() {
+  const m = load('copper'), bad = [], won = {}, lost = {};
+  const go = (j, good) => {
+    const t = new Task(m, j), p = j.line.p, r = new Run(m, { x: p[0][0], z: p[0][1], face: Math.atan2(p[3][0] - p[0][0], p[3][1] - p[0][1]), task: t, seed: j.seed }), c = blank();
+    r.rails = false;
+    while (!t.done && r.t < 400) {
+      Object.assign(c, blank());
+      if (good) {
+        pilot(r, c, j.kind === 'slide' || j.kind === 'radar' ? 1 : .85);
+        const most = { kids: 12.5, patrol: t.sled ? 16 : 40 }[j.kind], hurt = t.hurt && !t.hurt.aboard && t.hurt, shot = t.shots?.find((s) => !s.state);
+        if (most && r.speed > most) { c.brake = Math.min(1, (r.speed - most) / 4); c.tuck = 0; }
+        const to = (x, z) => { const o = Math.atan2(x - r.x, z - r.z) - r.h; c.steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(o), Math.cos(o)) * 2.5)); };
+        if (hurt) { const d = Math.hypot(hurt.x - r.x, hurt.z - r.z); if (d < 60) { to(hurt.x, hurt.z); c.tuck = 0; if (r.speed > d * .5 || d < 12) c.brake = 1; } }
+        if (shot) { const k = shot.k, u = (r.x - k.x) * k.sx + (r.z - k.z) * k.sz; if (u > -45 && u < 0) to(k.x + k.sx * Math.min(4, u + 14), k.z + k.sz * Math.min(4, u + 14)); }
+        if (j.kind === 'tricks' && r.t > 5 && t.pts < j.aim) r.trick('Practice', 300);
+      } else if (j.kind === 'slide') c.brake = 1;
+      else {
+        pilot(r, c, j.kind === 'kids' ? 1 : .5);
+        if (j.kind === 'radar' && r.speed > 7) { c.brake = 1; c.tuck = 0; }
+        if ((j.kind === 'cocoa' || t.sled) && r.down <= 0 && r.t > (r.again || 4)) { r.again = r.t + 9; r.crash('Practice'); }
+      }
+      r.step(c); r.events.length = 0;
+    }
+    if (!t.done) bad.push(`${j.name} on ${j.line.t.name} never ends`);
+    else if (t.stars) won[j.kind] = 1; else lost[j.kind] = 1;
+    if (t.done && !t.why) bad.push(`${j.name} doesn't say why`);
+  };
+  const kinds = Object.keys(KINDS).filter((k) => k !== 'race');
+  for (const l of m.lines) if (kinds.some((k) => !won[k] || !lost[k])) for (const j of offers(m, l, { rnd: dice(l.id + 5), rank: 9, n: 8 })) if (kinds.includes(j.kind)) { if (!won[j.kind]) go(j, true); if (!lost[j.kind]) go(j, false); }
+  for (const k of kinds) { if (!won[k]) bad.push(`${k} can't be won`); if (!lost[k]) bad.push(`${k} can't be lost`); }
+
+  // Rentals ski exactly as skis did before there was a shop, and no other pair does.
+  const t = [...m.named.values()].filter((q) => raceable(q.main)).sort((a, b) => b.main.long - a.main.long)[0].main, ends = SKIS.map((s) => {
+    const r = new Run(m, { x: t.p[0][0], z: t.p[0][1], face: Math.atan2(t.p[2][0] - t.p[0][0], t.p[2][1] - t.p[0][1]), skis: s.id === 'rentals' ? undefined : s, seed: 3 }), c = blank();
+    for (let i = 0; i < 1500; i++) { c.steer = Math.sin(i / 130) * .8; r.step(c); }
+    return `${r.x.toFixed(3)} ${r.z.toFixed(3)}`;
+  });
+  if (new Set(ends).size !== SKIS.length) bad.push('two pairs of skis ski the same');
+  const r = new Run(m, { x: t.p[0][0], z: t.p[0][1], face: Math.atan2(t.p[2][0] - t.p[0][0], t.p[2][1] - t.p[0][1]), skis: SKIS[0], seed: 3 }), c = blank();
+  for (let i = 0; i < 1500; i++) { c.steer = Math.sin(i / 130) * .8; r.step(c); }
+  if (`${r.x.toFixed(3)} ${r.z.toFixed(3)}` !== ends[0]) bad.push('rentals aren\'t ordinary skis');
+
+  // Ranks go up, days come round, and the sun goes over.
+  if (RANKS.some(([c], i) => rankOf(c) !== i || (i && rankOf(c - 1) !== i - 1)) || [0, 600, 1e6].some((v) => !(upTo(v) >= 0 && upTo(v) <= 1))) bad.push('ranks are muddled');
+  let last = null; const seen = new Set(); for (let n = 1; n < 60; n++) { const d = dayFor(dice(n), RANKS.length - 1, null, last); if (!d || d.id === last || !KINDS[d.kind]) bad.push(`day ${n} is a "${d?.id}"`); last = d.id; seen.add(d.id); }
+  if (seen.size < 4) bad.push('every day is the same');
+  if (sayTime(OPEN) !== '9:00' || sayTime(SHUT) !== '4:00' || lightAt(OPEN) === lightAt(SHUT) || !(streakPay(3) > streakPay(1))) bad.push('the clock is wrong');
+  return bad;
+}
+
+if (!isMainThread) { parentPort.on('message', (id) => parentPort.postMessage(id === WORK ? { bad: work(), line: 'a day\'s work' } : check(id))); } else {
   const args = process.argv.slice(2), ids = args[0] === 'all' ? RESORTS.map((r) => r.id) : args.length ? args : ['gore', 'abasin', 'copper', 'eldora'];
   let wrong = 0;
   const m = moves();
   console.log(m.length ? `moves: ${m.join('; ')}` : 'moves ok');
   wrong += m.length;
-  const queue = [...ids];
-  await Promise.all(Array.from({ length: Math.min(ids.length, Math.max(1, cpus().length - 1)) }, () => new Promise((done, fail) => {
+  const queue = [WORK, ...ids];
+  await Promise.all(Array.from({ length: Math.min(queue.length, Math.max(1, cpus().length - 1)) }, () => new Promise((done, fail) => {
     const w = new Worker(new URL(import.meta.url)), next = () => { const id = queue.shift(); if (id) w.postMessage(id); else { w.terminate(); done(); } };
     w.on('message', (r) => { console.log(r.line); for (const b of r.bad) console.log(`    WRONG: ${b}`); wrong += r.bad.length; next(); });
     w.on('error', fail);

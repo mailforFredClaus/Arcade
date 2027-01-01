@@ -121,6 +121,9 @@ export class Mountain {
     return ((S[k] * (1 - a) + S[k + 4] * a) * (1 - b) + (S[k + w] * (1 - a) + S[k + w + 4] * a) * b) / 255;
   }
 
+  // How soft it is to ski on, 0..1: new snow lies over the groomed runs too.
+  soft(x, z) { return 1 - this.surface(x, z, 0) * (1 - (this.fresh || 0)); }
+
   bumps(x, z) {
     const m = this.surface(x, z, 3), g = this.surface(x, z, 0);
     return m * .34 * Math.sin((x + z * .35) * .66) * Math.sin((z - x * .35) * .66)
@@ -493,16 +496,19 @@ export class Mountain {
 
   // ---- the longest way down ----
 
-  // Follows the trails from the top of the mountain to the bottom of a lift,
-  // losing as much height as it can without changing trail too often.
-  topToBottom() {
-    const N = [], at = new Map();
+  // Every other point of every trail, each knowing the best way on down from it
+  // and how much height there is still to lose.
+  net() {
+    if (this.flow) return this.flow;
+    const N = [], at = new Map(), of = new Map();
     for (const t of this.trails) for (let i = 0; i < t.p.length; i += 2) {
       const n = { t, i, x: t.p[i][0], z: t.p[i][1], y: t.h[i], best: -1e9, from: null };
       const k = key(n.x, n.z);
       if (!at.has(k)) at.set(k, []);
       at.get(k).push(n);
       N.push(n);
+      if (!of.has(t)) of.set(t, []);
+      of.get(t).push(n);
     }
     // On a mountain of several resorts a run can stop in the open, a traverse
     // away from the next.
@@ -525,6 +531,13 @@ export class Mountain {
         if (o.t !== n.t && d < 900 && n.y - o.y > d * .1 && n.y - o.y + o.best - 12 - d * .1 > n.best && open(n, o)) tryIt(o, 12 + d * .1);
       }
     }
+    return (this.flow = { N, of });
+  }
+
+  // Follows the trails from the top of the mountain to the bottom of a lift,
+  // losing as much height as it can without changing trail too often.
+  topToBottom() {
+    const { N } = this.net();
     let top = N[0];
     for (const n of N) if (n.best > top.best) top = n;
     const p = [], names = [];

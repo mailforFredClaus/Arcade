@@ -19,6 +19,8 @@ import { STATES, PINS } from './usa.js';
 import { goalsFor, sayGoal, didGoal } from './goals.js';
 import { Tape, between, direct, shoot, recorder } from './cinema.js';
 import { conditions, skyOf, timeOf, sayWeather } from './weather.js';
+import { Day } from './day.js';
+import { SKIS } from './season.js';
 import { rush, press, tick, pat, hush, music, thud, crack, voice, slideOn, heat } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -76,6 +78,7 @@ const show = (name) => {
 
 const ui = cards({
   resume: () => resume(), again: () => { ui.close(); again(); }, map: () => { ui.close(); toMap(); }, back: () => { ui.close(); toHome(); },
+  tomorrow: () => { ui.close(); day.start(sky && S.opt.sky === 'live' ? skyOf(sky) : null); }, shop: () => { day.shop(); atTop(); }, ski: (el) => day.buy(el.dataset.id), gear: (el) => day.buyGear(el.dataset.id), shopped: () => { ui.close(); if (!run && !lift && screen !== 'home') { if (screen !== 'map') toMap(true); else panel(); } refresh(); }, bed: () => { ui.close(); paused = false; day.close(); },
   relift: () => { ui.close(); const l = nearLift(); if (l) ride(l); else toMap(); },
   look: (el) => { S.look = el.dataset.id; save(); looks(); }, credits: () => { credits(); atTop(); }, settings: () => { options(); atTop(); }, moves: () => { movesCard(); atTop(); }, on: () => { ui.close(); paused = false; run.course = null; },
   mini: () => { S.opt.mini = S.opt.mini === false; save(); options(); }, units: () => { S.opt.metric = !S.opt.metric; save(); options(); refresh(); }, music: () => { S.opt.music = !S.opt.music; save(); options(); tune(); },
@@ -84,6 +87,11 @@ const ui = cards({
 const atTop = () => { $('card').scrollTop = 0; };
 const tune = () => music(S.opt.music && settings.sound && (screen === 'ride' || screen === 'lift') && !paused);
 const refresh = () => { if (screen === 'home') home(); if (screen === 'map') { panel(); } };
+
+const day = new Day({
+  S, save, stage, ui, call, notice, flash, feet, miles, pace, us, esc, mark, mine, ride, nearLift, offLift, work, get here() { return here; }, get mtn() { return mtn; }, rival: (i) => RIVALS[i].name, paused: () => paused && !!run,
+  get sinceLift() { return run ? run.t : 0; }, shake: (k) => { shake = Math.max(shake, k); }, cut: () => { cam = null; prev = null; track.last = null; }, refit: () => { if (run) run.skis = day.skis; }, stop: () => { run = null; paused = true; hush(); tune(); },
+});
 
 // ---- the country --------------------------------------------------------------------------
 
@@ -192,8 +200,9 @@ function home() {
     <div class="facts"><div><b>${feet(r.top)}</b><span>summit</span></div><div><b>${feet(r.top - r.low)}</b><span>vertical</span></div><div><b>${r.lifts}</b><span>lifts</span></div>
     <div><b>${r.trails}</b><span>named trails</span></div><div><b>${us() ? Math.round(r.km * .621) : r.km}</b><span>${us() ? 'miles' : 'km'} of trail</span></div><div><b>${my.trails.length}</b><span>you've skied</span></div></div>
     <div class="mix">${r.mix.map((v, i) => `<i class="b${i}" style="flex:${v}"></i>`).join('')}</div><div class="mix-key">${r.mix.map((v, i) => `<span>${mark(i)} ${Math.round(v / n * 100)}%</span>`).join('')}</div>
-    ${stampRow(r)}<div class="done-here"><i><i style="width:${(my.goals || []).length * 10}%"></i></i>${(my.goals || []).length} of 10 things to do here</div><button class="go" id="enter">Ski ${esc(r.name)}</button><button class="been ${been ? 'on' : ''}" id="been">${been ? '♥ I\'ve skied here for real' : '♡ I\'ve skied here for real'}</button>`;
+    ${stampRow(r)}<div class="done-here"><i><i style="width:${(my.goals || []).length * 10}%"></i></i>${(my.goals || []).length} of 10 things to do here</div>${day.line()}<div class="starts"><button class="go" id="dayGo">${day.on ? `Back to day ${S.day.n}` : 'Start a ski day'}</button><button class="go plain" id="enter">Free ski</button></div><button class="been ${been ? 'on' : ''}" id="been">${been ? '♥ I\'ve skied here for real' : '♡ I\'ve skied here for real'}</button>`;
   $('enter').onclick = () => { sfx('tap'); enter(r); };
+  $('dayGo').onclick = () => { sfx('tap'); enter(r, true); };
   $('been').onclick = () => { sfx('tap'); S.been = been ? S.been.filter((x) => x !== r.id) : [...S.been, r.id]; save(); home(); };
   $('strip').innerHTML = order().map((o) => `<button data-id="${o.id}" style="--pic:url(pictures/${o.id}.webp)" class="${S.been.includes(o.id) ? 'mine' : ''} ${o === r ? 'on' : ''}"><b>${esc(o.name)}</b><span>${o.state} · ${seen(o.id).trails.length} of ${o.trails}</span></button>`).join('');
   drawCountry();
@@ -208,7 +217,7 @@ function toHome() {
   show('home'); tune(); home();
 }
 
-async function enter(r) {
+async function enter(r, work = false) {
   if (busy) return;
   busy = true;
   here = r; S.last = r.id; save();
@@ -227,7 +236,7 @@ async function enter(r) {
     }
     sky = await Promise.race([report(r), new Promise((f) => setTimeout(() => f(null), 1200))]);
     light();
-    toMap(true);
+    if (work && !day.on) day.start(sky && S.opt.sky === 'live' ? skyOf(sky) : null); else if (work) { toMap(true); day.onward(); } else toMap(true);
   } catch (e) {
     console.error(e);
     toast(`${r.name} wouldn't open. Check the connection and try again.`, 3500);
@@ -240,11 +249,15 @@ const SKIES = ['live', 'clear', 'cloudy', 'snow'], TIMES = ['live', 'morning', '
 const SAY = { live: 'Live', clear: 'Clear', cloudy: 'Cloudy', snow: 'Snowing', morning: 'Morning', noon: 'Midday', sunset: 'Sunset', night: 'Night' };
 let weather = 'clear';
 function light() {
+  mtn.fresh = day.on ? day.kind.fresh || 0 : 0;
+  // On a ski day the sun goes round with the clock.
+  if (day.on) { weather = day.kind.sky; stage.setLight(day.lightNow(), weather); } else {
   weather = S.opt.sky === 'live' ? skyOf(sky) : S.opt.sky;
   stage.setLight(S.opt.time === 'live' ? timeOf(sky) : S.opt.time, weather);
+  }
   $('skyBtn').textContent = `Sky: ${SAY[S.opt.sky]}`;
   $('timeBtn').textContent = `Time: ${SAY[S.opt.time]}`;
-  $('mapSky').textContent = sky ? sayWeather(sky, us()) : `${here.town}, ${here.state}`;
+  $('mapSky').textContent = day.on ? `${day.kind.name}, ${day.title().toLowerCase()}` : sky ? sayWeather(sky, us()) : `${here.town}, ${here.state}`;
 }
 
 // ---- the trail map ---------------------------------------------------------------------------
@@ -274,6 +287,8 @@ function toMap(fresh = false) {
   run = lift = null; paused = false; stage.signs = null; stage.track = null; hush();
   leaveMap();
   show('map'); tune();
+  light();
+  document.body.classList.toggle('day', day.on); $('dayBtn').hidden = !!hold; $('dayBtn').textContent = day.on ? 'Next chair' : 'Start a ski day';
   $('mapName').textContent = here.name;
   map = new TrailMap(mtn, canvas, $('over'), { pick: choose, hover: (h) => { canvas.style.cursor = h ? 'pointer' : ''; if (h) hovered(h); }, drawn: (p) => drawn(p), bad: () => toast('Draw a longer line that runs downhill') });
   map.skied = new Set(mine(here.id).trails);
@@ -291,6 +306,7 @@ const hovered = (h) => { if (!picked && h.trail) $('find').placeholder = h.trail
 const drawing = (on) => { if (!map) return; map.drawMode = on; $('drawBtn').classList.toggle('on', on); $('drawBtn').innerHTML = `${I.pen}${on ? 'Drawing: finger draws' : 'Draw a line'}`; };
 $('drawBtn').onclick = () => { sfx('tap'); drawing(!map.drawMode); if (map.drawMode) toast('Draw from high to low. The S Pen always draws, without this button.', 3200); };
 $('viewBtn').onclick = () => { sfx('tap'); area = ''; map.home(); panel(); };
+$('dayBtn').onclick = () => { sfx('tap'); if (day.on) day.onward(); else day.start(sky && S.opt.sky === 'live' ? skyOf(sky) : null); };
 // Several resorts on one mountain: go to one, and list only what's there.
 let area = '';
 const inArea = (p) => !area || mtn.areaAt(...p) === area;
@@ -449,7 +465,7 @@ let start = null, ghost = null, trace = null, shownScore = 0, acc = 0, prev = nu
 function begin(opts) {
   leaveMap(); hold = null;
   $('over').getContext('2d').clearRect(0, 0, 9999, 9999);
-  run = new Run(mtn, { npcs: opts.course ? 0 : 14, seed: (Math.random() * 1e9) | 0, ...opts });
+  run = new Run(mtn, { npcs: opts.course || opts.task?.kind === 'slide' ? 0 : 14, skis: day.skis, seed: (Math.random() * 1e9) | 0, ...opts });
   lift = null; paused = false; acc = 0; shownScore = 0; stopFilm(); tape.clear(); reeled = clip = topClip = null; sofar = {}; hushed = false; upright(); spots.length = 0; run.meat = S.opt.meat !== false; track.n = 0; track.last = null; bits.length = 0; cam = null; prev = null; held.clear(); resetHands();
   S.opt.runs++; save();
   show('ride'); tune();
@@ -458,13 +474,18 @@ function begin(opts) {
   $('sign').style.opacity = 0; $('clock').textContent = '';
   keysHelp();
 }
-function ski(x, z, face = null) { start = { x, z, face }; ghost = trace = null; begin(start); }
+function ski(x, z, face = null) { day.drop(); start = { x, z, face }; ghost = trace = null; begin(start); }
+let foes = [];
 const RIVALS = [{ name: 'Dex', look: 'neon' }, { name: 'Ingrid', look: 'viking' }, { name: 'Grandpa Joe', look: 'lumber' }], NTH = ['', '1st', '2nd', '3rd', '4th'];
-function race(c) {
-  start = { race: c };
+function race(c, job = null) {
+  if (!job) day.drop();
+  start = { race: c, job };
   for (const g of c.gates) g.state = 0;
   ghost = store.get(ghostKey(c.id), null); trace = [];
   begin({ x: c.p[0][0], z: c.p[0][1], course: c });
+  // Somebody in the lift line, and only them.
+  if (job) { ghost = trace = null; foes = [RIVALS[job.rival]]; run.against([{ name: foes[0].name, skill: job.skill }]); return; }
+  foes = RIVALS;
   if (S.opt.rivals !== false) {
     // The better you've done here, the better they are.
     const best = mine(here.id).best[c.id]?.m || 0;
@@ -473,15 +494,27 @@ function race(c) {
   if (!run.clear(run.x, run.z)) { /* a drawn line can start in the trees: fine, they're part of it */ }
   call(c.name, `${miles(c.long)} · ${feet(c.drop)} drop`);
 }
-function again() { if (!start) return toMap(); if (start.race) race(start.race); else ski(start.x, start.z, start.face); }
+// A job off the lift: from the top of its own line, with everyone in place.
+function work(job, task) {
+  leaveMap();
+  if (!task) { const n = mtn.named.get(job.name), c = courseFor({ trail: n }), fresh = mtn.fresh; mtn.fresh = 0; c.par ||= medals(mtn, c); mtn.fresh = fresh; return race(c, job); }
+  const p = task.p;
+  start = { job }; ghost = trace = null;
+  begin({ x: p[0][0], z: p[0][1], face: Math.atan2(p[4][0] - p[0][0], p[4][1] - p[0][1]), task });
+  if (job.kind === 'slide') lookUp = 2.1;
+}
+let lookUp = 0;
+function again() { if (!start) return toMap(); if (start.job && day.on) return day.take(start.job); if (start.race) race(start.race); else ski(start.x, start.z, start.face); }
 
 function nearLift() {
   let best = null, d = 1e9;
+  if (!run) return null;
   for (const l of mtn.lines) if (l.kind !== 'drag' || mtn.lines.length < 4) { const e = Math.hypot(l.base[0] - run.x, l.base[1] - run.z) + Math.max(0, mtn.land(...l.base) - run.y) * 6; if (e < d) { d = e; best = l; } }
   return best;
 }
 function ride(l) {
-  leaveMap(); hold = null;
+  leaveMap(); hold = null; mtn.fresh = 0;
+  if (day.on) { if (day.late) return day.close(); day.board(l); light(); }
   lift = { l, at: 2, t: 0, look: 0 };
   run = null; upright(); paused = false; cam = null; stage.signs = null; stage.track = null;
   show('lift'); tune(); sfx('clank');
@@ -492,9 +525,10 @@ function ride(l) {
   $('sign').style.opacity = 1; $('signMark').innerHTML = '<span style="color:#e5372c">⇈</span>'; $('signName').textContent = l.name;
   $('clock').textContent = $('score').textContent = '';
   $('chain').classList.remove('show'); $('lesson').classList.remove('show');
-  notice(`${tapWord()} to skip to the top`, 4000);
+  if (!day.on) notice(`${tapWord()} to skip to the top`, 4000);
 }
 function offLift() {
+  if (day.waiting) return;
   const l = lift.l, [x, z] = l.topp, d = l.dir;
   let best = [x + d[0] * 9, z + d[1] * 9];
   sfx('hop');
@@ -543,7 +577,7 @@ const tapWord = () => (hand === 'keys' ? '<kbd>Space</kbd>' : 'Tap');
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   const k = e.code;
-  if (ui.isOpen()) { if (paused && (k === 'KeyP' || k === 'Escape' || k === 'Space')) { e.preventDefault(); resume(); } else if (k === 'Enter' || k === 'KeyR') { const b = $('card').querySelector('[data-action="again"], .go'); if (b) { e.preventDefault(); b.click(); } } return; }
+  if (ui.isOpen()) { if (paused && (k === 'KeyP' || k === 'Escape' || k === 'Space')) { e.preventDefault(); resume(); } else if (k === 'Enter' || k === 'KeyR') { const b = $('card').querySelector('[data-action="again"], .go'); if (b) { e.preventDefault(); b.click(); } } else if (k === 'Escape') $('card').querySelector('[data-action="shopped"]')?.click(); return; }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
   if (cine) { if (!e.repeat) { if (k === 'KeyR') { sfx('tap'); rewind(); } else if (['Space', 'Enter', 'Escape', 'KeyT', 'KeyP'].includes(k)) stopFilm(true); } return; }
   if (screen === 'ride') {
@@ -557,7 +591,8 @@ window.addEventListener('keydown', (e) => {
     else if (k === 'KeyT' && (clip || topClip)) watch(clip || topClip);
     else if (k === 'KeyR') again();
     else if (k === 'KeyE' && base) ride(base);
-  } else if (screen === 'lift') { if (!e.repeat && (k === 'Space' || k === 'Enter')) offLift(); else if (k === 'KeyM' || k === 'Escape') toMap(); }
+    else if ((k === 'KeyE' || k === 'Enter') && !$('nextBtn').hidden) day.onward();
+  } else if (screen === 'lift') { if (day.on && !e.repeat && /^(Digit|Numpad)[0-4]$/.test(k)) day.choose(+k.slice(-1) - 1); else if (!day.on && !e.repeat && (k === 'Space' || k === 'Enter')) offLift(); else if (k === 'KeyM' || k === 'Escape') toMap(); }
   else if (screen === 'map') {
     if (k === 'Escape') { if (picked) unpick(); else if (hold) carryOn(); else toHome(); }
     else if (hold && (k === 'KeyM' || (k === 'Space' && !picked))) { e.preventDefault(); carryOn(); }
@@ -568,7 +603,7 @@ window.addEventListener('keydown', (e) => {
   } else if (screen === 'home') {
     const o = order(), i = o.indexOf(here);
     if (k === 'ArrowRight' || k === 'ArrowLeft') { pick(o[(i + (k === 'ArrowRight' ? 1 : o.length - 1)) % o.length]); $('strip').querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
-    else if (k === 'Enter' && e.target === document.body) enter(here);
+    else if (k === 'Enter' && e.target === document.body) enter(here, true);
   }
 });
 window.addEventListener('keyup', (e) => held.delete(e.code));
@@ -577,7 +612,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { hus
 
 const isSide = (e) => (e.buttons & 2) || (e.buttons & 32) || e.button === 5;
 canvas.addEventListener('pointerdown', (e) => {
-  if (screen === 'lift') { offLift(); return; }
+  if (screen === 'lift') { if (!day.on) offLift(); return; }
   if (screen !== 'ride' || cine) return;
   e.preventDefault();
   if (e.pointerType === 'pen') {
@@ -728,7 +763,7 @@ function pause() {
   paused = true; hush(); tune(); sfx('tap');
   ui.show(`<h2>${esc(here.name)}</h2>${run.course ? `<p>${esc(run.course.name)}, ${clock(run.course.clock)} so far</p>` : `<p>${run.score.toLocaleString()} points, top speed ${pace(run.top)} ${us() ? 'mph' : 'km/h'}</p>`}
     <div class="actions"><button class="go wide" data-action="resume">Carry on</button><button class="go second" data-action="again">${run.course ? 'Start again' : 'Back to the top'}</button><button class="go second" data-action="map">Trail map</button>
-    <button class="go plain" data-action="cam">${S.opt.helmet ? 'Camera behind you' : 'Helmet cam'}</button>${topClip ? '<button class="go plain" data-action="film">Replay best trick</button>' : ''}<button class="go plain" data-action="moves">Moves</button><button class="go plain" data-action="pain">Worst falls</button><button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
+    ${day.on ? '<button class="go second" data-action="bed">Call it a day</button><button class="go second" data-action="shop">Ski shop</button>' : ''}<button class="go plain" data-action="cam">${S.opt.helmet ? 'Camera behind you' : 'Helmet cam'}</button>${topClip ? '<button class="go plain" data-action="film">Replay best trick</button>' : ''}<button class="go plain" data-action="moves">Moves</button><button class="go plain" data-action="pain">Worst falls</button><button class="go plain" data-action="settings">Settings</button><button class="go plain" data-action="back">All resorts</button></div>`);
 }
 // From behind, or from inside the helmet.
 function flip() { S.opt.helmet = !S.opt.helmet; save(); sfx('tap'); inside = null; notice(S.opt.helmet ? 'Helmet cam' : 'Camera behind you', 1200); }
@@ -775,6 +810,7 @@ function looks() {
   $('card').querySelectorAll('.looks canvas').forEach((c, i) => c.getContext('2d').drawImage(portrait(LOOKS[i]), 0, 0));
 }
 
+$('shopBtn').innerHTML = svg('<path d="M7 3v14c0 2 1 3.500 3 4M14 3v14c0 2 1 3.500 3 4M5 10h4M12 10h4"/>', 2.2); $('shopBtn').onclick = () => { sfx('tap'); day.shop(); atTop(); };
 $('backBtn').innerHTML = $('mapBack').innerHTML = ICON.back; $('setBtn').innerHTML = ICON.gear; $('lookBtn').innerHTML = I.coat; $('painBtn').innerHTML = I.bone; $('fullBtn').innerHTML = I.full; $('mapBtn').innerHTML = I.map; $('pauseBtn').innerHTML = I.pause;
 $('setBtn').onclick = () => { sfx('tap'); options(); };
 $('lookBtn').onclick = () => { sfx('tap'); looks(); };
@@ -788,11 +824,13 @@ if (!document.documentElement.requestFullscreen) $('fullBtn').hidden = true;
 
 // ---- things that happen on the way down -----------------------------------------------------------------
 
-const look = () => LOOKS.find((l) => l.id === S.look) || LOOKS[0];
+const look = () => { const l = LOOKS.find((q) => q.id === S.look) || LOOKS[0], c = day.skis.color; if (!c) return l; if (worn.id !== l.id || worn.ski !== c) worn = { ...l, ski: c }; return worn; };
+let worn = {};
 let base = null, baseT = 0;
 
 function happen(e) {
-  teach(e); reel(e);
+  if (e.type === 'skied') e.fresh = !mine(here.id).trails.includes(e.t.name);
+  teach(e); reel(e); day.hear(e);
   if (e.type !== 'finish') achieve(e);
   const my = mine(here.id);
   switch (e.type) {
@@ -800,7 +838,7 @@ function happen(e) {
     case 'pop': sfx('hop'); buzz(e.lip ? 22 : 10); if (e.lip) { flash('Perfect pop'); sfx('pop', 0, .7); kick = 1; } break;
     case 'loaded': sfx('write', 0, .7); buzz(6); break;
     case 'carve': sfx('whoosh', 0, .3 + e.k * .45, e.side * .5); buzz(8 + e.k * 14); kick = Math.max(kick, e.k); fling(e.side, 5 + e.k * 9, e.k >= 1); tick(e.side); pose.up = .5 + e.k * .5; pose.plant = -e.side; break;
-    case 'bump': pat(e.k, 1 - mtn.surface(run.x, run.z, 0)); if (e.k > .3) buzz(4 + e.k * 14); break;
+    case 'bump': pat(e.k, mtn.soft(run.x, run.z)); if (e.k > .3) buzz(4 + e.k * 14); break;
     case 'slash': sfx('swap'); buzz(18); break;
     case 'land': if (e.air > .35) { sfx('foot'); buzz(e.loose ? [20, 40, 20] : Math.min(40, 8 + e.hard * 2)); shake = Math.min(.5, e.hard / 24) * (e.clean ? .6 : 1); puff(run.x, run.y, run.z, 8 + e.hard * 2, 3); if (e.clean && e.air > .6) { kick = 1; sfx('bump', 0, .5); ring(16); } } break;
     case 'trick': call(e.name + (e.clean ? '!' : ''), `${e.rail ? (e.clean ? 'All the way  ' : '') : e.clean ? 'Stomped it  ' : e.loose ? 'Just about  ' : ''}+${e.pts.toLocaleString()}${e.chain > 1 ? `  chain ×${(1 + (e.chain - 1) * .25).toFixed(2).replace(/0$/, '')}` : ''}`); sfx('match', e.chain); if (e.pts >= 1500) stamp('trick'); break;
@@ -833,7 +871,7 @@ function happen(e) {
     case 'yeti': sfx('anthem'); call('YETI!', 'Get back to a trail'); haptic(); break;
     case 'safe': call('You got away', '+2,000'); run.score += 2000; sfx('cheer'); stamp('yeti'); break;
     case 'caught': sfx('pain'); break;
-    case 'lost': cam = null; prev = null; track.last = null; notice('Off the course: here you are, back on it'); break;
+    case 'lost': cam = null; prev = null; track.last = null; notice(day.busy ? 'Follow the blue arrows: here you are, back on them' : 'Off the course: here you are, back on it'); break;
     case 'nudge': sfx('bump', 0, .5); buzz(12); notice(['Sorry!', 'Excuse me!', 'On your left!'][Math.floor(Math.random() * 3)], 1200); break;
     case 'up':
       keepFall(e.fall); upright(true);
@@ -858,6 +896,11 @@ function finish(t) {
   }
   const top = run.top, got = run, place = run.rivals ? run.rank : 0;
   if (place === 1) { my.wins = (my.wins || 0) + 1; save(); }
+  if (start?.job && day.busy) {
+    day.pay([3, 3, 1][place] ?? 0, place === 1 ? `${foes[0].name} has gone very quiet` : `${foes[0].name} won't shut up about it`);
+    setTimeout(() => { if (run === got) { run.course = null; run.rivals = null; document.body.classList.remove('racing'); } }, 2600);
+    return;
+  }
   setTimeout(() => {
     if (run !== got || screen !== 'ride') return;
     if (m) confetti();
@@ -892,7 +935,7 @@ function trail(x, z, h) {
   if (L && Math.hypot(now[0][0] - L.at[0][0], now[0][1] - L.at[0][1]) < .45) return;
   const edge = [];
   if (L) for (let i = 0; i < 2; i++) {
-    const [ax, az] = L.at[i], [bx, bz] = now[i], d = Math.hypot(bx - ax, bz - az) || 1, cx = (bz - az) / d, cz = -(bx - ax) / d, deep = .95 - mtn.surface(bx, bz, 0) * .3;
+    const [ax, az] = L.at[i], [bx, bz] = now[i], d = Math.hypot(bx - ax, bz - az) || 1, cx = (bz - az) / d, cz = -(bx - ax) / d, deep = .65 + mtn.soft(bx, bz) * .3;
     const E = edge[i] = [-1, 1].map((u) => [bx + cx * wide * u, mtn.height(bx + cx * wide * u, bz + cz * wide * u) + .035, bz + cz * wide * u, u, cx, cz, deep]);
     // Each piece starts on the edge the last one finished with, so there's no seam.
     const A = L.edge[i] || [-1, 1].map((u) => [ax + cx * wide * u, mtn.height(ax + cx * wide * u, az + cz * wide * u) + .035, az + cz * wide * u, u, cx, cz, 0]), o = (track.n % 1400) * 42;
@@ -1136,7 +1179,7 @@ function rivals(r, k, t, eye) {
   r.rivals.forEach((q, i) => {
     // Nobody stands in front of the camera.
     if (eye && Math.hypot(q.x - eye[0], q.y + 1 - eye[1], q.z - eye[2]) < 3.4) return;
-    const wear = LOOKS.find((l) => l.id === RIVALS[i].look);
+    const wear = LOOKS.find((l) => l.id === foes[i].look);
     if (q.down > 0) { drawBody(stage, q.body.p, wear, { off: q.body.off, plain: true }); drawGear(stage, q.body.loose, wear); return; }
     const g = mtn.slope(q.x, q.z, [0, 0]), h = q.h + q.skew, sx = Math.sin(h), sz = Math.cos(h), f = 1 - Math.exp(-.2), s = q.sway || (q.sway = { incl: 0, tip: 0 });
     s.incl += (clamp(q.lean * (.35 + q.speed / 40), -.8, .8) - s.incl) * f; s.tip += ((q.air ? .1 : -Math.atan(sx * g[0] + sz * g[1])) - s.tip) * f;
@@ -1374,11 +1417,21 @@ function skierPose(r, k = 1, t = 0) {
   const flex = air ? 0 : .16 + Math.abs(p.incl) * .30 + r.edge * .1 - p.up * .34;
   // In soft snow the skis go under, deepest where the turn is hardest, and come
   // up for air in between.
-  const deep = air || q ? 0 : (1 - mtn.surface(x, z, 0)) * clamp(r.speed / 5, .4, 1);
+  const deep = air || q ? 0 : mtn.soft(x, z) * clamp(r.speed / 5, .4, 1);
   p.sunk += (deep * (.09 + .13 * clamp(p.g / 2, 0, 1) - .07 * p.up) - p.sunk) * (1 - Math.exp(-gap * 8));
   return { x, y: y - .02 - p.sunk + (q ? .02 : 0), z, roll: q ? -r.tip * .55 || .001 : 0, along: q ? Math.atan2(q.r.sx, q.r.sz) : 0, arms: q ? 1 : 0, square: p.square, incl: q ? r.tip * .25 : p.incl, plant: p.plant, h: r.h + r.skew, skew: r.skew, skate: p.skate, sway, v: r.speed, tip: p.tip, bank: p.bank * (q ? 1 : 1 - Math.min(.7, Math.abs(r.lean))), lean: q ? 0 : clamp(r.lean * (1 + .3 * r.edge) + r.skew * .3, -1.3, 1.3), crouch: Math.max(r.crouch, flex * (1 - r.crouch) + r.crouch) + r.knees * .7, spin: r.spin, flip: r.flip, grab: r.grabbing, grabSide: r.grabs % 2, wedge: ctl.brake && !r.air && r.speed < 4 ? 1 : 0, brake: ctl.brake, back: r.back, air: r.air, tumble: r.down > 0 ? r.roll || .01 : 0, t };
 }
 const pose = { tip: 0, bank: 0, skate: 0, square: 0, g: 0, sunk: 0, incl: 0, rate: 0, was: 0, up: 0, plant: 0 };
+
+// What the photographer got: the same moment from where they're standing,
+// drawn first and kept, before anybody sees it.
+function picture(s, r, p, t) {
+  day.expose = null;
+  const e = [s.x, mtn.height(s.x, s.z) + 1.6, s.z], at = [p.x + r.vx * .02, p.y + .9, p.z + r.vz * .02], d = Math.hypot(at[0] - e[0], at[1] - e[1], at[2] - e[2]);
+  drawSkier(stage, p, look());
+  finishFrame({ eye: e, at, up: [0, 1, 0], you: [p.x, p.z], down: false, fov: clamp(2 * Math.atan(2.2 / d), .09, 1), focus: at, lamp: { at: [p.x, p.y + 3, p.z], to: [0, -1, 0] } }, t, 0);
+  day.keep(canvas, s);
+}
 
 function rideFrame(dt, t) {
   if (cine) return cineFrame(dt, t);
@@ -1393,6 +1446,8 @@ function rideFrame(dt, t) {
     slowT -= dt; if (r.down > 0 && !r.lying) dt *= slowT > 0 ? .2 : 1;
     kick *= Math.exp(-dt * 4);
     hands(dt);
+    // An avalanche gives you a moment to see what you're dealing with.
+    if (lookUp > 0) { lookUp -= dt; Object.assign(ctl, blank()); dt = Math.max(1e-4, dt * .02); r.task.front = Math.min(-40, r.task.front + 18 * raw1); }
     // Over the line: pull up, whatever the hands are doing.
     if (r.course?.done) Object.assign(ctl, { steer: 0, tuck: 0, brake: 1, jump: false, boost: false, flip: 0, grab: false });
     acc = Math.min(acc + dt, .1);
@@ -1414,6 +1469,8 @@ function rideFrame(dt, t) {
   const k = clamp(acc / DT, 0, 1), p = skierPose(r, k, t);
   if (r.down > 0) { p.x = r.body.o[0] + (r.body.p[0] - r.body.o[0]) * k; p.y = r.body.o[1] + (r.body.p[1] - r.body.o[1]) * k - .4; p.z = r.body.o[2] + (r.body.p[2] - r.body.o[2]) * k; }
 
+  if (day.expose) picture(day.expose, r, p, t);
+
   // Snow thrown up by the edges.
   if (!paused && r.rail) {
     const kind = r.rail.r.kind, n = Math.min(6, dt * 60) * (kind === 'rail' ? 3 : 1.6) * (.4 + Math.abs(r.skew) * .5);
@@ -1422,7 +1479,7 @@ function rideFrame(dt, t) {
   // Alight: flames off the tails of the skis.
   if (!paused && r.fire > 0 && r.down <= 0) for (let i = Math.random(); i < Math.min(6, dt * 60) * 1.7 && bits.length < 560; i++) { const u = Math.random(), k = Math.random() < .5 ? -.17 : .17, hx = Math.sin(r.h + r.skew), hz = Math.cos(r.h + r.skew), b = .3 + Math.random() * .7; bits.push({ x: p.x - hx * b + hz * k, y: p.y + .06, z: p.z - hz * b - hx * k, vx: r.vx * .72 + (Math.random() - .5), vy: r.vy * .6 + 1 + Math.random() * 1.8, vz: r.vz * .72 + (Math.random() - .5), t: 0, life: .22 + Math.random() * .32, r: .1 + Math.random() * .15, k: 4, c: u < .3 ? FLAME[0] : u < .7 ? FLAME[1] : FLAME[2] }); }
   if (!paused && !r.air && !r.rail && r.down <= 0) {
-    const soft = 1 - mtn.surface(r.x, r.z, 0), v0 = r.speed, fx0 = Math.sin(r.h + r.skew), fz0 = Math.cos(r.h + r.skew), beat = Math.min(6, dt * 60), n = .6 * beat * Math.min(9, r.slide * .4 + r.edge * r.speed * .13 + soft * r.speed * .06 * (1 + Math.abs(r.lean) * 2) + Math.abs(r.skew) * r.speed * .5), wall = r.skid > .4 || ctl.brake > .3 ? 1 : 0;
+    const soft = mtn.soft(r.x, r.z), v0 = r.speed, fx0 = Math.sin(r.h + r.skew), fz0 = Math.cos(r.h + r.skew), beat = Math.min(6, dt * 60), n = .6 * beat * Math.min(9, r.slide * .4 + r.edge * r.speed * .13 + soft * r.speed * .06 * (1 + Math.abs(r.lean) * 2) + Math.abs(r.skew) * r.speed * .5), wall = r.skid > .4 || ctl.brake > .3 ? 1 : 0;
     // Fully loaded, the edges spark: now's the time to let go.
     if (r.coil >= 1) for (let i = Math.random(); i < 2.5 * beat && bits.length < 420; i++) bits.push({ x: p.x + (Math.random() - .5) * .5, y: p.y + .08, z: p.z + (Math.random() - .5) * .5, vx: r.vx * .7 + (Math.random() - .5) * 3, vy: .8 + Math.random() * 2, vz: r.vz * .7 + (Math.random() - .5) * 3, t: 0, life: .3 + Math.random() * .25, r: .07 + Math.random() * .06, k: 4, c: SPARK });
     // A sheet of snow off the outside ski, out and up, as hard as the turn is.
@@ -1462,8 +1519,8 @@ function rideFrame(dt, t) {
   shake *= Math.exp(-dt * 6);
   // Down in the snow with you, and a little to one side.
   const low = cam.low = (cam.low || 0) + ((r.down > 0 ? 1 : 0) - (cam.low || 0)) * settle(3);
-  const portrait = innerHeight > innerWidth, dist = ((portrait ? 7.8 : 5.5) - low * 1.4) + cam.v * .034 + (r.boosting ? .8 : 0) + cam.far + kick * .5, ca = cam.a + low * .5, sx = Math.sin(ca), sz = Math.cos(ca), ex = p.x - sx * dist + sz * cam.side, ez = p.z - sz * dist - sx * cam.side, gy = mtn.height(ex, ez);
-  const want = Math.max(gy + 1.7 - low * .4, p.y + 2.4 - low * .4 + Math.max(0, gy - p.y) * .55);
+  const portrait = innerHeight > innerWidth, dist = ((portrait ? 7.8 : 5.5) - low * 1.4) + cam.v * .034 + (r.boosting ? .8 : 0) + cam.far + kick * .5 + (cam.tail = (cam.tail || 0) + (day.tail - (cam.tail || 0)) * settle(1.6)), ca = cam.a + low * .5, sx = Math.sin(ca), sz = Math.cos(ca), ex = p.x - sx * dist + sz * cam.side, ez = p.z - sz * dist - sx * cam.side, gy = mtn.height(ex, ez);
+  const want = Math.max(gy + 1.7 - low * .4, p.y + 2.4 + cam.tail * .42 - low * .4 + Math.max(0, gy - p.y) * .55);
   cam.y = cam.y === null ? want : cam.y + (want - cam.y) * (1 - Math.exp(-dt * (r.air ? 5 : 9)));
   cam.y = Math.max(cam.y, gy + 1.1);
   // Nothing may come between: over the lip of a kicker, look down past it.
@@ -1473,7 +1530,7 @@ function rideFrame(dt, t) {
     // Looking where you're going as well as down the hill.
     at = [p.x + (sx * (.6 - far) + gx * far) * ahead + sz * into, lerp(p.y + .9, ay + .9, .42), p.z + (sz * (.6 - far) + gz * far) * ahead - sx * into];
   // Hard snow comes up through the legs: a fine shake, more of it sideways on.
-  const firm = mtn.surface(p.x, p.z, 0), rattle = r.air || paused ? 0 : clamp((v - 13) / 18, 0, 1) * firm * (.25 + r.edge * .5 + r.skid) * .022;
+  const firm = 1 - mtn.soft(p.x, p.z), rattle = r.air || paused ? 0 : clamp((v - 13) / 18, 0, 1) * firm * (.25 + r.edge * .5 + r.skid) * .022;
   eye[1] += Math.sin(t * 71) * rattle; at[1] += Math.sin(t * 83 + 1) * rattle * 1.4;
   if (!r.air || v > 12) drift(eye, r, v);
 
@@ -1490,6 +1547,7 @@ function rideFrame(dt, t) {
     if (a && b) { const f = i % 1; drawSkier(stage, { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f), z: lerp(a[2], b[2], f), h: a[3] + wrap(b[3] - a[3]) * f, crouch: .5, t }, GHOST, 1.13, true); }
   }
   strangers(r, k, eye, t);
+  day.draw(r, { t, k, dt: paused ? 0 : dt, bits, eye });
   if (r.rivals) rivals(r, k, t, own ? null : eye);
   if (r.yeti) drawYeti(stage, r.yeti, mtn.ground(r.yeti.x, r.yeti.z), t);
   stage.track = track.v.subarray(0, Math.min(track.n, 1400) * 42);
@@ -1497,8 +1555,9 @@ function rideFrame(dt, t) {
   rush(paused ? 0 : v, paused ? 0 : clamp(Math.abs(r.lean) * .3 + r.edge * .25 + r.coil * .3 + Math.abs(r.skew) * .8 + r.slide * .05, 0, 1), r.air || r.rail || r.down > 0, false, firm, clamp(r.skid + r.slide * .09 + (ctl.brake ? .5 : 0), 0, 1));
   if (!paused) press(r.air || r.rail || r.down > 0 ? 0 : clamp(pose.g / 2.5, 0, 1.2), pose.incl, v, firm); else press(0, 0, 0, 1);
   slideOn(r.rail?.r.kind, r.rail && !paused ? clamp(r.speed / 22, .15, 1) * (.45 + .4 * Math.abs(r.skew)) : 0);
+  day.tick(r, dt, paused);
   readout(r, dt);
-  corner({ x: p.x, z: p.z, h: go, on: mtn.trailAt(p.x, p.z)?.name, course: r.course?.p, pack: r.rivals, lift: r.course ? null : nearLift() });
+  corner({ x: p.x, z: p.z, h: go, on: mtn.trailAt(p.x, p.z)?.name, course: r.course?.p || (day.busy ? r.task?.p : null), pack: r.rivals, lift: r.course || day.busy ? null : nearLift() });
   if (own && skull) {
     // Through the goggles: the head stays steadier than the legs do, but a flip is a flip.
     const I = inside || (inside = { a: go, tip: 0, roll: 0 }), slope = r.air ? clamp(-Math.atan2(r.vy, Math.hypot(r.vx, r.vz)), -.3, .9) : -Math.atan((r.vy || 0) / Math.max(4, Math.hypot(r.vx, r.vz)));
@@ -1508,6 +1567,12 @@ function rideFrame(dt, t) {
     return;
   }
   inside = null;
+  if (lookUp > 0) {
+    // Over your shoulder, back up the hill, at what's coming.
+    const [ux, uz] = r.task.way(2), e = [p.x + ux * 4.4 + uz * 2, 0, p.z + uz * 4.4 - ux * 2], far = [p.x - ux * 45, 0, p.z - uz * 45];
+    e[1] = Math.max(mtn.height(e[0], e[2]) + 1.3, p.y + .9); far[1] = mtn.height(far[0], far[2]) + 7;
+    return finishFrame({ eye: e.map((v) => v + (Math.random() - .5) * .05), at: far, you: [p.x, p.z], down: false, up: [0, 1, 0], fov: .86, focus: [p.x, p.y, p.z], lamp: { at: [p.x, p.y + 3, p.z], to: [0, -1, 0] } }, t, dt);
+  }
   finishFrame({ eye, at, you: [p.x, p.z], down: r.down > 0, up: [-cam.roll * Math.cos(cam.a), 1, cam.roll * Math.sin(cam.a)], fov: (portrait ? 1.2 : .98) + cam.v * .0085 + (r.boosting ? .1 : 0) + kick * .045, focus: [p.x + sx * 28, p.y, p.z + sz * 28], lamp: { at: [p.x, p.y + 2.2, p.z], to: aim(Math.sin(r.h), -.26 - Math.atan(Math.max(0, p.y - ay) / ahead) * .8, Math.cos(r.h)) } }, t, dt);
 }
 const aim = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
@@ -1553,8 +1618,8 @@ function readout(r, dt) {
   else {
     // At the bottom of a lift: wait a moment and you're on it.
     const s = r.speed < 7 && !r.air ? mtn.stationAt(r.x, r.z) : null;
-    if (s !== base) { base = s; baseT = 0; if (s) notice(`${esc(s.name)}: stop here to ride, or press <kbd>E</kbd>`, 2500); }
-    if (s && r.speed < 3 && !paused && (baseT += dt) > 1.3 && r.t > 3) { base = null; ride(s); }
+    if (s !== base) { base = s; baseT = 0; if (s && !day.busy) notice(`${esc(s.name)}: stop here to ride, or press <kbd>E</kbd>`, 2500); }
+    if (s && r.speed < 3 && !paused && !day.busy && (baseT += dt) > 1.3 && r.t > 3) { base = null; ride(s); }
   }
 }
 
@@ -1575,6 +1640,7 @@ function liftFrame(dt, t) {
   const L = lift, l = L.l, o = [0, 0, 0], ry = Math.atan2(l.dir[0], l.dir[1]), rx = -Math.cos(ry), rz = Math.sin(ry), side = l.kind === 'drag' ? 1.2 : 2.4;
   L.t += dt;
   L.at += dt * Math.max(l.speed * 1.5, l.long / 26) * Math.min(1, L.t / 1.2);
+  if (day.on) { day.ask(); if (lift !== L) return; if (day.waiting) L.at = Math.min(L.at, Math.max(3, l.long - 14)); }
   if (L.at > l.long - 6) { achieve({ type: 'rode', name: l.name }); offLift(); return; }
   mtn.cable(l, L.at, o);
   const x = o[0] + rx * side, z = o[2] + rz * side, sway = .04 * Math.sin(t * 1.1), drag = l.kind === 'drag';
@@ -1591,12 +1657,12 @@ function liftFrame(dt, t) {
   finishFrame({ eye: want, at: [x, o[1] - 2.2, z], up: [0, 1, 0], fov: 1.02, focus: [x, y - (drag ? 0 : 8), z] }, t, dt);
 }
 
-let last = performance.now(), clockT = 0, slow = 0, frames = 0;
+let raw1 = 0, last = performance.now(), clockT = 0, slow = 0, frames = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const raw = now - last, dt = Math.min(raw / 1000, .05);
+  const raw = Math.max(0, now - last), dt = Math.min(raw / 1000, .05);   // (a slow start can put `last` ahead of `now`)
   last = now;
-  clockT += dt;
+  clockT += dt; raw1 = dt;
   if (screen === 'home') return;
   if (screen === 'map' && map) {
     const v = map.view(dt);
@@ -1607,6 +1673,7 @@ function frame(now) {
     map.words();
   } else if (screen === 'ride' && run) rideFrame(dt, clockT);
   else if (screen === 'lift' && lift) liftFrame(dt, clockT);
+  if (screen === 'ride' && run && !cine) day.point(run, stage.vp); else $('aimAt').hidden = true;
   // If the tablet can't keep up, draw a little less sharply, then plainer.
   if (raw < 200) { slow += raw; frames++; }
   if (cine?.rec) slow = frames = 0;
@@ -1624,4 +1691,4 @@ registerOffline();
 document.fonts.load('600 18px "Barlow Condensed"').then(() => document.fonts.load('800 18px "Barlow Condensed"')).catch(() => {}).then(() => { show('home'); home(); $('wait').classList.add('off'); requestAnimationFrame(frame); });
 
 // For the tests, and for the curious.
-window.firstChair = { get run() { return run; }, get lift() { return lift; }, get map() { return map; }, get mtn() { return mtn; }, get screen() { return screen; }, stage, ctl, S, enter, ski, race, ride, toMap, courseFor, choose, get here() { return here; }, get cine() { return cine; }, goals, achieve };
+window.firstChair = { get run() { return run; }, get lift() { return lift; }, get map() { return map; }, get mtn() { return mtn; }, get screen() { return screen; }, stage, ctl, S, enter, ski, race, ride, toMap, courseFor, choose, get here() { return here; }, get cine() { return cine; }, goals, achieve, day, skip: () => { lookUp = 0; } };

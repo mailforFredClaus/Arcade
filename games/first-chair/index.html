@@ -25,6 +25,7 @@
       <a class="round" href="../../index.html" aria-label="Back to the arcade" id="backBtn"></a>
       <h1>First Chair</h1>
       <div class="tally" id="tally"></div>
+      <button class="round" id="shopBtn" aria-label="Ski shop"></button>
       <button class="round" id="painBtn" aria-label="Worst falls"></button>
       <button class="round" id="lookBtn" aria-label="What to wear"></button>
       <button class="round" id="fullBtn" aria-label="Full screen"></button>
@@ -41,6 +42,7 @@
       <button class="round" id="mapBack" aria-label="Back to the country"></button>
       <div class="map-name"><b id="mapName"></b><span id="mapSky"></span></div>
       <button class="go keep" id="keepBtn" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.500l12 7.500-12 7.500z" fill="currentColor"/></svg><span>Keep skiing</span></button>
+      <button class="go keep" id="dayBtn" hidden></button>
     </div>
     <div class="map-tools">
       <button class="chip" id="drawBtn"></button>
@@ -62,14 +64,20 @@
   <section class="hud" id="hud" hidden>
     <div class="tint" aria-hidden="true"></div>
     <div class="glow" aria-hidden="true"></div>
+    <div class="white" id="white" aria-hidden="true"></div>
     <div class="sign" id="sign"><i id="signMark"></i><b id="signName"></b><span id="signSub"></span></div>
-    <div class="middle"><div class="clock" id="clock"></div><div class="place" id="place"></div><div class="score" id="score"></div><div class="chain" id="chain"><span></span><i></i></div></div>
+    <div class="middle"><div class="daybar" id="dayBar" hidden><b id="dayTime"></b><span id="dayPay"></span><i id="dayStreak"></i></div><div class="clock" id="clock"></div><div class="place" id="place"></div><div class="score" id="score"></div><div class="chain" id="chain"><span></span><i></i></div></div>
     <div class="corner">
       <button class="round" id="mapBtn" aria-label="Trail map"></button>
       <button class="round" id="pauseBtn" aria-label="Pause"></button>
     </div>
     <button class="mini" id="miniBox" aria-label="Open the trail map"><canvas id="mini"></canvas><span id="miniSay"></span></button>
     <div class="gauge"><div class="speed"><b id="speed">0</b><span id="unit">mph</span></div><div class="stoke" id="stokeBox"><i id="stoke"></i><span>Boost</span></div></div>
+    <div class="job" id="job" hidden><b></b><span></span><div class="dots"></div><div class="bar"><i></i><small></small></div></div>
+    <div class="aim-at" id="aimAt" hidden><b></b><span></span></div>
+    <button class="next go" id="nextBtn" hidden><b></b><span></span></button>
+    <div class="paid" id="paid"></div>
+    <div class="offers" id="offers" hidden></div>
     <div class="callout" id="callout"></div>
     <div class="notice" id="notice"></div>
     <div class="flash" id="flash"></div>
