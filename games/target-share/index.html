@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <title>2026 NFL Target Share · RouteIQ</title>
+  <title>2026 NFL Target Share &amp; Offense · RouteIQ</title>
   <link rel="icon" href="logo.svg">
   <link rel="preload" as="font" type="font/woff2" href="inter.woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="offense.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -29,8 +30,10 @@
     <div class="wrap">
       <a href="./" class="brand" aria-label="RouteIQ home"><img src="logo.svg" alt="">Route<span>IQ</span></a>
       <nav aria-label="Rankings">
-        <button id="leaders" aria-pressed="true"><svg><use href="#chart"/></svg>Leaderboard</button>
-        <button id="saved" aria-pressed="false"><svg><use href="#mark"/></svg>Saved pairs <span id="savedCount"></span></button>
+        <button id="leaders" aria-pressed="true"><svg><use href="#chart"/></svg>Targets</button>
+        <button id="offense" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 18h5c5 0 2-12 8-12h4m-3-3 3 3-3 3M4 5l5 5m0-5-5 5"/><circle cx="18" cy="17" r="3"/></svg>Offense</button>
+        <button id="compare" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4"/></svg>Compare</button>
+        <button id="saved" aria-pressed="false"><svg><use href="#mark"/></svg>Saved <span id="savedCount"></span></button>
       </nav>
       <button id="how"><svg><use href="#help"/></svg>How it works</button>
     </div>
@@ -46,6 +49,26 @@
         <button class="primary" id="export" disabled><svg><use href="#download"/></svg>Export CSV</button>
       </div>
     </div>
+    <section id="context" hidden aria-label="Play filters">
+      <div id="analysisFilters" hidden>
+        <select id="second" aria-label="Second quarterback" hidden></select>
+        <button id="resetAnalysis"><svg><use href="#reset"/></svg>Reset</button>
+      </div>
+      <details id="situations">
+        <summary><svg><use href="#adjust"/></svg>Situation filters <span id="summary"></span></summary>
+        <div id="playFilters">
+          <label>Down<select id="down"><option value="">All downs</option><option value="1">1st down</option><option value="2">2nd down</option><option value="3">3rd down</option><option value="4">4th down</option></select></label>
+          <label>To go<select id="distance"><option value="">Any distance</option><option value="short">1–3 yards</option><option value="medium">4–6 yards</option><option value="long">7+ yards</option><option value="10">Exactly 10</option></select></label>
+          <label>Period<select id="quarter"><option value="">All quarters</option><option value="1">1st quarter</option><option value="2">2nd quarter</option><option value="3">3rd quarter</option><option value="4">4th quarter</option><option value="5">Overtime</option></select></label>
+          <label>Score<select id="score"><option value="">Any score</option><option value="behind">Trailing</option><option value="behind7">Trailing by 7+</option><option value="tied">Tied</option><option value="ahead">Leading</option><option value="ahead7">Leading by 7+</option><option value="close">Within 8</option></select></label>
+          <label>Field position<select id="field"><option value="">Entire field</option><option value="own">Own half</option><option value="plus">Opp. 50–21</option><option value="red">Red zone ≤20</option><option value="goal">Goal line ≤5</option></select></label>
+          <label>Opponent<select id="opponent"><option value="">All opponents</option></select></label>
+          <label>QB coverage<select id="scope"><option value="">All games</option><option value="drives">QB drives</option><option value="full">Full-snap games</option></select></label>
+          <button id="clearSituation" aria-label="Clear situation filters">Clear</button>
+        </div>
+      </details>
+    </section>
+    <section id="analysis" hidden aria-label="Offensive tendencies"></section>
     <section id="cards" aria-label="Highest target shares"></section>
     <section class="board" aria-label="Quarterback and receiver pairs" hidden>
       <div class="filters">
@@ -88,11 +111,21 @@
     <div id="detail"></div>
   </dialog>
   <template id="explanation">
-    <h2 id="dialogTitle">How target share works</h2>
+    <h2 id="dialogTitle">How RouteIQ works</h2>
+    <h3>Offensive plays and QB coverage</h3>
+    <p>Team and league views use regular-season runs and passes, including sacks and scrambles. Kneels, spikes, two-point tries and nullified plays are excluded. Situations use the score, down and field position before the snap. Long means 7+ yards, short means 1–3.</p>
+    <p>For a QB, Offense and Compare use team plays in games where he took 100% of offensive snaps. They also include drives where he was the only QB recorded throwing, taking a sack or running. Those drives estimate who was on the field. Mixed and unidentified drives are excluded. Choose Full-snap games to use only the 100% games.</p>
+    <p>All games includes every play in team views and every QB throw in Targets. QB drives applies the drive coverage rule to those views too. Full-snap games require published nflverse snap counts, which can lag the play-by-play.</p>
+    <h3>Play mix and opportunity</h3>
+    <p>Dropbacks include passes, sacks and scrambles. Designed runs include QB runs other than scrambles. Player opportunities per 100 plays equal (targets + carries) × 100 ÷ team plays. Carries include scrambles. Team targets include trick plays by other passers. Shares use the full filtered sample even when you search for a player.</p>
+    <h3>Comparing QBs</h3>
+    <p>PROE is pass rate over expected in percentage points using nflverse’s model. EPA is expected points added. Success means positive EPA. Average target depth and deep rate use targets with recorded air yards. Sack and scramble rates use dropbacks. A dash means the denominator is zero.</p>
+    <p>The NFL column pools plays from all eligible QBs under the same situation filters. Percentiles compare QBs with 25+ plays and give half credit for ties. Higher means more frequent or larger, including for sacks.</p>
+    <h3>Target share</h3>
     <p>Target share is the percentage of a quarterback’s targeted passes that went to one receiver. If a QB targets a player 30 times out of 120, their share is <b>25%</b>.</p>
     <p>Every pass with an identified receiver counts, including incompletions and interceptions. Sacks, throwaways without a target, spikes, nullified plays, and two-point tries are excluded. Only rostered QBs qualify as passers.</p>
     <h3>Reading the rankings</h3>
-    <p>By default a QB needs 100 targets. Picking a player or week shows all volumes unless you set your own minimum. Selecting a team or week recalculates the QB total. Choosing a receiver or searching by name keeps that total intact.</p>
+    <p>By default a QB needs 100 targets. Picking a player, week or situation shows all volumes unless you set your own minimum. Selecting a team, week or situation recalculates the QB total. Choosing a receiver or searching by name keeps that total intact.</p>
     <p>Pick either player first to narrow the other list. Choose both for a weekly chart. Select a bar to see that week and select it again to return to the season. A short mark at 0% means all targets went to other players. A dash means the QB had no recorded targets.</p>
     <p>Select a row for its weekly numbers. Copy the leaderboard address to share your filters and sort order. Bookmarks stay on this device. Export CSV includes every matching pair in the selected order.</p>
     <p class="source">2026 regular season · <a href="https://github.com/nflverse/nflverse-data">nflverse</a> play-by-play and rosters via nfl_data_py. Team logos and player photos from ESPN.</p>

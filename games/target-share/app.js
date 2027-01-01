@@ -1,6 +1,8 @@
 import { registerOffline, store } from '../../shared/arcade.js';
 import { aggregate, sortPairs, byWeek, pairForWeek } from './stats.js';
 import { teams, logo } from './teams.js';
+import { decodePlays, matches, situations, targetWeeks } from './offense.js';
+import { offenseView, playerTable, offenseCSV, compareView } from './views.js';
 
 const $ = id => document.getElementById(id);
 const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
@@ -17,6 +19,89 @@ const board = document.querySelector('.board');
 const table = $('results');
 let season, seasonPairs, pool, rows, savedOnly = false, page = 0, sort = 'share', descending = true;
 let minimumOverride = '', selectedPair, pairWeeks;
+const playFields = ['down', 'distance', 'quarter', 'score', 'field', 'opponent', 'scope'];
+const views = {leaders: 'Target Share', offense: 'Offensive tendencies', compare: 'Compare QBs', saved: 'Saved pairs'};
+const analyzing = () => view === 'offense' || view === 'compare';
+const filters = () => Object.fromEntries(playFields.map(field => [field, $(field).value]));
+let view = 'leaders', plays, targetData, analysis, usageRows;
+let usageSort = 'rate', usageDesc = true, expanded = false;
+
+function refreshContext() {
+  // A particular QB always needs a coverage rule. Keep the default choice
+  // distinct from the all-plays option used for unfiltered team totals.
+  const qbContext = analyzing() && !!$('qb').value;
+  $('scope').options[0].hidden = qbContext;
+  if (qbContext && !$('scope').value) $('scope').value = 'drives';
+  const selected = playFields.filter(id => $(id).value);
+  $('summary').textContent = selected.map(id => $(id).selectedOptions[0].text).join(' · ');
+  if (analyzing()) {
+    renderAnalysis();
+    return;
+  }
+  const f = filters();
+  targetData = selected.length
+    ? {players: season.players, weekly: targetWeeks(plays.filter(p => matches(p, f)))}
+    : season;
+  refreshPlayers();
+}
+
+function renderAnalysis() {
+  const f = {...filters(), week: $('week').value, team: $('team').value, qb: $('qb').value};
+  if (view === 'compare') {
+    const leagueFilters = {...f, team: ''};
+    const league = plays.filter(p => matches(p, leagueFilters));
+    analysis = compareView(league, season.players, [f.qb, $('second').value], f.team);
+  } else {
+    analysis = offenseView(plays.filter(p => matches(p, f)), season.players, f);
+  }
+  $('analysis').innerHTML = analysis.html;
+  if (analysis.s) {
+    expanded = false;
+    $('findPlayer').oninput = () => { expanded = false; showPlayers(); };
+    $('usageSort').onchange = () => {
+      usageSort = $('usageSort').value;
+      usageDesc = usageSort !== 'name';
+      showPlayers();
+    };
+    $('usageDirection').onclick = () => { usageDesc = !usageDesc; showPlayers(); };
+    showPlayers();
+  }
+  $('export').disabled = !analysis.s && !analysis.records.length;
+  updateLink();
+}
+
+function showPlayers() {
+  $('usageSort').value = usageSort;
+  $('usageDirection').classList.toggle('reverse', !usageDesc);
+  const result = playerTable(analysis.opportunities, $('findPlayer').value, usageSort, usageDesc, expanded);
+  usageRows = result.rows;
+  $('usageTable').innerHTML = result.html;
+  $('morePlayers').textContent = expanded ? 'Show fewer players' : `Show all ${usageRows.length} players`;
+  $('morePlayers').parentElement.hidden = usageRows.length <= 12;
+}
+
+function analysisOptions(primary, secondary) {
+  const compare = view === 'compare';
+  const volume = new Map();
+  for (const p of plays) {
+    if ($('team').value && p.team !== $('team').value) continue;
+    if (p.qb) volume.set(p.qb, (volume.get(p.qb) || 0) + 1);
+    // A QB can appear only on a mixed drive. Keep the selection intact
+    // and show an empty sample instead of switching to league data.
+    if (p.passer && !volume.has(p.passer)) volume.set(p.passer, 0);
+  }
+  const ids = [...volume.keys()].sort((a,b) => volume.get(b) - volume.get(a));
+  if (!ids.includes(primary)) primary = compare ? ids[0] : '';
+  const name = id => season.players[id].name;
+  const options = allowed => allowed.slice().sort((a,b) => name(a).localeCompare(name(b))).map(id => new Option(name(id), id));
+  $('qb').replaceChildren(...(compare ? [] : [new Option('All QBs', '')]), ...options(ids));
+  $('qb').value = primary;
+  if (compare) {
+    const others = ids.filter(id => id !== primary);
+    $('second').replaceChildren(...(others.length ? options(others) : [new Option('No other QB', '')]));
+    if (others.length) $('second').value = others.includes(secondary) ? secondary : others[0];
+  }
+}
 
 function playerOptions(field, pairs, current) {
   const select = $(field);
@@ -36,20 +121,32 @@ function refreshPlayers(qb = $('qb').value, receiver = $('receiver').value) {
   playerOptions('receiver', seasonPairs.filter(r => !qb || r.qb === qb), receiver);
   receiver = $('receiver').value;
   playerOptions('qb', seasonPairs.filter(r => !receiver || r.receiver === receiver), qb);
-  selectedPair = seasonPairs.find(r => r.qb === qb && r.receiver === receiver);
-  pairWeeks = selectedPair ? byWeek(season, selectedPair, $('team').value) : [];
+  const allWeeks = targetData === season ? seasonPairs : aggregate(targetData, $('team').value);
+  selectedPair = allWeeks.find(r => r.qb === qb && r.receiver === receiver);
+  pairWeeks = selectedPair ? byWeek(targetData, selectedPair, $('team').value) : [];
+  // Retain a season pairing when the receiver had zero targets in the
+  // selected situation but the QB targeted other players.
+  if (qb && receiver && !selectedPair) {
+    const pair = seasonPairs.find(r => r.qb === qb && r.receiver === receiver);
+    const other = allWeeks.find(r => r.qb === qb);
+    if (pair && other) {
+      selectedPair = {...pair, targets: 0, share: 0, catches: 0, yards: 0, td: 0,
+        total: other.total, team: other.team, teams: other.teams};
+      pairWeeks = byWeek(targetData, selectedPair, $('team').value);
+    }
+  }
   refreshPool();
 }
 
 function refreshPool() {
   const week = Number($('week').value);
-  const focused = savedOnly || week || $('qb').value || $('receiver').value;
+  const focused = savedOnly || week || $('qb').value || $('receiver').value || targetData !== season;
   $('minimum').value = minimumOverride || (focused ? '1' : '100');
-  if (week && selectedPair) {
-    const row = pairForWeek(selectedPair, pairWeeks, week);
+  if (selectedPair) {
+    const row = week ? pairForWeek(selectedPair, pairWeeks, week) : selectedPair;
     pool = row ? [row] : [];
   } else {
-    pool = week ? aggregate(season, $('team').value, week) : seasonPairs;
+    pool = !week && targetData === season ? seasonPairs : aggregate(targetData, $('team').value, week);
   }
   filter();
 }
@@ -58,13 +155,19 @@ function updateLink() {
   const url = new URL(location.href);
   url.search = '';
   if (!savedOnly) {
-    for (const field of ['team', 'qb', 'receiver', 'week', 'query']) {
+    if (analyzing()) url.searchParams.set('view', view);
+    const fields = ['team','qb','week', ...playFields];
+    if (view === 'compare') fields.push('second');
+    if (!analyzing()) fields.push('receiver', 'query');
+    for (const field of fields) {
       const value = $(field).value;
       if (value && !(field === 'week' && value === '0')) url.searchParams.set(field, value);
     }
-    if (minimumOverride) url.searchParams.set('minimum', minimumOverride);
-    if (sort !== 'share') url.searchParams.set('sort', sort);
-    if (!descending) url.searchParams.set('asc', '1');
+    if (!analyzing()) {
+      if (minimumOverride) url.searchParams.set('minimum', minimumOverride);
+      if (sort !== 'share') url.searchParams.set('sort', sort);
+      if (!descending) url.searchParams.set('asc', '1');
+    }
   }
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
@@ -89,7 +192,7 @@ function renderTrend() {
   const show = Boolean(selectedPair && rows.length && !savedOnly);
   cards.classList.toggle('pair', show);
   if (!show) return;
-  const ceiling = Math.ceil(Math.max(...pairWeeks.map(w => w.targets / w.total)) * 10) / 10;
+  const ceiling = Math.max(.1, Math.ceil(Math.max(...pairWeeks.map(w => w.targets / w.total)) * 10) / 10);
   const bars = [...$('week').options].slice(1).map(option => {
     const week = Number(option.value);
     const w = pairWeeks.find(line => line.week === week);
@@ -194,30 +297,51 @@ function reset(params = new URLSearchParams()) {
   $('query').value = params.get('query') || '';
   $('team').value = option('team', '');
   $('week').value = option('week', '0');
+  for (const id of playFields) $(id).value = option(id, '');
   minimumOverride = option('minimum', '');
   sort = option('sort', 'share');
   descending = params.get('asc') !== '1';
-  seasonPairs = aggregate(season, $('team').value);
-  refreshPlayers(params.get('qb') || '', params.get('receiver') || '');
+  if (analyzing()) {
+    analysisOptions(params.get('qb'), params.get('second'));
+  } else {
+    seasonPairs = aggregate(season, $('team').value);
+    $('qb').replaceChildren(new Option('All QBs', ''));
+    playerOptions('qb', seasonPairs, params.get('qb'));
+    playerOptions('receiver', seasonPairs, params.get('receiver'));
+  }
+  refreshContext();
 }
 
-function tab(showSaved) {
-  savedOnly = showSaved;
-  $('leaders').setAttribute('aria-pressed', !savedOnly);
-  $('saved').setAttribute('aria-pressed', savedOnly);
-  document.querySelector('h1').textContent = savedOnly ? 'Saved pairs' : 'Target Share';
-  reset();
+function tab(next, params = new URLSearchParams(location.search)) {
+  if (next === 'saved') params = new URLSearchParams();
+  view = next;
+  savedOnly = view === 'saved';
+  for (const id of Object.keys(views)) $(id).setAttribute('aria-pressed', id === view);
+  document.querySelector('h1').textContent = views[view];
+  board.hidden = $('cards').hidden = analyzing();
+  $('analysis').hidden = $('analysisFilters').hidden = !analyzing();
+  $('second').hidden = view !== 'compare';
+  $('situations').open = analyzing() && matchMedia('(min-width: 801px)').matches;
+  if (analyzing()) $('analysisFilters').prepend($('team'), $('qb'));
+  else $('receiver').before($('team'), $('qb'));
+  reset(params);
 }
 
 function showPair(row) {
-  const weekly = byWeek(season, row, $('team').value);
+  const weekly = byWeek(targetData, row, $('team').value);
   const link = new URLSearchParams({qb: row.qb, receiver: row.receiver});
   if ($('team').value) link.set('team', $('team').value);
+  for (const [key, value] of Object.entries(filters())) if (value) link.set(key, value);
+  const offense = new URLSearchParams(link);
+  offense.delete('receiver');
+  offense.set('view', 'offense');
+  if (+$('week').value) offense.set('week', $('week').value);
   $('detail').innerHTML = `
     <h2 id="dialogTitle">${escape(row.passer)} → ${escape(row.name)}</h2>
     <p>${$('week').value === '0' ? 'All weeks' : 'Week ' + $('week').value} · ${row.targets} of ${row.total} targets · <b>${pct(row.share)}</b> ${bookmark(row)}<br>
       ${row.catches} receptions · ${row.yards} yards · ${row.td} TD</p>
     <a href="?${link}">View this pair across all weeks →</a>
+    <br><a href="?${offense}">Explore ${escape(row.passer)}’s offense →</a>
     <h3>2026 weekly breakdown</h3>
     <table><thead><tr><th>Week</th><th>Team</th><th>Targets</th><th>Share</th><th>Rec</th><th>Yds</th><th>TD</th></tr></thead>
     <tbody>${weekly.map(w => `<tr class="${w.week === Number($('week').value) ? 'selected' : ''}">
@@ -228,15 +352,20 @@ function showPair(row) {
 }
 
 function exportCSV() {
-  const records = [
+  const records = analyzing() ? [
+    ['2026 regular season', views[view], location.href],
+    ['QB coverage', $('scope').value === 'full' ? 'Full-snap games only' :
+      $('qb').value || $('scope').value ? 'Full-snap games and single-QB drives' : 'All team plays'],
+    [], ...(analysis.s ? offenseCSV(analysis, usageRows) : analysis.records),
+  ] : [
     ['Season', 'Week', 'Team', 'Quarterback', 'Receiver', 'Position', 'Target share', 'Targets', 'QB targets', 'Receptions', 'Yards', 'TD'],
     ...rows.map(r => [season.season, Number($('week').value) || 'All', r.team, r.passer, r.name,
       r.position, pct(r.share), r.targets, r.total, r.catches, r.yards, r.td]),
   ];
-  const csv = records.map(record => record.map(s => '"' + String(s).replaceAll('"', '""') + '"').join(',')).join('\r\n');
+  const csv = records.map(record => record.map(s => '"' + String(s ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
-  link.download = 'target-share-2026.csv';
+  link.download = (analyzing() ? view : 'target-share') + '-2026.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -247,26 +376,72 @@ function init() {
   for (const week of new Set(season.weekly.map(row => row[0]))) {
     $('week').add(new Option('Week ' + week, week));
   }
-  for (const [code, [name]] of Object.entries(teams)) $('team').add(new Option(name, code));
+  plays = decodePlays(season);
+  for (const [code, [name]] of Object.entries(teams)) {
+    $('team').add(new Option(name, code));
+    $('opponent').add(new Option(name, code));
+  }
   const headers = Object.entries(columns).map(([key, label]) => {
     $('sort').add(new Option('Sort by ' + label.toLowerCase(), key));
     return `<th data-sort="${key}"><button>${label}${icon('both')}</button></th>`;
   });
   table.tHead.rows[0].innerHTML = '<th>#</th>' + headers.join('') + '<th aria-label="Save"></th>';
-  $('week').onchange = refreshPool;
+  $('week').onchange = () => analyzing() ? renderAnalysis() : refreshPool();
   $('team').onchange = () => {
+    if (analyzing()) {
+      analysisOptions($('qb').value, $('second').value);
+      refreshContext();
+      return;
+    }
     seasonPairs = aggregate(season, $('team').value);
     refreshPlayers();
   };
-  $('qb').onchange = $('receiver').onchange = () => refreshPlayers();
+  $('qb').onchange = $('receiver').onchange = () => {
+    if (!analyzing()) return refreshPlayers();
+    analysisOptions($('qb').value, $('second').value);
+    refreshContext();
+  };
+  $('second').onchange = renderAnalysis;
+  for (const id of playFields) $(id).onchange = refreshContext;
+  $('clearSituation').onclick = () => {
+    for (const id of playFields) $(id).value = '';
+    refreshContext();
+  };
   $('minimum').onchange = () => {
     minimumOverride = $('minimum').value;
     filter();
   };
   $('query').oninput = filter;
-  $('resetFilters').onclick = () => reset();
-  $('leaders').onclick = () => tab(false);
-  $('saved').onclick = () => tab(true);
+  $('resetFilters').onclick = $('resetAnalysis').onclick = () => reset();
+  for (const id of Object.keys(views)) $(id).onclick = () => tab(id);
+  $('analysis').onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const {order, split, targets, clear} = button.dataset;
+    if (clear !== undefined) reset();
+    if (order) {
+      usageDesc = usageSort === order ? !usageDesc : order !== 'name';
+      usageSort = order;
+      showPlayers();
+      $('usageTable').querySelector(`[data-order="${order}"]`).focus({preventScroll: true});
+    }
+    if (button.id === 'morePlayers') { expanded = !expanded; showPlayers(); }
+    if (split !== undefined) {
+      const [, conditions] = situations[Number(split)];
+      for (const [key,value] of Object.entries(conditions)) {
+        if (key === 'field' && $('field').value === 'goal' && value === 'red') continue;
+        if (key === 'distance' && $('distance').value === '10' && value === 'long') continue;
+        $(key).value = value;
+      }
+      refreshContext();
+      $('context').scrollIntoView({block: 'start'});
+    }
+    if (targets !== undefined) {
+      const params = new URLSearchParams(location.search);
+      if ($('qb').value && !$('scope').value) params.set('scope', 'drives');
+      tab('leaders', params);
+    }
+  };
   $('export').onclick = exportCSV;
   $('cards').addEventListener('error', e => {
     if (e.target.matches('.photo')) e.target.remove();
@@ -304,7 +479,7 @@ function init() {
       refreshPool();
     }
     if (e.target.id === 'clear') reset();
-    if (e.target.id === 'browse') tab(false);
+    if (e.target.id === 'browse') tab('leaders');
     const button = e.target.closest('[data-save]');
     if (button) {
       const id = button.dataset.save;
@@ -320,8 +495,9 @@ function init() {
     const id = e.target.closest('[data-id]')?.dataset.id;
     if (id) showPair(rows.find(r => r.id === id));
   });
-  board.hidden = false;
-  reset(new URLSearchParams(location.search));
+  $('context').hidden = false;
+  const initial = new URLSearchParams(location.search).get('view');
+  tab(['offense','compare'].includes(initial) ? initial : 'leaders');
 }
 
 $('how').onclick = () => {
