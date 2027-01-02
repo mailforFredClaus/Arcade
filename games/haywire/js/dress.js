@@ -243,7 +243,7 @@ function machine(b, box, rnd) {
         } else if (kind === 0 || g < 0.9) {           // louvres
           b.mat(times(hex(tone), 0.7), 'paint').bevel(0.006).shade(0.6); pane(-m, y0 + g * 0.2, m, y0 + g * 0.85, 0.008); b.shade(1);
           b.mat(tone, 'paint');
-          for (let q = 0, c = Math.max(3, Math.round((g * 0.6) / 0.11)); q < c; q++) { const y = y0 + g * 0.23 + (q / c) * g * 0.6; b.hexa([[x - m, y, f + s * 0.045], [x + m, y, f + s * 0.045], [x + m, y, f], [x - m, y, f], [x - m, y + 0.02, f + s * 0.03], [x + m, y + 0.02, f + s * 0.03], [x + m, y + 0.06, f], [x - m, y + 0.06, f]].map((p) => p), 0); }
+          for (let q = 0, c = Math.max(3, Math.round((g * 0.6) / 0.11)); q < c; q++) { const y = y0 + g * 0.23 + (q / c) * g * 0.6; const Q = s > 0 ? 1 : -1; b.hexa([[x - m * Q, y, f + s * 0.045], [x + m * Q, y, f + s * 0.045], [x + m * Q, y, f], [x - m * Q, y, f], [x - m * Q, y + 0.02, f + s * 0.03], [x + m * Q, y + 0.02, f + s * 0.03], [x + m * Q, y + 0.06, f], [x - m * Q, y + 0.06, f]], 0); }
         } else if (kind === 1) {                      // a control panel
           b.mat('#c9cabf', 'paint').bevel(0.01); pane(-m, y0 + g * 0.45, m, y0 + g * 0.88, 0.03);
           b.mat('#0e2a22', 'glass', 'gloss'); pane(-m + 0.06, y0 + g * 0.62, 0, y0 + g * 0.84, 0.036);

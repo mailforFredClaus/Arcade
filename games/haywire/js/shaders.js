@@ -61,7 +61,7 @@ flat out vec4 vTint;
 flat out mat3 vRot;
 flat out int vSurf;
 void main() {
-  mat3 rot = mat3(iA.xyz, iB.xyz, iC.xyz);
+  mat3 rot = transpose(mat3(iA.xyz, iB.xyz, iC.xyz));
   vec3 w = rot * aPos + vec3(iA.w, iB.w, iC.w);
   int s = int(aCol.a * 255.0 + 0.5);
   if (uSway > 0.0 && (s & 31) == 16) w.xz += uSway * vec2(sin(uTime * 1.7 + w.x * 0.9 + w.y), cos(uTime * 1.3 + w.z * 0.8 + w.y)) * 0.045;
@@ -120,7 +120,7 @@ void main() {
   vec3 P = vec3(uv / uSize[surf], float(surf));
   vec4 k = texture(uColour, P), q = texture(uRelief, P);
   vec3 paint = vCol.rgb * ((vSurf & 32) != 0 ? vTint.rgb : vec3(1.0));
-  if (glows) { o = vec4(haze(paint * (1.0 + 7.0 * vTint.a) * (0.6 + 0.4 * max(0.0, dot(normalize(vRot * no), V))), uEye, vPos), uMask); return; }
+  if (glows) { o = vec4(haze(paint * (2.2 + 9.0 * vTint.a) * (0.6 + 0.4 * max(0.0, dot(normalize(vRot * no), V))), uEye, vPos), uMask); return; }
   vec3 tex = k.rgb * k.rgb, alb = mix(tex, tex * 2.0 * paint, k.a);
   vec2 nm = (q.rg * 2.0 - 1.0) * 1.0; float rough = q.b, metal = q.a;
   if (glassy) { rough = 0.08; metal = 0.6; nm = vec2(0.0); }
@@ -180,7 +180,7 @@ void main() {
     col += uLCol[i] * at * (diff * max(dot(n, d) * 0.8 + 0.2, 0.0) + F * min(ggx(max(dot(n, H), 0.0), max(a2, 0.02)), 8.0) * 0.2 * step(0.0, dot(n, d)));
   }
   // A copy can be made to flash (just hit, just spawned).
-  col += vTint.rgb * vTint.a * (0.25 + fr * 2.0);
+  col += mix(vTint.rgb, vec3(1.0), 0.45) * vTint.a * (0.3 + fr * 2.0);
   if (uMask > 0.5) col = haze(col, uEye, vPos);
   o = vec4(clamp(col, 0.0, 60.0), uMask);
 }`;
@@ -192,7 +192,7 @@ layout(location=5) in vec4 iA;
 layout(location=6) in vec4 iB;
 layout(location=7) in vec4 iC;
 uniform mat4 uVP;
-void main() { gl_Position = uVP * vec4(mat3(iA.xyz, iB.xyz, iC.xyz) * aPos + vec3(iA.w, iB.w, iC.w), 1.0); }`;
+void main() { gl_Position = uVP * vec4(transpose(mat3(iA.xyz, iB.xyz, iC.xyz)) * aPos + vec3(iA.w, iB.w, iC.w), 1.0); }`;
 export const DEPTH_FRAG = `#version 300 es
 precision mediump float;
 void main() {}`;

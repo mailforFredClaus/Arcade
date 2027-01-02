@@ -13,6 +13,7 @@
 //   camp   (marksmen) hold a window or a roof for a while
 
 import { STEP_UP } from './world.js';
+import { GADGETS, callShells } from './extras.js';
 import { REVIVE_TIME, SQUAD, THRUST, KICK, blowOf, meets } from './engine.js';
 
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
@@ -35,15 +36,20 @@ const LANE_Z = [[0, 21], [21, 43], [43, 64]];
 
 const wrap = (a) => a - TAU * Math.round(a / TAU);
 
+// (Hold: is there another point that wants taking or saving?)
+const objs2 = (m, s, o) => m.objectives().some((x) => x !== o && m.wants(x, s.team));
+
 export class Brain {
   constructor(match, soldier, skill) {
     this.m = match;
     this.s = soldier;
     this.w = match.world;
-    this.k = SKILL[skill] || SKILL[1];
+    this.setSkill(skill);
     this.salt = soldier.id * 7919 + 13;
     this.reset();
   }
+
+  setSkill(skill) { this.k = SKILL[skill] || SKILL[1]; }
 
   reset() {
     this.mode = 'roam';
@@ -126,7 +132,7 @@ export class Brain {
     const s = this.s, m = this.m, inp = s.in;
     inp.mx = inp.mz = 0;
     inp.jump = false;
-    inp.fire = inp.reload = inp.nade = inp.sprint = inp.crouch = inp.ads = inp.melee = inp.toss = inp.use = inp.prone = inp.slide = false;
+    inp.fire = inp.reload = inp.nade = inp.sprint = inp.crouch = inp.ads = inp.melee = inp.toss = inp.use = inp.prone = inp.slide = inp.gadget = inp.call = false;
     // Out of rounds for its main gun: pick up whatever is lying at its feet.
     if (this.dry() && (m.tick + s.id) % 10 === 0 && m.dropNear(s)) inp.use = !s.useHeld;
     inp.slot = -1;
@@ -135,8 +141,9 @@ export class Brain {
     // about where to go; and now and then, whether its objective still
     // needs it (taken, for an attacker; quiet while another is being
     // taken, for a defender).
-    if (m.type === 'adv') {
-      if (this.sector !== m.sector) {
+    const goals = this.goals = m.type === 'adv' || m.type === 'hold';
+    if (goals) {
+      if (m.type === 'adv' && this.sector !== m.sector) {
         this.sector = m.sector;
         this.obj = null;
         this.waitUntil = 0;
@@ -186,6 +193,7 @@ export class Brain {
       if (s.slot === 1 && (main.mag > 0 || main.reserve > 0 || (main.gun.kind === 'melee' && main.gun.id !== 'spear'))) inp.slot = 0;
     }
     this.unstick();
+    if ((m.tick + s.id * 7) % 12 === 0 && m.mode.id === 'guns') this.gadget();
 
     // Turn the walking direction into forward and sideways, as the keys would give.
     const sy = Math.sin(inp.yaw), cy = Math.cos(inp.yaw);
@@ -535,7 +543,7 @@ export class Brain {
     if (this.plan === 'move') return;
     const o = this.obj, held = m.time - this.holdSince;
     // Advance: on towards the objective, a piece of cover at a time.
-    const forward = m.type === 'adv' && o && !this.astray && (s.team === m.attack ? !o.own : o.a > 0 || o.p > 0.02) && Math.hypot(o.x - s.x, o.z - s.z) > 4;
+    const forward = this.goals && o && !this.astray && m.wants(o, s.team) && Math.hypot(o.x - s.x, o.z - s.z) > 4;
     if (forward && held > (this.mover ? 2.5 : 5) + r.next() * 2) {
       const n = this.findCover(tx, ty, tz, 'fight', 14, o, false, 3);
       if (n >= 0 && this.moveTo(n)) return;
@@ -807,7 +815,7 @@ export class Brain {
       inp.crouch = this.holdLow;
       inp.ads = s.weapons[s.slot].gun.alt !== 'throw';
       // (Hit from somewhere it can't see: move. But not off an objective it is holding.)
-      if (m.time - s.hurtAt < 0.4 && !(m.type === 'adv' && this.obj && Math.hypot(this.obj.x - s.x, this.obj.z - s.z) < 12)) this.waitUntil = 0;
+      if (m.time - s.hurtAt < 0.4 && !(this.goals && this.obj && Math.hypot(this.obj.x - s.x, this.obj.z - s.z) < 12)) this.waitUntil = 0;
       return;
     }
     if (!this.path || this.goal < 0 || m.time >= this.repathAt) this.newGoal();
@@ -820,6 +828,7 @@ export class Brain {
         return;
       }
       const quick = s.weapons[0].gun.id === 'smg' || s.weapons[0].gun.id === 'shotgun';
+      if (m.type === 'stand' && s.team) { this.waitUntil = m.time + 0.2; return; }
       this.waitUntil = m.time + (quick ? 1 + r.next() * 3 : 2.5 + r.next() * 7);
       this.holdLow = r.next() < 0.4;
       // Face the nearest place an enemy was seen lately, else their end of the yard.
@@ -846,6 +855,15 @@ export class Brain {
   // enough; otherwise each squad guards its own.
   pickObjective() {
     const s = this.s, m = this.m, r = m.rng, objs = m.objectives();
+    // Hold: the nearest that needs them, each squad leaning to a different one; or stand guard.
+    if (m.type === 'hold') {
+      let best = objs[0], bestD = Infinity;
+      objs.forEach((o, k) => {
+        const d = Math.hypot(o.x - s.x, o.z - s.z) + (m.wants(o, s.team) ? 0 : 38) + (((s.team ? objs.length - 1 - k : k) + s.squad + (s.id % SQUAD > 1 ? 1 : 0)) % objs.length) * 16 + r.next() * 14;
+        if (d < bestD) { bestD = d; best = o; }
+      });
+      return best;
+    }
     if (s.team === m.attack) {
       const open = objs.filter((o) => !o.own);
       if (!open.length) return objs[0];
@@ -865,9 +883,9 @@ export class Brain {
   // defenders do, while it is being taken. (Decided afresh every few seconds.)
   push() {
     const s = this.s, m = this.m, o = this.obj, r = m.rng;
-    if (m.type !== 'adv' || !o || this.astray) return false;
-    const mine = s.team === m.attack, d = Math.hypot(o.x - s.x, o.z - s.z);
-    const want = mine ? !o.own : o.a > 0 || o.p > 0.02;
+    if (!this.goals || !o || this.astray) return false;
+    const mine = m.type === 'hold' || s.team === m.attack, d = Math.hypot(o.x - s.x, o.z - s.z);
+    const want = m.wants(o, s.team);
     if (!want || d < 3 || d > 60) return false;
     if (m.time > this.pushAt) {
       this.pushAt = m.time + 2 + r.next() * 3;
@@ -905,6 +923,7 @@ export class Brain {
   // Should it leave the objective it is at for another?
   needsMove() {
     const s = this.s, m = this.m, o = this.obj;
+    if (m.type === 'hold') return !m.wants(o, s.team) && m.rng.next() < 0.3 && objs2(m, s, o);
     if (s.team === m.attack) return o.own;
     if (o.a > 0 || o.p > 0.02 || o.own) return false;
     return m.objectives().some((x) => x !== o && (x.a > 0 || x.p > 0.05)) && m.rng.next() < 0.35;
@@ -913,7 +932,8 @@ export class Brain {
   // Would going after something at (x, z) take it too far from its objective?
   leashed(x, z) {
     const m = this.m, o = this.obj;
-    if (m.type !== 'adv' || !o || this.astray) return false;
+    if (!this.goals || !o || this.astray) return false;
+    if (m.type === 'hold') return Math.hypot(x - o.x, z - o.z) > 26;
     const mine = this.s.team === m.attack;
     return Math.hypot(x - o.x, z - o.z) > (mine ? (o.own ? 45 : 16) : 24);
   }
@@ -943,7 +963,33 @@ export class Brain {
 
   // ---- medics -----------------------------------------------------------------------------
 
-  medic() { return !!this.m.classes[this.s.cls].medic; }
+  // (In Last Stand anyone on the team can, and does.)
+  medic() { return !!this.m.classes[this.s.cls].medic || (this.m.type === 'stand' && !this.s.team); }
+
+  // ---- gadgets and streaks ------------------------------------------------------------------
+
+  // Is now the time to use its gadget?
+  gadget() {
+    const s = this.s, m = this.m, inp = s.in, t = this.target, r = m.rng, k = this.k;
+    const seen = t && this.visible && m.time - this.tSeen > k.react, dist = t ? Math.hypot(t.x - s.x, t.z - s.z) : 99;
+    // Shells, on someone it has just lost sight of or is a good way off.
+    if (s.calls > 0 && t && dist > 13 && m.time - this.lastSeen < 4 && r.next() < 0.3) callShells(m, s, { x: this.lx, z: this.lz });
+    if (s.gadT > 0) return;
+    const g = GADGETS[m.classes[s.cls].gadget];
+    if (!g || r.next() > 0.25 + 0.35 * k.dance) return;
+    let go = false;
+    if (g.id === 'overclock') go = seen && dist < 32;
+    else if (g.id === 'dash') go = (seen && dist > 5 && dist < 16 && this.plan === 'move') || (m.time - s.hurtAt < 0.5 && s.hp < s.maxHp * 0.6);
+    else if (g.id === 'pulse') go = seen && dist < 6;
+    else if (g.id === 'barrier') go = seen && dist > 9 && (!this.atCover || s.supp > 0.4);
+    else if (g.id === 'scan') go = (this.mode === 'camp' || this.mode === 'hunt' || this.mode === 'hold') && m.soldiers.some((e) => e.alive && e.team !== s.team && Math.hypot(e.x - s.x, e.z - s.z) < 40);
+    else if (g.id === 'mend') {
+      let need = s.hp < s.maxHp * 0.55 ? 1 : 0;
+      for (const e of m.soldiers) if (e !== s && e.alive && e.team === s.team && e.hp < e.maxHp * 0.7 && Math.hypot(e.x - s.x, e.z - s.z) < 5) need++;
+      go = need > 0 && !seen;
+    }
+    if (go) inp.gadget = !s.gadHeld;
+  }
 
   // A team-mate down near enough to get to before it's too late.
   findBody() {
@@ -1004,10 +1050,22 @@ export class Brain {
     // right into one it hasn't taken; a defender stands guard round its own,
     // in cover, and goes right in when it is being taken. The long guns and
     // bows keep a little way off.
-    if (m.type === 'adv') {
+    // Last Stand: the waves come straight for whoever is nearest.
+    if (m.type === 'stand' && s.team) {
+      let best = null, bestD = Infinity;
+      for (const e of m.soldiers) {
+        if (e.team || !e.alive) continue;
+        const d = Math.hypot(e.x - s.x, e.z - s.z) * (0.8 + 0.4 * r.next());
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      if (best) this.goTo(w.nodeAt(best.x, best.y + 0.3, best.z), 4, true);
+      if (!this.path) this.waitUntil = m.time + 0.3;
+      return;
+    }
+    if (this.goals) {
       const o = this.obj = this.pickObjective(), mine = s.team === m.attack;
       const id = s.weapons[0].gun.id, far = id === 'sniper' || id === 'bow';
-      const into = (mine && !o.own) || (!mine && (o.a > 0 || o.p > 0.02));
+      const into = m.wants(o, s.team);
       const [r0, r1] = far ? [8, 18] : into ? [0, 3.6] : [3, 11];
       let best = -1, bestScore = -Infinity;
       for (let k = 0; k < 8; k++) {
@@ -1029,7 +1087,7 @@ export class Brain {
     // A squad keeps together: away from its leader (the first of it still
     // standing, which may be the player), it goes back to them.
     const lead = m.soldiers.find((e) => e.alive && e.team === s.team && e.squad === s.squad);
-    if (lead && lead !== s && Math.hypot(lead.x - s.x, lead.z - s.z) > 14 && r.next() < 0.8) {
+    if (lead && lead !== s && Math.hypot(lead.x - s.x, lead.z - s.z) > (m.type === 'stand' ? 8 : 14) && r.next() < 0.8) {
       const a = r.next() * Math.PI * 2;
       const n = w.nodeAt(lead.x + Math.cos(a) * 4, lead.y + 0.6, lead.z + Math.sin(a) * 4);
       if (n >= 0) { this.goTo(n, 6, true); if (this.path) return; }

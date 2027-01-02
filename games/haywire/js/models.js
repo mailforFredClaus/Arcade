@@ -1,333 +1,313 @@
-// Haywire: the models, built from boxes and bars. A robot comes in pieces
-// (two thighs, two shins, hips, and a top half holding its gun) so it can
-// walk, crouch and aim, and so it can fall to bits when it is scrapped.
-// Everything faces north (towards -z) with its feet or grip at the origin.
+// Haywire: the robots, built from blocks and bars. A robot comes in pieces
+// (thighs, shins, feet, hips, chest, head, two-part arms and hands) so it can
+// walk, crouch, aim and reload, and fall to bits when it is scrapped. Each
+// class has its own chest and head, so you can tell what's coming by its
+// outline. Everything faces north (towards -z).
 
 import { Builder, M } from './gl.js';
+import { makeGuns } from './guns.js';
 
 export const HIP = 0.94, THIGH = 0.44, SHIN = 0.5, WAIST = 0.1; // a robot's legs, in metres
-export const HOLD = [0.1, 0.27, -0.42]; // where the top half grips its gun
+export const HOLD = [0.09, 0.27, -0.36]; // where the top half grips its gun
+const UPPER = 0.31, FORE = 0.3; // and its arms
+const ANKLE = 0.075;
 export const TEAM = [
-  { main: '#2f7df0', dark: '#1e4f9c', glow: [0.35, 0.7, 1] },
-  { main: '#f0761c', dark: '#a84a10', glow: [1, 0.45, 0.12] },
+  { main: '#2f7df0', tint: [0.045, 0.24, 0.86], glow: [0.35, 0.7, 1] },
+  { main: '#f0761c', tint: [0.86, 0.2, 0.018], glow: [1, 0.45, 0.12] },
 ];
-const STEEL = '#3a4049', DARK = '#23272e', PALE = '#c8ced6', JOINT = '#15181c';
+const SHELL = '#9da3a8', FRAME = '#3a3f45', DARK = '#1e2124', JOINT = '#6e747a', WHITE = '#dfe1de', RED = '#d6312b', CLOTH = '#4c4a3c';
+const T = '#ffffff'; // (takes the team's colour)
 
-// A matrix that carries the z axis from a to b: for laying a box along a limb.
-function along(a, b) {
-  let zx = b[0] - a[0], zy = b[1] - a[1], zz = b[2] - a[2];
-  const l = Math.hypot(zx, zy, zz) || 1;
-  zx /= l; zy /= l; zz /= l;
-  let xx = zz, xy = 0, xz = -zx; // up cross z
-  let xl = Math.hypot(xx, xz);
-  if (xl < 1e-4) { xx = 1; xz = 0; xl = 1; }
-  xx /= xl; xz /= xl;
-  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-  return { m: new Float32Array([xx, xy, xz, 0, yx, yy, yz, 0, zx, zy, zz, 0, a[0], a[1], a[2], 1]), len: l };
-}
-function limb(b, a, c, w, color) {
-  const { m, len } = along(a, c);
-  b.with(m, () => b.box(-w, -w, -w * 0.4, w, w, len + w * 0.4, color));
-}
-
-function robot(R, team) {
-  const t = TEAM[team];
-  const thigh = new Builder()
-    .box(-0.075, -THIGH, -0.085, 0.075, 0.03, 0.085, STEEL)
-    .box(-0.085, -THIGH - 0.05, -0.1, 0.085, -THIGH + 0.07, 0.07, t.main); // the knee
-  const shin = new Builder()
-    .box(-0.065, -SHIN + 0.08, -0.07, 0.065, 0, 0.075, DARK)
-    .box(-0.08, -SHIN + 0.08, -0.085, 0.08, -0.2, 0.0, t.dark)
-    .box(-0.085, -SHIN, -0.2, 0.085, -SHIN + 0.09, 0.1, STEEL); // the foot
-  const hips = new Builder()
-    .box(-0.18, -0.07, -0.11, 0.18, WAIST + 0.02, 0.11, DARK)
-    .box(-0.1, -0.1, -0.12, 0.1, 0.02, -0.08, t.dark);
-  // The top half: its origin is the waist.
-  const top = new Builder()
-    .box(-0.2, 0, -0.12, 0.2, 0.2, 0.12, STEEL) // belly
-    .box(-0.25, 0.18, -0.15, 0.25, 0.47, 0.14, t.main) // chest
-    .box(-0.17, 0.22, -0.175, 0.17, 0.43, -0.15, t.dark)
-    .box(-0.16, 0.1, 0.12, 0.16, 0.44, 0.25, DARK) // pack
-    .box(-0.37, 0.33, -0.1, -0.24, 0.5, 0.1, t.main) // shoulders
-    .box(0.24, 0.33, -0.1, 0.37, 0.5, 0.1, t.main)
-    .box(-0.05, 0.47, -0.05, 0.05, 0.52, 0.05, JOINT) // neck
-    .box(-0.12, 0.5, -0.135, 0.12, 0.745, 0.115, PALE) // head
-    .box(-0.125, 0.69, -0.14, 0.125, 0.755, 0.12, t.main)
-    .box(0.07, 0.745, 0.03, 0.085, 0.9, 0.045, JOINT); // aerial
-  limb(top, [0.3, 0.42, 0], [0.27, 0.2, -0.17], 0.055, STEEL);
-  limb(top, [0.27, 0.2, -0.17], [HOLD[0] + 0.02, HOLD[1] - 0.04, HOLD[2] + 0.02], 0.048, t.dark);
-  limb(top, [-0.3, 0.42, 0], [-0.25, 0.2, -0.24], 0.055, STEEL);
-  limb(top, [-0.25, 0.2, -0.24], [HOLD[0] - 0.06, HOLD[1] - 0.03, HOLD[2] - 0.26], 0.048, t.dark);
-  // The bits that glow: the visor and a light on the chest.
-  const glow = new Builder()
-    .box(-0.105, 0.585, -0.142, 0.105, 0.655, -0.136, [1, 1, 1])
-    .box(-0.04, 0.3, -0.18, 0.04, 0.36, -0.176, [1, 1, 1]);
-  return { thigh: R.mesh(thigh), shin: R.mesh(shin), hips: R.mesh(hips), top: R.mesh(top), glow: R.mesh(glow) };
-}
-
-// ---- guns ------------------------------------------------------------------------------
-
-// Each gun points along -z with its grip at the origin. sight: how high the
-// line of its sights is. muzzle: how far forward the end of the barrel is.
-const GUN_SHAPES = {
-  rifle(b, acc) {
-    b.box(-0.028, -0.02, -0.32, 0.028, 0.07, 0.12, STEEL);
-    b.box(-0.032, -0.005, -0.52, 0.032, 0.062, -0.32, DARK);
-    b.rod(0, 0.03, -0.52, -0.66, 0.014, 0.014, JOINT);
-    b.box(-0.022, -0.045, 0.12, 0.022, 0.06, 0.36, DARK);
-    b.box(-0.026, -0.07, 0.34, 0.026, 0.065, 0.39, JOINT);
-    b.box(-0.018, -0.2, -0.13, 0.018, -0.02, -0.05, JOINT);
-    b.box(-0.018, -0.13, 0.02, 0.018, -0.02, 0.07, DARK);
-    b.box(-0.03, 0.02, -0.28, 0.03, 0.04, -0.02, acc);
-    return { sight: 0.1, muzzle: 0.66, rear: -0.0, front: -0.5 };
-  },
-  smg(b, acc) {
-    b.box(-0.027, -0.02, -0.22, 0.027, 0.065, 0.1, STEEL);
-    b.rod(0, 0.03, -0.22, -0.38, 0.016, 0.016, JOINT);
-    b.box(-0.03, 0.0, -0.3, 0.03, 0.06, -0.2, DARK);
-    b.box(-0.016, -0.27, -0.1, 0.016, -0.02, -0.04, JOINT);
-    b.box(-0.018, -0.12, 0.02, 0.018, -0.02, 0.07, DARK);
-    b.box(-0.014, 0.0, 0.1, 0.014, 0.05, 0.26, DARK);
-    b.box(-0.024, -0.05, 0.25, 0.024, 0.06, 0.29, JOINT);
-    b.box(-0.029, 0.02, -0.18, 0.029, 0.04, 0.02, acc);
-    return { sight: 0.095, muzzle: 0.38, rear: 0.02, front: -0.28 };
-  },
-  shotgun(b, acc) {
-    b.box(-0.03, -0.025, -0.2, 0.03, 0.07, 0.1, STEEL);
-    b.rod(0, 0.045, -0.2, -0.72, 0.021, 0.021, JOINT);
-    b.rod(0, 0.0, -0.2, -0.62, 0.017, 0.017, DARK);
-    b.box(-0.034, -0.03, -0.5, 0.034, 0.03, -0.3, '#8a5a2c');
-    b.box(-0.024, -0.06, 0.1, 0.024, 0.055, 0.4, '#8a5a2c');
-    b.box(-0.018, -0.12, 0.03, 0.018, -0.02, 0.08, '#6f4722');
-    b.box(-0.031, 0.02, -0.16, 0.031, 0.04, 0.04, acc);
-    return { sight: 0.085, muzzle: 0.72, rear: 0.04, front: -0.7 };
-  },
-  lmg(b, acc) {
-    b.box(-0.034, -0.03, -0.3, 0.034, 0.085, 0.16, STEEL);
-    b.box(-0.036, 0.0, -0.56, 0.036, 0.07, -0.3, DARK);
-    b.rod(0, 0.035, -0.56, -0.8, 0.018, 0.018, JOINT);
-    b.box(-0.085, -0.2, -0.2, 0.04, -0.03, -0.03, '#4c5a3c'); // the ammunition box
-    b.box(-0.022, -0.06, 0.16, 0.022, 0.07, 0.42, DARK);
-    b.box(-0.03, -0.09, 0.4, 0.03, 0.075, 0.45, JOINT);
-    b.box(-0.018, -0.14, 0.04, 0.018, -0.03, 0.09, DARK);
-    b.box(-0.008, 0.085, -0.2, 0.008, 0.115, 0.02, JOINT); // carrying handle
-    b.box(-0.012, -0.16, -0.6, 0.012, 0.0, -0.57, JOINT); // bipod, folded
-    b.box(-0.035, 0.03, -0.26, 0.035, 0.05, 0.02, acc);
-    return { sight: 0.125, muzzle: 0.8, rear: 0.06, front: -0.54 };
-  },
-  sniper(b, acc) {
-    b.box(-0.026, -0.02, -0.3, 0.026, 0.065, 0.14, STEEL);
-    b.rod(0, 0.035, -0.3, -1.0, 0.013, 0.011, JOINT);
-    b.rod(0, 0.035, -1.0, -1.08, 0.02, 0.02, DARK);
-    b.box(-0.03, -0.01, -0.46, 0.03, 0.05, -0.3, '#5b6b4a');
-    b.box(-0.024, -0.06, 0.14, 0.024, 0.06, 0.46, '#5b6b4a');
-    b.box(-0.02, 0.06, 0.2, 0.02, 0.085, 0.38, DARK);
-    b.box(-0.016, -0.11, -0.12, 0.016, -0.02, -0.04, JOINT);
-    b.box(-0.018, -0.13, 0.03, 0.018, -0.02, 0.08, DARK);
-    b.rod(0, 0.125, -0.26, 0.12, 0.027, 0.027, DARK, 10); // the scope
-    b.rod(0, 0.125, -0.32, -0.26, 0.036, 0.03, DARK, 10);
-    b.box(-0.012, 0.065, -0.2, 0.012, 0.1, -0.16, JOINT);
-    b.box(-0.012, 0.065, 0.02, 0.012, 0.1, 0.06, JOINT);
-    b.box(-0.028, 0.02, -0.26, 0.028, 0.035, 0.0, acc);
-    return { sight: 0.125, muzzle: 1.08, rear: null, front: null };
-  },
-  // The medic's rifle: long and plain, with a white band and a red cross on the stock.
-  carbine(b, acc) {
-    b.box(-0.026, -0.02, -0.3, 0.026, 0.065, 0.12, STEEL);
-    b.rod(0, 0.028, -0.3, -0.78, 0.013, 0.013, JOINT);
-    b.box(-0.03, -0.012, -0.58, 0.03, 0.05, -0.3, '#7b5534');
-    b.box(-0.022, -0.05, 0.12, 0.022, 0.058, 0.4, '#7b5534');
-    b.box(-0.024, -0.05, 0.2, 0.024, 0.058, 0.26, acc);
-    b.box(-0.025, 0.0, 0.215, 0.025, 0.034, 0.245, '#d6312b');
-    b.box(-0.025, -0.012, 0.225, 0.025, 0.046, 0.235, '#d6312b');
-    b.box(-0.016, -0.11, -0.1, 0.016, -0.02, -0.04, JOINT);
-    b.box(-0.018, -0.12, 0.03, 0.018, -0.02, 0.08, DARK);
-    return { sight: 0.09, muzzle: 0.78, rear: 0.02, front: -0.72 };
-  },
-  pistol(b, acc) {
-    b.box(-0.016, 0.015, -0.2, 0.016, 0.075, 0.05, STEEL);
-    b.box(-0.014, -0.005, -0.18, 0.014, 0.02, 0.04, DARK);
-    b.box(-0.016, -0.13, 0.0, 0.016, 0.0, 0.055, DARK);
-    b.box(-0.017, 0.03, -0.1, 0.017, 0.045, 0.02, acc);
-    return { sight: 0.097, muzzle: 0.2, rear: 0.035, front: -0.19 };
-  },
-};
-// The old arms, laid out the same way: pointing along -z, held at the origin.
-const BLADE = '#d3d9e0', EDGE = '#f1f4f7', WOOD = '#8a5a2c', GOLD = '#c9a13a', WRAP = '#3a2a1c';
-function blade(b, x, z0, z1, tall) {
-  b.box(x - 0.011, -tall, z1, x + 0.011, tall, z0, BLADE);
-  b.box(x - 0.004, -tall - 0.008, z1 + 0.02, x + 0.004, tall + 0.008, z0, EDGE);
-  // A point.
-  b.tri([x - 0.011, -tall, z1], [x + 0.011, -tall, z1], [x, 0, z1 - tall * 3], BLADE);
-  b.tri([x + 0.011, tall, z1], [x - 0.011, tall, z1], [x, 0, z1 - tall * 3], BLADE);
-  b.tri([x - 0.011, tall, z1], [x - 0.011, -tall, z1], [x, 0, z1 - tall * 3], EDGE);
-  b.tri([x + 0.011, -tall, z1], [x + 0.011, tall, z1], [x, 0, z1 - tall * 3], EDGE);
-}
-function dagger(b, x) {
-  blade(b, x, -0.07, -0.34, 0.024);
-  b.box(x - 0.05, -0.014, -0.07, x + 0.05, 0.014, -0.05, GOLD);
-  b.box(x - 0.016, -0.016, -0.05, x + 0.016, 0.016, 0.08, WRAP);
-}
-function axeHead(b, z, size) {
-  b.box(-0.014, -0.03 * size, z - 0.12 * size, 0.014, 0.3 * size, z + 0.12 * size, BLADE);
-  b.box(-0.006, 0.24 * size, z - 0.17 * size, 0.006, 0.34 * size, z + 0.17 * size, EDGE);
-  b.box(-0.02, -0.05 * size, z - 0.05 * size, 0.02, 0.06 * size, z + 0.05 * size, STEEL);
-}
-const OLD_SHAPES = {
-  sword(b) {
-    blade(b, 0, -0.12, -0.98, 0.032);
-    b.box(-0.1, -0.018, -0.12, 0.1, 0.018, -0.09, GOLD);
-    b.box(-0.017, -0.017, -0.09, 0.017, 0.017, 0.1, WRAP);
-    b.cube(0, 0, 0.115, 0.045, 0.045, 0.03, GOLD);
-    return { muzzle: 0.98 };
-  },
-  knife(b) { dagger(b, 0); return { muzzle: 0.34 }; },
-  // A mace: a wooden haft and a flanged iron head, with a white band.
-  mace(b) {
-    b.rod(0, 0, 0.14, -0.6, 0.017, 0.017, WOOD, 6);
-    b.rod(0, 0, -0.5, -0.78, 0.05, 0.05, STEEL, 8);
-    for (let k = 0; k < 4; k++) b.with(M.rotZ((k * Math.PI) / 4), () => b.box(-0.085, -0.008, -0.76, 0.085, 0.008, -0.52, BLADE));
-    b.rod(0, 0, -0.08, -0.16, 0.021, 0.021, '#e8e8e8', 6);
-    return { muzzle: 0.78 };
-  },
-  daggers(b) { dagger(b, 0); dagger(b, -0.3); return { muzzle: 0.34 }; },
-  spear(b) {
-    b.rod(0, 0, 0.9, -1.3, 0.017, 0.017, WOOD, 6);
-    b.rod(0, 0, -1.3, -1.62, 0.04, 0.003, BLADE, 6);
-    b.rod(0, 0, -1.27, -1.3, 0.026, 0.04, GOLD, 6);
-    return { muzzle: 1.62 };
-  },
-  axe(b) {
-    b.rod(0, 0, 0.4, -0.9, 0.021, 0.021, WOOD, 6);
-    axeHead(b, -0.76, 1);
-    b.rod(0, 0, 0.4, 0.44, 0.03, 0.03, GOLD, 6);
-    return { muzzle: 0.9 };
-  },
-  // Held upright: the limbs run up and down, the string behind.
-  bow(b) {
-    const pts = [[0, -0.05], [0.3, -0.045], [0.55, 0.03], [0.72, 0.13]];
-    for (const side of [1, -1]) {
-      for (let k = 0; k < pts.length - 1; k++) limb(b, [0, pts[k][0] * side, pts[k][1]], [0, pts[k + 1][0] * side, pts[k + 1][1]], 0.015 - k * 0.003, WOOD);
-    }
-    b.box(-0.02, -0.07, -0.07, 0.02, 0.07, -0.03, WRAP);
-    b.box(-0.002, -0.72, 0.128, 0.002, 0.72, 0.132, '#e9e2cf');
-    return { muzzle: 0.1 };
-  },
-};
-const THROWN = {
-  arrow(b) {
-    b.rod(0, 0, 0.38, -0.4, 0.007, 0.007, '#c9b38a', 5);
-    b.rod(0, 0, -0.4, -0.47, 0.016, 0.002, BLADE, 5);
-    b.box(-0.03, -0.002, 0.24, 0.03, 0.002, 0.37, '#d8443a');
-    b.box(-0.002, -0.03, 0.24, 0.002, 0.03, 0.37, '#d8443a');
-  },
-  hatchet(b) {
-    b.rod(0, 0, 0.2, -0.26, 0.015, 0.015, WOOD, 6);
-    axeHead(b, -0.2, 0.5);
-  },
-  knife(b) { dagger(b, 0); },
-  spear(b) { OLD_SHAPES.spear(b); },
-};
-
-const ACCENT = { carbine: '#e8e8e8', rifle: '#3fb6c8', smg: '#e8c53a', shotgun: '#d8612c', lmg: '#8fcf5a', sniper: '#b58cf0', pistol: '#d0d5db' };
-
-function gun(R, id) {
+function thigh() {
   const b = new Builder();
-  const info = GUN_SHAPES[id](b, ACCENT[id]);
-  // Iron sights: a notch at the back and a post at the front.
-  if (info.rear !== null) {
-    const top = info.sight, base = top - 0.03;
-    b.box(-0.013, base, info.rear - 0.012, -0.006, top + 0.003, info.rear, JOINT);
-    b.box(0.006, base, info.rear - 0.012, 0.013, top + 0.003, info.rear, JOINT);
-    b.box(-0.0025, base - 0.01, info.front - 0.01, 0.0025, top, info.front, JOINT);
-    b.box(-0.0025, top - 0.006, info.front - 0.011, 0.0025, top, info.front - 0.01, '#ffd84a');
-  }
-  return { mesh: R.mesh(b), ...info };
+  b.mat(JOINT, 'steel').bevel(0.01).with(M.rotY(Math.PI / 2), () => b.rod(0, 0, -0.075, 0.075, 0.062, 0.062, 14));
+  b.mat(FRAME, 'armour').bevel(0.012).taper(0, 0, -THIGH + 0.05, -0.02, 0.085, 0.09, 0.11, 0.12);
+  b.mat(T, 'armour', 'team').bevel(0.02).taper(0, -0.035, -0.33, -0.045, 0.125, 0.1, 0.155, 0.13, 0, 0);
+  b.mat(DARK, 'rubber').bevel(0.004).box(-0.03, -0.29, -0.092, 0.03, -0.1, -0.106);
+  b.mat(JOINT, 'steel').bevel(0.006).bar([0.0, -0.08, 0.066], [0.0, -THIGH + 0.06, 0.055], 0.017, 0.013, 8);
+  b.with(M.chain(M.move(0, -THIGH, 0), M.rotY(Math.PI / 2)), () => b.mat(FRAME, 'steel').bevel(0.008).rod(0, 0, -0.065, 0.065, 0.052, 0.052, 14).mat(JOINT, 'steel').rod(0, 0, -0.072, 0.072, 0.026, 0.026, 10));
+  b.mat(T, 'armour', 'team').bevel(0.018).taper(0, -0.055, -THIGH - 0.06, -THIGH + 0.06, 0.085, 0.045, 0.11, 0.06);
+  return b;
+}
+function shin() {
+  const b = new Builder(), end = -SHIN + ANKLE;
+  b.mat(FRAME, 'armour').bevel(0.012).taper(0, 0.005, end, -0.03, 0.065, 0.075, 0.09, 0.1);
+  b.mat(SHELL, 'armour').bevel(0.018).taper(0, -0.022, end + 0.04, -0.085, 0.095, 0.085, 0.125, 0.11, 0, 0);
+  b.mat(T, 'armour', 'team').bevel(0.006).taper(0, -0.034, end + 0.1, -0.12, 0.05, 0.082, 0.06, 0.1, 0, -0.003);
+  b.mat(SHELL, 'armour').bevel(0.02).taper(0, 0.05, -0.3, -0.06, 0.075, 0.04, 0.1, 0.07, 0, 0.008);
+  b.mat(JOINT, 'steel').bevel(0.004).bar([0.042, -0.28, 0.045], [0.03, end, 0.03], 0.0105, 0.009, 7).bar([-0.042, -0.28, 0.045], [-0.03, end, 0.03], 0.0105, 0.009, 7);
+  return b;
+}
+function foot() {
+  const b = new Builder();
+  b.mat(JOINT, 'steel').bevel(0.006).with(M.rotY(Math.PI / 2), () => b.rod(0, 0, -0.045, 0.045, 0.036, 0.036, 12));
+  b.mat(FRAME, 'armour').bevel(0.014).hexa([[-0.055, -ANKLE + 0.018, 0.1], [0.055, -ANKLE + 0.018, 0.1], [0.06, -ANKLE + 0.018, -0.16], [-0.06, -ANKLE + 0.018, -0.16], [-0.042, 0.02, 0.06], [0.042, 0.02, 0.06], [0.046, -0.025, -0.13], [-0.046, -0.025, -0.13]]);
+  b.mat(T, 'armour', 'team').bevel(0.012).hexa([[-0.058, -ANKLE + 0.02, -0.1], [0.058, -ANKLE + 0.02, -0.1], [0.05, -ANKLE + 0.02, -0.185], [-0.05, -ANKLE + 0.02, -0.185], [-0.048, -0.014, -0.085], [0.048, -0.014, -0.085], [0.04, -0.045, -0.165], [-0.04, -0.045, -0.165]]);
+  b.mat(DARK, 'rubber').bevel(0.006).box(-0.06, -ANKLE, 0.105, 0.06, -ANKLE + 0.022, -0.18);
+  return b;
+}
+function hips() {
+  const b = new Builder();
+  b.mat(FRAME, 'armour').bevel(0.02).taper(0, 0, -0.06, 0.07, 0.24, 0.16, 0.3, 0.2);
+  b.mat(DARK, 'rubber').bevel(0.01).box(-0.155, 0.055, -0.108, 0.155, 0.1, 0.108);
+  b.mat(T, 'armour', 'team').bevel(0.014).taper(0, -0.085, -0.1, 0.05, 0.075, 0.05, 0.13, 0.07);
+  b.both(() => { b.mat(SHELL, 'armour').bevel(0.018).taper(0.155, 0, -0.1, 0.055, 0.045, 0.13, 0.06, 0.17, -0.005); b.mat(DARK, 'rubber').bevel(0.01).box(0.06, 0.03, -0.125, 0.135, 0.085, -0.1); });
+  b.mat(FRAME, 'armour').taper(0, 0.09, -0.08, 0.04, 0.12, 0.05, 0.16, 0.06);
+  return b;
 }
 
-// The player's own forearms, drawn with the gun in first person: they run
-// from the grips down and back off the bottom of the screen.
-function hands(R, info) {
-  const b = new Builder(), sleeve = '#2a3340', band = TEAM[0].dark, glove = '#1b1e23';
-  limb(b, [0.04, -0.09, 0.05], [0.22, -0.34, 0.55], 0.034, sleeve);
-  limb(b, [0.075, -0.14, 0.15], [0.1, -0.175, 0.22], 0.038, band);
-  b.cube(0.01, -0.07, 0.045, 0.055, 0.085, 0.065, glove);
-  const fz = -Math.min(0.34, info.muzzle * 0.5);
-  limb(b, [-0.03, -0.04, fz], [-0.34, -0.3, 0.45], 0.034, sleeve);
-  limb(b, [-0.09, -0.09, fz + 0.14], [-0.13, -0.125, fz + 0.21], 0.038, band);
-  b.cube(-0.01, -0.02, fz, 0.075, 0.055, 0.085, glove);
-  return R.mesh(b);
+// The chest: its origin is the waist. kind: the class.
+function chest(kind) {
+  const b = new Builder(), big = kind === 'gunner' || kind === 'berserker', slim = kind === 'runner' || kind === 'scout' || kind === 'archer', med = kind === 'medic' || kind === 'medicOld', w = big ? 1.1 : slim ? 0.9 : 1;
+  // The belly: a stack of rings that could bend.
+  for (let k = 0; k < 3; k++) b.mat(k % 2 ? DARK : FRAME, 'rubber').bevel(0.014).taper(0, 0.005, k * 0.055, k * 0.055 + 0.06, 0.21 + k * 0.018, 0.15 + k * 0.01, 0.23 + k * 0.018, 0.165 + k * 0.01);
+  b.mat(FRAME, 'armour').bevel(0.025).taper(0, 0.0, 0.15, 0.46, 0.3 * w, 0.2, 0.42 * w, 0.24);
+  // Breastplates in the team's colour.
+  const plate = kind === 'berserker' ? [SHELL, 'armour', ''] : [T, 'armour', 'team'];
+  b.both(() => b.mat(...plate).bevel(0.022).hexa([[0.006, 0.19, -0.1], [0.15 * w, 0.21, -0.085], [0.13 * w, 0.21, -0.135], [0.006, 0.18, -0.15], [0.006, 0.45, -0.07], [0.225 * w, 0.455, -0.06], [0.2 * w, 0.425, -0.145], [0.006, 0.415, -0.175]]));
+  b.mat(SHELL, 'armour').bevel(0.012).box(-0.045, 0.42, -0.15, 0.045, 0.475, -0.06);
+  b.mat(T, 'paint', 'team glow').bevel(0.004).box(-0.022, 0.285, -0.166, 0.022, 0.335, -0.178);
+  b.mat(DARK, 'paint').bevel(0.006).box(-0.031, 0.276, -0.15, 0.031, 0.344, -0.171);
+  // A collar, and the neck.
+  b.mat(FRAME, 'armour').bevel(0.012).taper(0, 0.01, 0.45, 0.5, 0.2, 0.17, 0.14, 0.13);
+  b.mat(DARK, 'rubber').with(M.rotX(-Math.PI / 2), () => b.bevel(0.005).rod(0, -0.005, 0.47, 0.56, 0.045, 0.042, 12));
+  // Shoulders.
+  b.both((_, s) => {
+    b.mat(JOINT, 'steel').bevel(0.01).with(M.rotY(Math.PI / 2), () => b.rod(0, 0.4, 0.18, 0.3 * w, 0.05, 0.05, 12));
+    const P = big ? 1.28 : slim ? 0.84 : 1, x = 0.285 * w, col = med ? [WHITE, 'armour', ''] : plate;
+    b.mat(...col).bevel(0.024).hexa([[x - 0.06 * P, 0.345, 0.085 * P], [x + 0.075 * P, 0.325, 0.07 * P], [x + 0.075 * P, 0.325, -0.07 * P], [x - 0.06 * P, 0.345, -0.085 * P], [x - 0.055 * P, 0.5 + 0.02 * P, 0.07 * P], [x + 0.03 * P, 0.47 + 0.02 * P, 0.055 * P], [x + 0.03 * P, 0.47 + 0.02 * P, -0.055 * P], [x - 0.055 * P, 0.5 + 0.02 * P, -0.07 * P]]);
+    b.mat(SHELL, 'armour').bevel(0.006).hexa([[x + 0.05 * P, 0.345, 0.045 * P], [x + 0.083 * P, 0.34, 0.045 * P], [x + 0.083 * P, 0.34, -0.045 * P], [x + 0.05 * P, 0.345, -0.045 * P], [x + 0.03 * P, 0.43, 0.04 * P], [x + 0.06 * P, 0.425, 0.04 * P], [x + 0.06 * P, 0.425, -0.04 * P], [x + 0.03 * P, 0.43, -0.04 * P]]);
+    if (med) { b.mat(RED, 'paint').bevel(0.002); const q = x + 0.068 * P; b.box(q - 0.02, 0.385, -0.036, q + 0.012, 0.405, 0.036).box(q - 0.02, 0.36, -0.01, q + 0.0125, 0.43, 0.01); }
+    if (kind === 'berserker') for (const [y, z] of [[0.52, -0.03], [0.5, 0.04], [0.44, 0]]) b.mat('#c9c2b2', 'plaster').bar([x - 0.01, y - 0.03, z], [x + 0.09, y + 0.09, z * 1.6], 0.024, 0.002, 8);
+  });
+  // What it carries on its back.
+  const pack = (c, surf = 'armour') => { b.mat(c, surf).bevel(0.022).taper(0, 0.165, 0.13, 0.46, 0.26, 0.11, 0.28, 0.13); b.mat(DARK, 'rubber').bevel(0.006); for (let k = 0; k < 4; k++) b.box(-0.09, 0.19 + k * 0.045, 0.218, 0.09, 0.212 + k * 0.045, 0.235); };
+  if (kind === 'assault') { pack(FRAME); b.both(() => b.mat(SHELL, 'armour').bevel(0.01).with(M.rotX(-Math.PI / 2), () => b.rod(0.155, -0.17, 0.16, 0.42, 0.035, 0.035, 12))); for (let k = -1; k < 2; k++) b.mat(CLOTH, 'burlap').bevel(0.01).box(k * 0.075 - 0.032, 0.08, -0.095, k * 0.075 + 0.032, 0.19, -0.14); }
+  if (kind === 'runner') {
+    b.mat(FRAME, 'armour').bevel(0.02).taper(0, 0.14, 0.16, 0.44, 0.16, 0.07, 0.2, 0.09);
+    b.both(() => { b.mat(JOINT, 'steel').with(M.chain(M.move(0.075, 0.24, 0.19), M.rotX(0.9)), () => b.lathe(0, 0, [[-0.1, 0.03], [0.05, 0.042], [0.1, 0.05], [0.1, 0.038], [0.04, 0.03]], 14)); b.mat(T, 'paint', 'team glow').with(M.chain(M.move(0.075, 0.24, 0.19), M.rotX(0.9)), () => b.lathe(0, 0, [[0.05, 0], [0.05, 0.032]], 14, false)); b.mat(T, 'armour', 'team').bevel(0.008).hexa([[0.08, 0.3, 0.2], [0.1, 0.3, 0.2], [0.1, 0.3, 0.13], [0.08, 0.3, 0.13], [0.16, 0.58, 0.28], [0.175, 0.58, 0.28], [0.175, 0.56, 0.24], [0.16, 0.56, 0.24]]); });
+  }
+  if (kind === 'breacher') {
+    pack(FRAME); b.mat(SHELL, 'armour').bevel(0.02).hexa([[-0.15, 0.1, -0.15], [0.15, 0.1, -0.15], [0.14, 0.1, -0.19], [-0.14, 0.1, -0.19], [-0.2, 0.44, -0.15], [0.2, 0.44, -0.15], [0.18, 0.42, -0.225], [-0.18, 0.42, -0.225]]);
+    b.mat('#e6ad18', 'hazard').bevel(0).quad([-0.15, 0.13, -0.196], [-0.163, 0.2, -0.205], [0.163, 0.2, -0.205], [0.15, 0.13, -0.196]); b.mat(T, 'paint', 'team glow').bevel(0.004).box(-0.022, 0.29, -0.205, 0.022, 0.335, -0.222);
+    b.mat(SHELL, 'armour').bevel(0.012); b.hexa([[-0.15, 0.44, -0.08], [0.15, 0.44, -0.08], [0.16, 0.44, -0.12], [-0.16, 0.44, -0.12], [-0.14, 0.57, -0.13], [0.14, 0.57, -0.13], [0.15, 0.57, -0.16], [-0.15, 0.57, -0.16]]);
+  }
+  if (kind === 'gunner') { b.mat('#59604e', 'armour').bevel(0.02).box(-0.17, 0.1, 0.11, 0.17, 0.42, 0.25); b.mat(DARK, 'rubber').bevel(0.01).with(M.rotY(Math.PI / 2), () => b.rod(-0.2, 0.24, -0.2, 0.2, 0.1, 0.1, 18)); b.mat('#e6ad18', 'paint').bevel(0).box(-0.1, 0.37, 0.25, 0.1, 0.39, 0.252); b.mat('#c79a4b', 'steel').bevel(0.002); for (let k = 0; k < 9; k++) { const t = k / 8; b.bar([0.16 - t * 0.3, 0.42 - t * 0.28, -0.165 - 0.015 * Math.sin(t * 3.1)], [0.16 - t * 0.3 + 0.03, 0.42 - t * 0.28 + 0.045, -0.165 - 0.015 * Math.sin(t * 3.1)], 0.01, 0.007, 6); } }
+  if (kind === 'marksman') {
+    b.mat(CLOTH, 'burlap').bevel(0.012).hexa([[-0.2, -0.28, 0.2], [0.2, -0.28, 0.2], [0.2, -0.28, 0.185], [-0.2, -0.28, 0.185], [-0.22, 0.47, 0.15], [0.22, 0.47, 0.15], [0.22, 0.47, 0.12], [-0.22, 0.47, 0.12]]).taper(0, 0.0, 0.43, 0.52, 0.46, 0.3, 0.26, 0.22);
+    b.mat(JOINT, 'steel').bar([0.12, 0.3, 0.19], [0.14, 0.95, 0.21], 0.006, 0.003, 6).mat(T, 'paint', 'team glow').ball(0.14, 0.955, 0.21, 0.01, 6);
+  }
+  if (med) {
+    b.mat(WHITE, 'armour').bevel(0.03).box(-0.17, 0.08, 0.1, 0.17, 0.48, 0.25); b.mat(RED, 'paint').bevel(0.004).box(-0.085, 0.255, 0.245, 0.085, 0.305, 0.257).box(-0.025, 0.195, 0.245, 0.025, 0.365, 0.2575);
+    b.both(() => b.mat(SHELL, 'armour').bevel(0.01).with(M.rotX(-Math.PI / 2), () => b.rod(0.19, -0.16, 0.12, 0.4, 0.032, 0.032, 12).mat('#54e08a', 'paint', 'glow').rod(0.19, -0.16, 0.22, 0.26, 0.034, 0.034, 12)));
+    b.mat(RED, 'paint').bevel(0.003).box(0.07, 0.33, -0.15, 0.125, 0.348, -0.172).box(0.088, 0.312, -0.15, 0.107, 0.366, -0.1725);
+  }
+  if (kind === 'knight') { b.mat(T, 'burlap', 'team').bevel(0.006).hexa([[-0.12, -0.3, -0.13], [0.12, -0.3, -0.13], [0.12, -0.3, -0.142], [-0.12, -0.3, -0.142], [-0.11, 0.2, -0.13], [0.11, 0.2, -0.13], [0.11, 0.2, -0.155], [-0.11, 0.2, -0.155]]); b.mat('#b88a35', 'steel').bevel(0.006).box(-0.16, 0.0, -0.11, 0.16, 0.04, -0.15); }
+  if (kind === 'archer' || kind === 'scout') {
+    b.mat(CLOTH, 'burlap').bevel(0.012).taper(0, 0.0, 0.43, 0.52, 0.42, 0.28, 0.24, 0.2); b.mat('#5b3a20', 'rubber').bevel(0.006).bar([-0.2, 0.46, -0.13], [0.16, 0.06, -0.12], 0.018, 0.018, 6);
+    if (kind === 'archer') b.with(M.chain(M.move(0.05, 0.28, 0.17), M.rotZ(-0.5), M.rotX(-Math.PI / 2)), () => { b.mat('#5b3a20', 'rubber').bevel(0.006).rod(0, 0, -0.25, 0.22, 0.05, 0.058, 12); for (let k = 0; k < 6; k++) b.mat(k % 2 ? '#e6e2d4' : RED, 'burlap').bar([Math.cos(k) * 0.03, Math.sin(k) * 0.03, 0.2], [Math.cos(k) * 0.035, Math.sin(k) * 0.035, 0.36], 0.011, 0.014, 5); });
+    else for (let k = 0; k < 4; k++) b.mat('#aab2ba', 'steel').bevel(0.002).bar([-0.13 + k * 0.07, 0.4 - k * 0.08, -0.155], [-0.1 + k * 0.07, 0.3 - k * 0.08, -0.15], 0.01, 0.004, 5);
+  }
+  if (kind === 'lancer') { b.mat(SHELL, 'armour').bevel(0.018).taper(0, 0.15, 0.14, 0.45, 0.24, 0.06, 0.3, 0.08); b.both(() => b.mat(T, 'armour', 'team').bevel(0.01).taper(0.1, -0.1, -0.16, 0.04, 0.08, 0.03, 0.1, 0.04)); }
+  if (kind === 'berserker') { b.mat('#6a5236', 'burlap').bevel(0.03).taper(0, 0.1, 0.3, 0.54, 0.44, 0.16, 0.34, 0.18); b.mat('#5b3a20', 'rubber').bevel(0.006).bar([-0.18, 0.44, -0.15], [0.16, 0.12, -0.14], 0.024, 0.024, 6).bar([0.18, 0.44, -0.15], [-0.16, 0.12, -0.14], 0.024, 0.024, 6); }
+  if (kind === 'knight') pack(SHELL);
+  return b;
 }
+
+// The head: its origin is the bottom of the neck.
+function head(kind) {
+  const b = new Builder(), med = kind === 'medic' || kind === 'medicOld';
+  const visor = (x, y0, y1, z) => { b.mat('#0b0d10', 'glass', 'gloss').bevel(0.008).hexa([[-x, y0, z + 0.06], [x, y0, z + 0.06], [x * 0.86, y0, z], [-x * 0.86, y0, z], [-x, y1, z + 0.07], [x, y1, z + 0.07], [x * 0.9, y1, z + 0.006], [-x * 0.9, y1, z + 0.006]]); };
+  const eyes = (x, y, h, z) => b.mat(T, 'paint', 'team glow').bevel(0.002).box(-x, y - h / 2, z - 0.006, x, y + h / 2, z + 0.02);
+  const shell = (c = SHELL) => {
+    b.mat(FRAME, 'armour').bevel(0.02).taper(0, -0.01, 0.04, 0.13, 0.13, 0.15, 0.17, 0.2);
+    b.mat(c, 'armour').bevel(0.034).hexa([[-0.1, 0.1, 0.095], [0.1, 0.1, 0.095], [0.1, 0.12, -0.085], [-0.1, 0.12, -0.085], [-0.085, 0.265, 0.08], [0.085, 0.265, 0.08], [0.08, 0.255, -0.095], [-0.08, 0.255, -0.095]]);
+  };
+  if (['assault', 'gunner', 'breacher', 'medic', 'medicOld', 'runner', 'marksman'].includes(kind)) {
+    shell(med ? WHITE : SHELL);
+    visor(0.098, kind === 'gunner' ? 0.125 : 0.11, 0.205, -0.125); eyes(0.066, 0.165, kind === 'runner' ? 0.014 : 0.022, -0.121);
+    b.mat(FRAME, 'armour').bevel(0.014).hexa([[-0.06, 0.03, -0.06], [0.06, 0.03, -0.06], [0.045, 0.035, -0.12], [-0.045, 0.035, -0.12], [-0.085, 0.11, -0.06], [0.085, 0.11, -0.06], [0.065, 0.112, -0.128], [-0.065, 0.112, -0.128]]);
+    b.mat(med ? RED : T, 'armour', med ? '' : 'team').bevel(0.008).box(-0.022, 0.262, 0.07, 0.022, 0.278, -0.09);
+    b.both(() => b.mat(JOINT, 'steel').bevel(0.006).with(M.rotY(Math.PI / 2), () => b.rod(0, 0.165, 0.095, 0.118, 0.036, 0.032, 12)));
+  }
+  if (kind === 'assault') b.mat(DARK, 'rubber').bevel(0).bar([0.11, 0.17, 0.02], [0.125, 0.42, 0.05], 0.006, 0.003, 6);
+  if (kind === 'runner') b.both(() => b.mat(T, 'armour', 'team').bevel(0.006).hexa([[0.095, 0.17, 0.1], [0.112, 0.17, 0.1], [0.112, 0.17, -0.02], [0.095, 0.17, -0.02], [0.115, 0.27, 0.19], [0.125, 0.27, 0.19], [0.125, 0.235, 0.05], [0.115, 0.235, 0.05]]));
+  if (kind === 'breacher') { b.mat(FRAME, 'armour').bevel(0.01); for (let k = 0; k < 4; k++) b.box(-0.055 + k * 0.03, 0.045, -0.13, -0.035 + k * 0.03, 0.105, -0.142); b.mat('#e6ad18', 'paint').bevel(0.006).hexa([[-0.1, 0.212, -0.07], [0.1, 0.212, -0.07], [0.09, 0.212, -0.155], [-0.09, 0.212, -0.155], [-0.09, 0.235, -0.07], [0.09, 0.235, -0.07], [0.082, 0.228, -0.15], [-0.082, 0.228, -0.15]]); }
+  if (kind === 'gunner') { b.mat(T, 'armour', 'team').bevel(0.024).hexa([[-0.12, 0.19, 0.12], [0.12, 0.19, 0.12], [0.115, 0.2, -0.135], [-0.115, 0.2, -0.135], [-0.09, 0.295, 0.09], [0.09, 0.295, 0.09], [0.08, 0.285, -0.1], [-0.08, 0.285, -0.1]]); }
+  if (kind === 'marksman') {
+    b.mat(CLOTH, 'burlap').bevel(0.03).hexa([[-0.135, 0.02, 0.15], [0.135, 0.02, 0.15], [0.14, 0.05, -0.06], [-0.14, 0.05, -0.06], [-0.1, 0.3, 0.12], [0.1, 0.3, 0.12], [0.1, 0.3, -0.13], [-0.1, 0.3, -0.13]]);
+    b.mat('#0b0d10', 'paint').bevel(0.01).box(-0.1, 0.09, -0.1, 0.1, 0.24, -0.137); eyes(0.07, 0.165, 0.012, -0.136);
+    b.mat(FRAME, 'armour').bevel(0.004).with(M.move(0.042, 0.168, 0), () => b.rod(0, 0, -0.12, -0.19, 0.03, 0.026, 14).mat(T, 'paint', 'team glow').lathe(0, 0, [[-0.191, 0], [-0.191, 0.018]], 12, false));
+  }
+  if (kind === 'knight' || kind === 'lancer' || kind === 'berserker' || kind === 'archer' || kind === 'scout') {
+    b.mat(FRAME, 'armour').bevel(0.02).taper(0, -0.01, 0.03, 0.14, 0.13, 0.15, 0.17, 0.2);
+  }
+  if (kind === 'knight') {
+    b.mat(SHELL, 'armour').bevel(0.012).with(M.rotX(-Math.PI / 2), () => b.lathe(0, 0.005, [[0.0, 0.1], [0.02, 0.118], [0.24, 0.122], [0.28, 0.1], [0.295, 0.0]], 16));
+    b.mat('#0b0d10', 'paint').bevel(0).box(-0.1, 0.155, -0.08, 0.1, 0.178, -0.124); eyes(0.07, 0.166, 0.01, -0.118); b.mat('#b88a35', 'steel').bevel(0.004).box(-0.012, 0.02, -0.11, 0.012, 0.26, -0.135).box(-0.1, 0.19, -0.085, 0.1, 0.205, -0.13);
+    b.mat(T, 'burlap', 'team').bevel(0.01).hexa([[-0.016, 0.27, 0.15], [0.016, 0.27, 0.15], [0.016, 0.29, -0.09], [-0.016, 0.29, -0.09], [-0.012, 0.37, 0.19], [0.012, 0.37, 0.19], [0.012, 0.37, -0.05], [-0.012, 0.37, -0.05]]);
+  }
+  if (kind === 'lancer') { shell(); eyes(0.07, 0.15, 0.018, -0.1); b.mat(SHELL, 'steel').bevel(0.004).with(M.rotX(-Math.PI / 2), () => b.lathe(0, 0.005, [[0.185, 0.19], [0.195, 0.192], [0.215, 0.115], [0.27, 0.1], [0.31, 0.06], [0.33, 0.0]], 18)); b.mat(T, 'paint', 'team').with(M.rotX(-Math.PI / 2), () => b.lathe(0, 0.005, [[0.216, 0.119], [0.24, 0.113]], 18, false)); }
+  if (kind === 'berserker') { shell('#5a5f65'); eyes(0.07, 0.16, 0.026, -0.1); b.mat('#5a5f65', 'armour').bevel(0.01).hexa([[-0.1, 0.18, -0.06], [0.1, 0.18, -0.06], [0.09, 0.175, -0.13], [-0.09, 0.175, -0.13], [-0.09, 0.22, -0.06], [0.09, 0.22, -0.06], [0.08, 0.215, -0.12], [-0.08, 0.215, -0.12]]); b.both(() => b.mat('#c9c2b2', 'plaster').bevel(0).bar([0.085, 0.22, 0], [0.19, 0.26, -0.01], 0.03, 0.024, 9).bar([0.187, 0.257, -0.01], [0.235, 0.37, -0.04], 0.024, 0.003, 9)); b.mat(FRAME, 'armour').bevel(0.006); for (let k = 0; k < 5; k++) b.box(-0.055 + k * 0.024, 0.04, -0.105, -0.041 + k * 0.024, 0.11, -0.13); }
+  if (kind === 'archer' || kind === 'scout') {
+    const c = kind === 'archer' ? '#4a5538' : '#3b3a40';
+    b.mat(c, 'burlap').bevel(0.03).hexa([[-0.13, 0.02, 0.15], [0.13, 0.02, 0.15], [0.125, 0.05, -0.07], [-0.125, 0.05, -0.07], [-0.07, 0.3, 0.13], [0.07, 0.3, 0.13], [0.06, 0.305, -0.14], [-0.06, 0.305, -0.14]]);
+    b.mat('#0b0d10', 'paint').bevel(0.012).hexa([[-0.09, 0.07, -0.05], [0.09, 0.07, -0.05], [0.07, 0.08, -0.115], [-0.07, 0.08, -0.115], [-0.07, 0.25, -0.05], [0.07, 0.25, -0.05], [0.055, 0.25, -0.145], [-0.055, 0.25, -0.145]]); eyes(0.058, 0.165, 0.014, -0.132);
+    if (kind === 'scout') b.mat(T, 'burlap', 'team').bevel(0.014).taper(0, -0.055, 0.05, 0.135, 0.15, 0.12, 0.17, 0.15);
+  }
+  return b;
+}
+
+// An arm points down -y from its joint, the elbow's outside to -z... a
+// forearm the same way, from elbow to wrist.
+function upperArm() {
+  const b = new Builder();
+  b.mat(FRAME, 'armour').bevel(0.012).taper(0, 0, -UPPER + 0.03, 0, 0.06, 0.065, 0.075, 0.08);
+  b.mat(SHELL, 'armour').bevel(0.018).taper(0, -0.008, -UPPER + 0.08, -0.06, 0.08, 0.08, 0.095, 0.095);
+  b.mat(JOINT, 'steel').bevel(0.008).with(M.chain(M.move(0, -UPPER, 0), M.rotY(Math.PI / 2)), () => b.rod(0, 0, -0.046, 0.046, 0.042, 0.042, 12));
+  return b;
+}
+function foreArm(med) {
+  const b = new Builder();
+  b.mat(FRAME, 'armour').bevel(0.01).taper(0, 0, -FORE + 0.01, -0.02, 0.05, 0.05, 0.066, 0.066);
+  b.mat(med ? WHITE : T, 'armour', med ? '' : 'team').bevel(0.016).taper(0, -0.006, -FORE + 0.055, -0.045, 0.072, 0.074, 0.098, 0.1);
+  b.mat(SHELL, 'armour').bevel(0.006).taper(0, -0.045, -FORE + 0.08, -0.07, 0.04, 0.022, 0.056, 0.024, 0, -0.006);
+  b.mat(DARK, 'rubber').bevel(0.005).taper(0, 0, -FORE + 0.02, -FORE + 0.05, 0.062, 0.062, 0.066, 0.066);
+  b.mat(med ? RED : T, 'paint', med ? '' : 'team glow').bevel(0.002).box(-0.006, -0.19, -0.056, 0.006, -0.11, -0.0625);
+  return b;
+}
+// A right hand closed round a bar that runs up and down through the origin:
+// its back to the right, fingers round the front, thumb on the left.
+function hand() {
+  const b = new Builder();
+  b.mat('#2a2d31', 'rubber').bevel(0.012).hexa([[0.0, -0.05, 0.062], [0.042, -0.048, 0.058], [0.042, -0.045, -0.02], [0.017, -0.045, -0.02], [-0.006, 0.038, 0.06], [0.04, 0.04, 0.056], [0.042, 0.042, -0.022], [0.017, 0.042, -0.022]]);
+  b.mat(SHELL, 'armour').bevel(0.007).hexa([[0.036, -0.036, 0.046], [0.052, -0.034, 0.044], [0.052, -0.034, -0.012], [0.036, -0.036, -0.012], [0.036, 0.03, 0.044], [0.05, 0.028, 0.042], [0.05, 0.03, -0.014], [0.036, 0.032, -0.014]]);
+  for (let k = 0; k < 4; k++) {
+    const y = 0.031 - k * 0.0225, r = 0.0108 - (k === 3 ? 0.0015 : 0);
+    b.mat(SHELL, 'armour').bevel(0.003).bar([0.036, y, -0.012], [0.021, y - 0.001, -0.039], r + 0.001, r, 8).mat('#2a2d31', 'rubber').bar([0.021, y - 0.001, -0.039], [-0.009, y - 0.002, -0.041], r, r * 0.95, 8).bar([-0.009, y - 0.002, -0.041], [-0.0235, y - 0.003, -0.02], r * 0.95, r * 0.85, 8).mat(JOINT, 'steel').ball(0.021, y - 0.001, -0.039, r * 1.08, 8);
+  }
+  b.mat('#2a2d31', 'rubber').bar([0.008, 0.03, 0.05], [-0.022, 0.038, 0.026], 0.0135, 0.012, 8).mat(SHELL, 'armour').bar([-0.022, 0.038, 0.026], [-0.0255, 0.032, -0.006], 0.012, 0.0095, 8);
+  b.mat(FRAME, 'armour').bevel(0.008).taper(0.022, 0.05, -0.02, 0.022, 0.052, 0.05, 0.05, 0.05);
+  return b;
+}
+
+const LOOKS = ['assault', 'runner', 'breacher', 'gunner', 'marksman', 'medic', 'knight', 'archer', 'lancer', 'berserker', 'scout', 'medicOld'];
+// Which look a class has.
+export const lookOf = (mode, cls) => (mode.id === 'old' && cls.id === 'medic' ? 'medicOld' : LOOKS.includes(cls.id) ? cls.id : 'assault');
 
 export function makeModels(R) {
-  const guns = {}, arms = {};
-  for (const id of Object.keys(GUN_SHAPES)) {
-    guns[id] = gun(R, id);
-    arms[id] = hands(R, guns[id]);
+  const { guns, thrown } = makeGuns(R), m = (b) => R.mesh(b), chests = {}, heads = {};
+  for (const k of LOOKS) { chests[k] = m(chest(k)); heads[k] = m(head(k)); }
+  // A shield (it faces -z), strapped boards with an iron rim and a boss.
+  const shield = new Builder(), rim = [[-0.27, 0.34], [-0.28, 0.0], [-0.2, -0.24], [0, -0.42], [0.2, -0.24], [0.28, 0.0], [0.27, 0.34]];
+  const bow = (x) => -0.035 + x * x * 0.5;
+  for (let k = 0; k < 6; k++) {
+    const [x0, y0] = rim[k], [x1, y1] = rim[k + 1], P = (x, y, o) => [x, y, bow(x) + o], mid = (o) => [0, 0.05, -0.05 + o];
+    shield.mat(T, 'timber', 'team').tri(P(x1, y1, -0.012), P(x0, y0, -0.012), mid(-0.012)).mat('#6a4a2e', 'timber').tri(P(x0, y0, 0.012), P(x1, y1, 0.012), mid(0.012));
+    shield.mat('#70767c', 'steel').bevel(0.003).bar(P(x0, y0, 0), P(x1, y1, 0), 0.02, 0.02, 8);
   }
-  for (const id of Object.keys(OLD_SHAPES)) {
-    const b = new Builder();
-    guns[id] = { ...OLD_SHAPES[id](b), sight: 0, mesh: R.mesh(b) };
-  }
-  const thrown = {};
-  for (const id of Object.keys(THROWN)) {
-    const b = new Builder();
-    THROWN[id](b);
-    thrown[id] = R.mesh(b);
-  }
-  // A shield for each team (it faces -z), a clay pot of oil, and a forearm for each side.
-  const shields = TEAM.map((t) => R.mesh(new Builder()
-    .box(-0.27, -0.36, -0.03, 0.27, 0.36, 0, t.main)
-    .box(-0.3, -0.39, -0.02, 0.3, 0.39, 0.012, STEEL)
-    .box(-0.04, -0.36, -0.04, 0.04, 0.36, -0.03, t.dark)
-    .rod(0, 0, -0.03, -0.075, 0.075, 0.03, PALE, 8)));
-  const pot = new Builder().ball(0, 0, 0, 0.1, '#b5652e', 8, 5).box(-0.04, 0.08, -0.04, 0.04, 0.14, 0.04, '#8a4a22').box(-0.012, 0.1, -0.012, 0.012, 0.19, 0.012, '#e9e2cf');
-  // (Short, so it stays out of the way when the hand crosses in front of the eye.)
-  const armOf = (side) => {
-    const b = new Builder();
-    limb(b, [0.03 * side, -0.08, 0.04], [0.15 * side, -0.36, 0.3], 0.034, '#2a3340');
-    limb(b, [0.06 * side, -0.15, 0.1], [0.08 * side, -0.2, 0.15], 0.038, TEAM[0].dark);
-    b.cube(0.01 * side, -0.05, 0.03, 0.06, 0.09, 0.075, '#1b1e23');
-    return R.mesh(b);
+  shield.mat(T, 'timber', 'team').tri([-0.27, 0.34, bow(0.27) - 0.012], [0.27, 0.34, bow(0.27) - 0.012], [0, 0.05, -0.062]).mat('#6a4a2e', 'timber').tri([0.27, 0.34, bow(0.27) + 0.012], [-0.27, 0.34, bow(0.27) + 0.012], [0, 0.05, -0.038]).mat('#70767c', 'steel').bar([-0.27, 0.34, 0], [0.27, 0.34, 0], 0.02, 0.02, 8);
+  shield.mat('#70767c', 'steel').lathe(0, 0.05, [[-0.055, 0.09], [-0.075, 0.075], [-0.1, 0.03], [-0.105, 0]].reverse(), 14).mat(WHITE, 'paint').bevel(0.002).box(-0.022, -0.3, -0.055, 0.022, 0.3, -0.064).box(-0.22, 0.03, -0.045, 0.22, 0.072, -0.064);
+  const pot = new Builder().mat('#a3552c', 'plaster').with(M.rotX(-Math.PI / 2), (b) => b.lathe(0, 0, [[-0.1, 0.05], [-0.06, 0.09], [0, 0.1], [0.05, 0.08], [0.08, 0.045], [0.12, 0.05], [0.13, 0.04]], 14)).mat('#e9e2cf', 'burlap').bar([0, 0.11, 0], [0.02, 0.2, 0], 0.016, 0.01, 6);
+  const nade = new Builder().mat('#4b5a41', 'armour').with(M.rotX(-Math.PI / 2), (b) => b.bevel(0.004).lathe(0, 0, [[-0.07, 0.03], [-0.055, 0.05], [0.03, 0.053], [0.05, 0.04], [0.06, 0.02]], 14).mat(JOINT, 'steel').rod(0, 0, 0.055, 0.09, 0.016, 0.014, 10).mat('#e6ad18', 'paint').lathe(0, 0, [[0.0, 0.0545], [0.012, 0.0545]], 14, false)).mat(JOINT, 'steel').bevel(0.002).hexa([[0.01, -0.03, 0.01], [0.062, -0.04, 0.01], [0.062, -0.04, -0.01], [0.01, -0.03, -0.01], [0.0, 0.09, 0.01], [0.02, 0.095, 0.01], [0.02, 0.095, -0.01], [0.0, 0.09, -0.01]].map(([x, y, z]) => [x < 0.01 && y > 0 ? x : Math.max(x, 0.0), y, z]));
+  const shell = new Builder().mat('#c79a4b', 'steel').bevel(0.05).lathe(0, 0, [[-0.5, 0.17], [-0.42, 0.17], [-0.42, 0.14], [-0.38, 0.17], [0.5, 0.16], [0.5, 0.12], [-0.2, 0.12]], 8);
+  const hull = new Builder().mat('#a33226', 'rubber').bevel(0.05).rod(0, 0, -0.2, 0.5, 0.2, 0.2, 8).mat('#c79a4b', 'steel').rod(0, 0, -0.5, -0.2, 0.21, 0.21, 8);
+  const chunk = new Builder().mat(FRAME, 'armour').bevel(0.1).taper(0, 0, -0.5, 0.5, 1, 0.8, 0.5, 0.9, 0.2);
+  const tag = new Builder().mat('#ffffff', 'paint', 'team glow').bevel(0).quad([-0.1, 0.17, 0], [0, 0.11, 0], [0, 0, 0], [-0.1, 0.1, 0]).quad([0, 0.11, 0], [0.1, 0.17, 0], [0.1, 0.1, 0], [0, 0, 0]);
+  return {
+    guns, thrown, chests, heads, thigh: m(thigh()), shin: m(shin()), foot: m(foot()), hips: m(hips()), upper: m(upperArm()), fore: m(foreArm(false)), foreMed: m(foreArm(true)), hand: m(hand()),
+    shield: m(shield), pot: m(pot), nade: m(nade), shell: m(shell), hull: m(hull), chunk: m(chunk), tag: m(tag),
   };
-  const nade = new Builder().ball(0, 0, 0, 0.075, '#3d5a3a', 8, 5).box(-0.02, 0.06, -0.02, 0.02, 0.11, 0.02, JOINT).box(-0.08, -0.012, -0.08, 0.08, 0.012, 0.08, '#2a3d28');
-  const chunk = new Builder().cube(0, 0, 0, 1, 1, 1, STEEL);
-  const shell = new Builder().rod(0, 0, -0.5, 0.5, 0.5, 0.5, '#d9a441', 6);
-  // The arrow over a team-mate's head.
-  const tag = new Builder().tri([-0.1, 0.16, 0], [0.1, 0.16, 0], [0, 0, 0], [1, 1, 1]).tri([0.1, 0.16, 0], [-0.1, 0.16, 0], [0, 0, 0], [1, 1, 1]);
-  return { robots: [robot(R, 0), robot(R, 1)], guns, arms, thrown, shields, pot: R.mesh(pot), armR: armOf(1), armL: armOf(-1), nade: R.mesh(nade), chunk: R.mesh(chunk), shell: R.mesh(shell), tag: R.mesh(tag) };
 }
+
+// ---- standing, walking, aiming ------------------------------------------------------------------
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], len = (a) => Math.hypot(a[0], a[1], a[2]) || 1e-6;
+// A matrix at a whose -y axis points along d, its -z towards `out` as near as can be.
+export function hang(a, d, out) {
+  const l = len(d), y = [-d[0] / l, -d[1] / l, -d[2] / l], k = out[0] * y[0] + out[1] * y[1] + out[2] * y[2];
+  let z = [-(out[0] - y[0] * k), -(out[1] - y[1] * k), -(out[2] - y[2] * k)]; const n = len(z); z = [z[0] / n, z[1] / n, z[2] / n];
+  const x = [y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]];
+  return new Float32Array([...x, 0, ...y, 0, ...z, 0, a[0], a[1], a[2], 1]);
+}
+// An arm from shoulder s to hand h, its elbow pushed the way of `bend`.
+export function reach(s, h, bend, out) {
+  let d = sub(h, s), l = len(d); const most = (UPPER + FORE) * 0.995;
+  if (l > most) { d = d.map((v) => (v * most) / l); l = most; }
+  const a = (UPPER * UPPER - FORE * FORE + l * l) / (2 * l), up = Math.sqrt(Math.max(0, UPPER * UPPER - a * a)), u = [d[0] / l, d[1] / l, d[2] / l];
+  const k = bend[0] * u[0] + bend[1] * u[1] + bend[2] * u[2]; let n = [bend[0] - u[0] * k, bend[1] - u[1] * k, bend[2] - u[2] * k]; const nl = len(n); n = n.map((v) => v / nl);
+  const e = [s[0] + u[0] * a + n[0] * up, s[1] + u[1] * a + n[1] * up, s[2] + u[2] * a + n[2] * up], w = [s[0] + d[0], s[1] + d[1], s[2] + d[2]];
+  out.upper.push(hang(s, sub(e, s), n)); out.fore.push(hang(e, sub(w, e), n));
+  return w;
+}
+// How a left hand holds a bar that runs forwards, from underneath.
+export const UNDER = new Float32Array([0, 1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, 0, 0, 1]);
+export const FLIP = M.scale(-1, 1, 1);
 
 // Where each piece of a robot is, given how it stands. s: x, y, z, yaw,
 // pitch, crouch (0..1), stride (how far through a step, in radians), pace
 // (0 standing .. 1 walking .. 1.4 running), lean. Returns matrices.
 // prone (0..1): how far it has got down onto its front, legs out behind and
 // the gun held out in front, its body turned so it still looks ahead.
+// gun: the measurements of what it holds; kind: 'gun', 'small' (a pistol),
+// 'bow' or 'free' (arms to be put where its weapon is: see arms()).
 export function pose(s) {
-  const pk = s.prone || 0, k = s.crouch * (1 - pk), swing = Math.sin(s.stride) * 0.62 * s.pace * (1 - pk);
+  const pk = s.prone || 0, k = s.crouch * (1 - pk), swing = Math.sin(s.stride) * 0.62 * s.pace * (1 - pk), size = s.size || 1, air = s.air || 0;
   const legs = [swing, -swing].map((a, i) => {
     // The knee bends as the leg comes through from behind.
-    const lift = Math.max(0, Math.sin(s.stride + (i ? Math.PI : 0) + 1.1)) * 0.95 * s.pace * (1 - pk);
-    let A = a + k * 1.08, B = A - lift - k * 1.97;
+    const lift = Math.max(0, Math.sin(s.stride + (i ? Math.PI : 0) + 1.1)) * 0.95 * s.pace * (1 - pk) + air * (i ? 0.9 : 0.5);
+    let A = a + k * 1.08 + air * (i ? 0.5 : 0.2), B = A - lift - k * 1.97;
     // Lying down: straight out behind, crawling.
     const crawl = Math.sin(s.stride * 1.6 + (i ? Math.PI : 0)) * 0.18 * Math.min(1, s.pace * 3);
     A += (-1.5 + crawl - A) * pk;
     B += (-1.5 + crawl * 0.5 - B) * pk;
     return { A, B, reach: THIGH * Math.cos(A) + SHIN * Math.cos(B) };
   });
-  const hip = Math.max(legs[0].reach, legs[1].reach) * (1 - pk) + 0.3 * pk;
-  const root = M.chain(M.move(s.x, s.y, s.z), M.rotY(-s.yaw));
-  const out = { root, hip, thigh: [], shin: [] };
+  const hip = Math.max(legs[0].reach, legs[1].reach) * (1 - pk) + 0.3 * pk - 0.012 * s.pace * Math.abs(Math.sin(s.stride));
+  const root = M.chain(M.move(s.x, s.y, s.z), M.rotY(-s.yaw)); if (size !== 1) M.mul(root.slice(), M.scale(size), root);
+  const out = { root, hip, thigh: [], shin: [], foot: [], upper: [], fore: [], hands: [] };
+  // (The hips turn a little towards the way it is going.)
+  const turn = (s.turn || 0) * (1 - pk), body = turn ? M.mul(root, M.rotY(-turn)) : root;
   legs.forEach((l, i) => {
-    const x = i ? 0.1 : -0.1;
-    out.thigh.push(M.chain(root, M.move(x, hip, 0), M.rotX(l.A)));
-    out.shin.push(M.chain(root, M.move(x, hip - THIGH * Math.cos(l.A), -THIGH * Math.sin(l.A)), M.rotX(l.B)));
+    const x = (i ? 1 : -1) * (0.1 + 0.03 * k), splay = M.rotY((i ? -1 : 1) * (0.06 + 0.3 * k));
+    const t = M.chain(body, M.move(x, hip, 0), splay, M.rotX(l.A)), c = M.chain(t, M.move(0, -THIGH, 0), M.rotX(l.B - l.A));
+    out.thigh.push(t); out.shin.push(c);
+    // The foot keeps flat to the ground while it bears weight, and trails when lifted.
+    out.foot.push(M.chain(c, M.move(0, -SHIN + ANKLE, 0), M.rotX(-l.B * (1 - pk) * (l.A > l.B + 0.35 && k < 0.3 ? 0.45 : 1) - 0.9 * pk)));
   });
-  out.hips = M.chain(root, M.move(0, hip, 0), M.rotX(-0.1 * k - 1.4 * pk));
+  out.hips = M.chain(body, M.move(0, hip, 0), M.rotX(-0.1 * k - 1.4 * pk), M.rotZ(Math.sin(s.stride) * 0.05 * s.pace));
   // The top half leans into a run and a crouch, and tips to aim up and
   // down. Lying down, it leans right forward, propped on its elbows.
-  const lie = 1.22 * pk;
-  out.top = M.chain(root, M.move(0, hip + WAIST * (1 - pk), 0), M.rotX(s.pitch * 0.75 * (1 - 0.6 * pk) - 0.22 * k - s.lean - lie), M.rotY(Math.sin(s.stride) * 0.06 * s.pace - (s.twist || 0)));
-  out.gun = M.chain(out.top, M.move(HOLD[0], HOLD[1], HOLD[2]), M.rotX(s.pitch * (0.25 + 0.45 * pk) + 0.22 * k + s.lean - s.lower + lie));
+  const lie = 1.22 * pk, kind = s.kind || 'gun', hold = kind === 'gun' ? 0.42 : kind === 'small' ? 0.1 : kind === 'bow' ? -0.5 : 0;
+  const frame = M.chain(root, M.move(0, hip + WAIST * (1 - pk), 0), M.rotX(s.pitch * 0.75 * (1 - 0.6 * pk) - 0.22 * k - s.lean - lie));
+  out.top = M.chain(frame, M.rotY(Math.sin(s.stride) * 0.06 * s.pace - (s.twist || 0) - hold * (1 - 0.6 * pk)), M.rotZ(-Math.sin(s.stride) * 0.03 * s.pace));
+  out.head = M.chain(frame, M.move(0, 0.49, 0), M.rotX(s.pitch * (0.25 + 0.5 * pk) + (0.22 * k + s.lean + lie) * 0.8));
+  const recoil = s.recoil || 0, hx = kind === 'small' ? 0.02 : HOLD[0], hy = kind === 'small' ? 0.36 : HOLD[1], hz = kind === 'small' ? -0.44 : HOLD[2];
+  out.gun = M.chain(frame, M.move(hx, hy, hz + recoil * 0.05), M.rotX(s.pitch * (0.25 + 0.45 * pk) + 0.22 * k + s.lean - s.lower * 0.75 + lie + recoil * 0.06), M.rotY(s.lower * 0.55));
+  if (kind !== 'free') arms(out, s);
   return out;
+}
+
+// Puts a robot's arms where its hands have to be. right, left: matrices
+// for its hands (or nothing, for where the gun is held).
+export function arms(p, s, right = null, left = null) {
+  const t = p.top, R = [t[0], t[1], t[2]], U = [t[4], t[5], t[6]], Z = [t[8], t[9], t[10]], g = s.gun && s.gun.fore ? s.gun : { fore: [0, 0, -0.25] };
+  const at = (x, y, z) => [t[0] * x + t[4] * y + t[8] * z + t[12], t[1] * x + t[5] * y + t[9] * z + t[13], t[2] * x + t[6] * y + t[10] * z + t[14]];
+  const mix = (x, y, z) => [R[0] * x + U[0] * y + Z[0] * z, R[1] * x + U[1] * y + Z[1] * z, R[2] * x + U[2] * y + Z[2] * z];
+  const r = right || (s.kind === 'bow' ? M.chain(p.gun, M.move(0.03, 0, 0.1 + 0.3 * (s.draw || 0)), M.rotZ(0.4)) : M.chain(p.gun, M.move(0, -0.055, 0.008), M.rotX(0.25)));
+  // Reloading, the left hand goes down to the belt and back.
+  const f = g.fore, q = s.fetch || 0;
+  const l = left || (s.kind === 'bow' ? M.chain(p.gun, M.move(-0.0, 0, -0.05), FLIP) : g.small ? M.chain(p.gun, M.move(f[0], f[1] - 0.01, f[2] + 0.005), FLIP, M.rotX(0.25)) : M.chain(p.gun, M.move(f[0] - 0.05 * q, f[1] - 0.02 - 0.2 * q, Math.max(f[2], -0.3) + 0.3 * q), UNDER, FLIP));
+  p.upper.length = p.fore.length = 0;
+  // (The arm ends at the wrist, a little behind the middle of the hand.)
+  const wrist = (m, mirror) => [m[12] + m[8] * 0.07 + m[0] * 0.02, m[13] + m[9] * 0.07 + m[1] * 0.02, m[14] + m[10] * 0.07 + m[2] * 0.02];
+  reach(at(0.27, 0.4, 0), wrist(r), mix(0.75, -0.8, 0.25), p); reach(at(-0.27, 0.4, 0), wrist(l), mix(-0.6, -0.85, 0.1), p);
+  p.hands = [r, l];
+}
+
+// Every piece of a robot and where it goes: fn(mesh, matrix).
+export function eachPiece(models, look, p, fn) {
+  const fore = look.startsWith('medic') ? models.foreMed : models.fore;
+  for (let i = 0; i < 2; i++) { fn(models.thigh, p.thigh[i]); fn(models.shin, p.shin[i]); fn(models.foot, p.foot[i]); if (p.upper[i]) { fn(models.upper, p.upper[i]); fn(fore, p.fore[i]); fn(models.hand, p.hands[i]); } }
+  fn(models.hips, p.hips); fn(models.chests[look], p.top); fn(models.heads[look], p.head);
 }

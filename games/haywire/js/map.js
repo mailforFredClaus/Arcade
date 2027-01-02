@@ -267,7 +267,9 @@ export function buildMap() {
     return cost;
   });
 
-  return { world: w, W, H, spawns, spots, perches, lamps, laneCost, name: 'Foundry Yard', sun: norm([-0.42, 0.74, 0.52]) };
+  // For Hold: three places to keep, the same for both teams turned half a turn.
+  const points = [{ name: 'A', what: 'the warehouse', x: 31.5, y: 0, z: 9.5 }, { name: 'B', what: 'the trench', x: 44, y: -1.6, z: 32 }, { name: 'C', what: 'the works', x: W - 31.5, y: 0, z: H - 9.5 }];
+  return { world: w, W, H, spawns, spots, perches, lamps, laneCost, points, name: 'Foundry Yard', sun: norm([-0.42, 0.74, 0.52]) };
 }
 
 function norm(v) {
