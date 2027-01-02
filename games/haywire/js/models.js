@@ -8,7 +8,7 @@ import { Builder, M } from './gl.js';
 import { makeGuns } from './guns.js';
 
 export const HIP = 0.94, THIGH = 0.44, SHIN = 0.5, WAIST = 0.1; // a robot's legs, in metres
-export const HOLD = [0.09, 0.27, -0.36]; // where the top half grips its gun
+export const HOLD = [0.09, 0.31, -0.35]; // where the top half grips its gun
 const UPPER = 0.31, FORE = 0.3; // and its arms
 const ANKLE = 0.075;
 export const TEAM = [
