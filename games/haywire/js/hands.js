@@ -64,16 +64,16 @@ function drawGun(now, dt, gun, v) {
   const walk = me.grounded ? v.pace : 0, run = clamp(v.lean / 0.24, 0, 1), calm = 0.22 + 0.78 * hip;
   const bobX = Math.sin(v.stride) * 0.011 * walk * calm, bobY = (-Math.abs(Math.cos(v.stride)) * 0.012 * walk + Math.sin(t * 1.5) * 0.0022) * calm;
   // ---- where the parts are: reloading, working the action
-  let magOn = true, magM = M.ident(), bolt = 0, turn = 0, leftAt = 0, left2 = null, tilt = 0, nose = 0, drop = 0, shellIn = false, rightBolt = 0;
+  let magOn = true, magM = M.ident(), bolt = 0, turn = 0, leftAt = 0, left2 = null, tilt = 0, nose = 0, lift = 0, shellIn = false, rightBolt = 0;
   const fore = info.fore, ready = M.chain(M.move(fore[0], fore[1] - 0.028, fore[2] - (info.pump ? 0 : 0.02)), info.small ? M.chain(M.rotX(0.25), M.rotZ(-0.35)) : UNDER);
-  const onMag = M.chain(M.move(-0.004, MAG[gun.id] ?? -0.13, MAGZ[gun.id] ?? -0.1), M.rotX(0.1), M.rotZ(0.15)), belt = M.chain(M.move(-0.16, -0.5, 0.12), M.rotX(0.5)), rack = M.chain(M.move(-0.012, 0.075, info.small ? 0.03 : 0.02), M.rotZ(1.45), M.rotX(-0.1));
+  const onMag = M.chain(M.move(-0.004, MAG[gun.id] ?? -0.13, MAGZ[gun.id] ?? -0.1), M.rotX(0.1), M.rotZ(0.15)), belt = M.chain(M.move(-0.2, -0.4, 0.06), M.rotX(0.5)), rack = M.chain(M.move(-0.012, 0.075, info.small ? 0.03 : 0.02), M.rotZ(1.45), M.rotX(-0.1));
   const since = gun.rate - Math.max(0, me.cool); // how long since the last shot
   if (gun.auto || info.small) bolt = me.cool > 0 ? clamp(1 - since / 0.06, 0, 1) : 0;
   if (info.small && wp.mag === 0) bolt = 1;
   if (me.reloadT > 0 && gun.shell) {
     // A shell at a time, into the underside.
     const u = clamp(1 - me.reloadT / gun.shell, 0, 1);
-    tilt = 0.5; nose = 0.28; drop = 0.3;
+    tilt = 0.6; nose = 0.3; lift = 1;
     const port = M.chain(M.move(0.0, -0.045, -0.06), UNDER);
     left2 = u < 0.45 ? between(port, belt, ease(u / 0.45)) : between(belt, port, ease((u - 0.45) / 0.55));
     leftAt = 1; shellIn = u > 0.42;
@@ -81,7 +81,8 @@ function drawGun(now, dt, gun, v) {
     const u = clamp(1 - me.reloadT / gun.reload, 0, 1), dry = wp.mag === 0;
     tilt = track(u, [[0, 0], [0.14, 0.45], [0.62, 0.5], [0.78, dry ? -0.3 : 0.2], [1, 0]]);
     nose = track(u, [[0, 0], [0.15, 0.22], [0.66, 0.26], [0.8, 0.08], [1, 0]]) * (info.small ? 1.6 : 1);
-    drop = track(u, [[0, 0], [0.15, 0.5], [0.6, 0.55], [0.66, 0.35], [0.8, 0.4], [1, 0]]);
+    // (Brought up to where you can see what you're doing, with a knock as it goes home.)
+    lift = track(u, [[0, 0], [0.16, 0.9], [0.62, 1], [0.66, 1.25], [0.72, 0.95], [0.84, 0.7], [1, 0]]);
     leftAt = 1;
     if (u < 0.2) left2 = between(ready, onMag, ease(u / 0.2));
     else if (u < 0.38) left2 = between(onMag, belt, ease((u - 0.2) / 0.18));
@@ -105,9 +106,9 @@ function drawGun(now, dt, gun, v) {
   const lower = Math.max(ease(swap), ease(Math.min(1, thr * 1.8)) * 0.75, hand.out * 0.8, me.stun > 0 ? 0.5 : 0);
   const big = info.small ? 0.03 : 0, adsZ = info.scope ? -0.2 : info.small ? -0.4 : gun.id === 'shotgun' ? -0.24 : -0.27;
   const sprint = run * (1 - lower), sw = Math.sin(v.stride);
-  const x = lerp(0, 0.145 - big, hip) * (1 - 0.55 * sprint) + bobX * (1 + 2.6 * sprint) + hand.swayX * (0.35 + 0.65 * hip) + tilt * -0.03;
-  const y = lerp(-info.sight, -0.165 + big - (info.scope ? 0.022 : 0), hip) + bobY * (1 + 1.5 * sprint) + hand.swayY * (0.35 + 0.65 * hip) - lower * 0.3 - drop * 0.045 * hip - hand.dip * 0.05 - sprint * 0.055 - settle * 0.12 - me.proneK * 0.015 * hip;
-  const z = lerp(adsZ, -0.34 - big * 2.4, hip) + hand.push * (0.03 + 0.03 * hip) * (gun.id === 'sniper' || gun.id === 'shotgun' ? 1.8 : 1) + sprint * 0.04 - hand.bash * 0.22;
+  const x = lerp(0, 0.145 - big, hip) * (1 - 0.55 * sprint) + bobX * (1 + 2.6 * sprint) + hand.swayX * (0.35 + 0.65 * hip) - lift * 0.035 * hip;
+  const y = lerp(-info.sight, -0.165 + big - (info.scope ? 0.022 : 0), hip) + bobY * (1 + 1.5 * sprint) + hand.swayY * (0.35 + 0.65 * hip) - lower * 0.3 + lift * 0.075 * hip - hand.dip * 0.05 - sprint * 0.055 - settle * 0.12 - me.proneK * 0.015 * hip;
+  const z = lerp(adsZ, -0.34 - big * 2.4, hip) + hand.push * (0.03 + 0.03 * hip) * (gun.id === 'sniper' || gun.id === 'shotgun' ? 1.8 : 1) + sprint * 0.04 - hand.bash * 0.22 - lift * 0.07 * hip;
   const gunM = M.chain(M.move(x, y, z),
     M.rotY(lerp(0, 0.035, hip) + sprint * 0.62 + sprint * sw * 0.05 + hand.bash * 0.9 - hand.rollX * 1.2 * hip + hand.side * 0.02),
     M.rotX(nose * (0.55 + 0.45 * hip) + hand.kick * (0.012 + 0.032 * hip) - lower * 0.75 - sprint * 0.16 - hand.swayY * 0.8 * hip),
