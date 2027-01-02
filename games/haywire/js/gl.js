@@ -1,10 +1,17 @@
-// Haywire: a small 3D renderer on WebGL 2. No textures: everything is
-// coloured triangles, with the surface patterns (bricks, ribs, planks,
-// paving) worked out for each pixel from where it is in the world. The sun
-// casts real shadows: the yard's are drawn once into a shadow map when the
-// map loads, and the robots' into a second one every frame. Light from the
-// sky and the lamps indoors is worked out once for each corner of the map
-// (mesh.js) and handed in with it.
+// Haywire: draws the 3D picture, on WebGL 2. The rest of the game says what
+// is where (draw, sprite, streak, mark) and finish() makes the picture:
+//
+//   1. the sun's view of the map and of the robots, for shadows
+//   2. the sky, the map and the robots, in linear light, four samples a dot
+//   3. smoke and sparks, then the gun in your hands over the top
+//   4. corner shade and sun shafts, at half size
+//   5. bloom, and one last pass that grades it all down to the screen
+//
+// It watches how long pictures take and lowers the detail on slow machines
+// by itself (see LADDER).
+
+import * as S from './shaders.js';
+import { makeSurfaces, SURF, SURF_SIZE } from './surfaces.js';
 
 // ---- matrices (4x4, column-major) -----------------------------------------------------
 
@@ -33,6 +40,15 @@ export const M = {
   rotZ(a) {
     const c = Math.cos(a), s = Math.sin(a);
     return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  },
+  // Turns the z axis to lie along d, starting at a.
+  along(a, d) {
+    const l = Math.hypot(d[0], d[1], d[2]) || 1, z = [d[0] / l, d[1] / l, d[2] / l];
+    const u = Math.abs(z[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+    let x = [u[1] * z[2] - u[2] * z[1], u[2] * z[0] - u[0] * z[2], u[0] * z[1] - u[1] * z[0]];
+    const k = Math.hypot(...x); x = [x[0] / k, x[1] / k, x[2] / k];
+    const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+    return new Float32Array([...x, 0, ...y, 0, ...z, 0, a[0], a[1], a[2], 1]);
   },
   // Several in a row: chain(A, B, C) applies C first, then B, then A.
   chain(...ms) {
@@ -75,6 +91,9 @@ export const M = {
     o[15] = 1;
     return o;
   },
+  // Up to what's in front of the camera: a model held in the hands is placed
+  // from the eye, then put into the world with this.
+  camera(eye, yaw, pitch, roll = 0) { return M.rigidInverse(M.view(eye, yaw, pitch, roll)); },
   point(m, x, y, z) {
     const w = m[3] * x + m[7] * y + m[11] * z + m[15] || 1;
     return [(m[0] * x + m[4] * y + m[8] * z + m[12]) / w, (m[1] * x + m[5] * y + m[9] * z + m[13]) / w, (m[2] * x + m[6] * y + m[10] * z + m[14]) / w];
@@ -96,353 +115,268 @@ const asColor = (c) => (typeof c === 'string' ? rgb(c) : c);
 
 // ---- building models -------------------------------------------------------------------
 
-// Collects triangles for a model: 9 numbers a corner (where, which way it
-// faces, colour). Boxes are flat-shaded; columns and balls are shaded round.
+// Collects triangles for a model. Say what it's made of with mat(), then add
+// shapes. Boxes get their edges rounded off, which is most of what makes a
+// thing look made rather than drawn.
 export class Builder {
   constructor() {
-    this.data = [];
+    this.pos = []; this.nor = []; this.col = []; // three each; col has the surface as a fourth
+    this.ao = []; // how hemmed in each corner is: 1 is out in the open
+    this.a = 1;
     this.m = null;
     this.stack = [];
+    this.c = [0.5, 0.5, 0.5];
+    this.s = 0;
+    this.edge = 0.012;
   }
 
-  // Everything added inside fn is moved by matrix m (turns and moves only).
+  // What the next shapes are made of. how: 'team' takes the copy's tint,
+  // 'glow' shines, 'gloss' is polished like glass.
+  mat(color, surf = 'paint', how = '') {
+    this.c = asColor(color);
+    this.s = SURF[surf] + (how.includes('team') ? 32 : 0) + (how.includes('gloss') ? 64 : 0) + (how.includes('glow') ? 128 : 0);
+    return this;
+  }
+
+  bevel(r) { this.edge = r; return this; }
+  shade(a) { this.a = a; return this; }
+
+  // Everything added inside fn is moved by matrix m (turns, moves, and
+  // mirrors or stretches if you must).
   with(m, fn) {
     this.stack.push(this.m);
     this.m = this.m ? M.mul(this.m, m) : m;
-    fn();
+    fn(this);
     this.m = this.stack.pop();
     return this;
   }
 
-  put(p, n, col) {
-    const m = this.m;
-    if (m) {
-      const x = p[0], y = p[1], z = p[2], a = n[0], b = n[1], c = n[2];
-      this.data.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14],
-        m[0] * a + m[4] * b + m[8] * c, m[1] * a + m[5] * b + m[9] * c, m[2] * a + m[6] * b + m[10] * c, col[0], col[1], col[2]);
-    } else this.data.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2]);
+  // The same shapes twice: as written, and mirrored left to right.
+  both(fn) {
+    fn(this, 1);
+    return this.with(M.scale(-1, 1, 1), () => fn(this, -1));
   }
 
-  tri(a, b, c, color, na = null, nb = na, nc = na) {
-    const col = asColor(color);
-    if (!na) {
-      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-      const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx], l = Math.hypot(n[0], n[1], n[2]) || 1;
-      na = nb = nc = [n[0] / l, n[1] / l, n[2] / l];
-    }
-    this.put(a, na, col);
-    this.put(b, nb, col);
-    this.put(c, nc, col);
+  put(p, n) {
+    const m = this.m, c = this.c;
+    if (m) {
+      const x = p[0], y = p[1], z = p[2], a = n[0], b = n[1], k = n[2];
+      this.pos.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+      const u = m[0] * a + m[4] * b + m[8] * k, v = m[1] * a + m[5] * b + m[9] * k, w = m[2] * a + m[6] * b + m[10] * k, l = Math.hypot(u, v, w) || 1;
+      this.nor.push(u / l, v / l, w / l);
+    } else { this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); }
+    this.col.push(c[0], c[1], c[2], this.s);
+    this.ao.push(this.a);
+  }
+
+  tri(a, b, c, na = null, nb = na, nc = na) {
+    if (!na) na = nb = nc = faceOf(a, b, c);
+    this.put(a, na); this.put(b, nb); this.put(c, nc);
     return this;
   }
 
   // Four corners, anticlockwise seen from the front.
-  quad(a, b, c, d, color) {
-    this.tri(a, b, c, color);
-    return this.tri(a, c, d, color);
+  quad(a, b, c, d, na = null, nb = na, nc = na, nd = na) {
+    if (!na) na = nb = nc = nd = faceOf(a, b, c);
+    this.tri(a, b, c, na, nb, nc);
+    return this.tri(a, c, d, na, nc, nd);
   }
 
-  // A box from corner to corner. opts: top, bottom, front (+z), back colours.
-  box(x0, y0, z0, x1, y1, z1, color, opts = {}) {
+  // Any six-sided block, given by its eight corners: the four at the bottom
+  // going round, then the four above them. Its edges are rounded off by r.
+  hexa(P, r = this.edge) {
+    const N = HEXA.map((f) => faceOf(P[f[0]], P[f[1]], P[f[2]]));
+    if (r <= 0) { HEXA.forEach((f, i) => this.quad(P[f[0]], P[f[1]], P[f[2]], P[f[3]], N[i])); return this; }
+    // Each face, drawn in from its edges.
+    const at = HEXA.map((f) => {
+      const out = {};
+      for (let k = 0; k < 4; k++) {
+        const p = P[f[k]], a = P[f[(k + 1) % 4]], b = P[f[(k + 3) % 4]];
+        const q = [p[0], p[1], p[2]];
+        for (const o of [a, b]) {
+          const l = Math.hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2]) || 1, s = Math.min(r, l * 0.45) / l;
+          q[0] += (o[0] - p[0]) * s; q[1] += (o[1] - p[1]) * s; q[2] += (o[2] - p[2]) * s;
+        }
+        out[f[k]] = q;
+      }
+      return out;
+    });
+    HEXA.forEach((f, i) => this.quad(at[i][f[0]], at[i][f[1]], at[i][f[2]], at[i][f[3]], N[i]));
+    for (const [a, b, f, g] of HEXA_EDGES) this.quad(at[f][b], at[f][a], at[g][a], at[g][b], N[f], N[f], N[g], N[g]);
+    for (const [v, f, g, h] of HEXA_TIPS) this.tri(at[f][v], at[g][v], at[h][v], N[f], N[g], N[h]);
+    return this;
+  }
+
+  box(x0, y0, z0, x1, y1, z1, r = this.edge) {
     if (x0 > x1) [x0, x1] = [x1, x0];
     if (y0 > y1) [y0, y1] = [y1, y0];
     if (z0 > z1) [z0, z1] = [z1, z0];
-    const a = [x0, y0, z1], b = [x1, y0, z1], c = [x1, y1, z1], d = [x0, y1, z1];
-    const e = [x0, y0, z0], f = [x1, y0, z0], g = [x1, y1, z0], h = [x0, y1, z0];
-    this.quad(a, b, c, d, opts.front || color);
-    this.quad(f, e, h, g, opts.back || color);
-    this.quad(e, a, d, h, color);
-    this.quad(b, f, g, c, color);
-    this.quad(d, c, g, h, opts.top || color);
-    this.quad(e, f, b, a, opts.bottom || color);
-    return this;
+    return this.hexa([[x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], Math.min(r, (x1 - x0) * 0.4, (y1 - y0) * 0.4, (z1 - z0) * 0.4));
   }
 
   // A box given by its middle and its size.
-  cube(x, y, z, w, h, d, color, opts) {
-    return this.box(x - w / 2, y - h / 2, z - d / 2, x + w / 2, y + h / 2, z + d / 2, color, opts);
+  cube(x, y, z, w, h, d, r = this.edge) { return this.box(x - w / 2, y - h / 2, z - d / 2, x + w / 2, y + h / 2, z + d / 2, r); }
+
+  // A block that narrows: bottom w0 by d0 at y0, top w1 by d1 at y1, the top
+  // slid along by (sx, sz).
+  taper(x, z, y0, y1, w0, d0, w1, d1, sx = 0, sz = 0, r = this.edge) {
+    const a = w0 / 2, b = d0 / 2, c = w1 / 2, d = d1 / 2, X = x + sx, Z = z + sz;
+    return this.hexa([[x - a, y0, z + b], [x + a, y0, z + b], [x + a, y0, z - b], [x - a, y0, z - b], [X - c, y1, Z + d], [X + c, y1, Z + d], [X + c, y1, Z - d], [X - c, y1, Z - d]], r);
   }
 
-  // A round bar along the z axis from z0 to z1, n sides, radius r0 at z0 and r1 at z1.
-  rod(x, y, z0, z1, r0, r1, color, n = 8, caps = true) {
-    const col = asColor(color);
-    for (let k = 0; k < n; k++) {
-      const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
-      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-      const p00 = [x + c0 * r0, y + s0 * r0, z0], p10 = [x + c1 * r0, y + s1 * r0, z0];
-      const p01 = [x + c0 * r1, y + s0 * r1, z1], p11 = [x + c1 * r1, y + s1 * r1, z1];
-      const n0 = [c0, s0, 0], n1 = [c1, s1, 0];
-      const flip = z1 > z0;
-      if (flip) {
-        this.tri(p00, p10, p11, col, n0, n1, n1);
-        this.tri(p00, p11, p01, col, n0, n1, n0);
-      } else {
-        this.tri(p10, p00, p01, col, n1, n0, n0);
-        this.tri(p10, p01, p11, col, n1, n0, n1);
+  // Something round about the z axis: rings of [z, radius], from back to
+  // front or front to back. Sharp corners where a ring is given twice.
+  lathe(x, y, rings, n = 12, caps = true) {
+    if (rings[0][0] > rings[rings.length - 1][0]) rings = [...rings].reverse();
+    const C = [], W = [];
+    for (let k = 0; k <= n; k++) { const a = (k / n) * Math.PI * 2; C.push([Math.cos(a), Math.sin(a)]); }
+    for (let i = 0; i + 1 < rings.length; i++) {
+      const [z0, r0] = rings[i], [z1, r1] = rings[i + 1];
+      if (z0 === z1 && r0 === r1) continue;
+      const l = Math.hypot(z1 - z0, r0 - r1) || 1, nr = (z1 - z0) / l, nz = (r0 - r1) / l;
+      for (let k = 0; k < n; k++) {
+        const [c0, s0] = C[k], [c1, s1] = C[k + 1], a = [c0 * nr, s0 * nr, nz], b = [c1 * nr, s1 * nr, nz];
+        const p = [x + c0 * r0, y + s0 * r0, z0], q = [x + c1 * r0, y + s1 * r0, z0], u = [x + c1 * r1, y + s1 * r1, z1], v = [x + c0 * r1, y + s0 * r1, z1];
+        if (r0 > 1e-5) this.tri(p, q, u, a, b, b);
+        if (r1 > 1e-5) this.tri(p, u, v, a, b, a);
       }
-      if (caps) {
-        const front = [0, 0, flip ? 1 : -1], back = [0, 0, flip ? -1 : 1];
-        if (flip) {
-          this.tri([x, y, z1], p01, p11, col, front);
-          this.tri([x, y, z0], p10, p00, col, back);
-        } else {
-          this.tri([x, y, z1], p11, p01, col, front);
-          this.tri([x, y, z0], p00, p10, col, back);
-        }
+    }
+    if (caps) {
+      const [z0, r0] = rings[0], [z1, r1] = rings[rings.length - 1];
+      for (let k = 0; k < n; k++) {
+        const [c0, s0] = C[k], [c1, s1] = C[k + 1];
+        if (r1 > 1e-5) this.tri([x, y, z1], [x + c0 * r1, y + s0 * r1, z1], [x + c1 * r1, y + s1 * r1, z1], [0, 0, 1]);
+        if (r0 > 1e-5) this.tri([x, y, z0], [x + c1 * r0, y + s1 * r0, z0], [x + c0 * r0, y + s0 * r0, z0], [0, 0, -1]);
       }
     }
     return this;
   }
 
-  // A ball.
-  ball(x, y, z, r, color, around = 10, up = 6) {
-    const col = asColor(color);
-    const pt = (i, j) => {
-      const lat = -Math.PI / 2 + (Math.PI * j) / up, lon = (2 * Math.PI * i) / around;
-      return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)];
-    };
-    const at = (n) => [x + n[0] * r, y + n[1] * r, z + n[2] * r];
-    for (let j = 0; j < up; j++) {
-      for (let i = 0; i < around; i++) {
-        const a = pt(i, j), b = pt(i + 1, j), c = pt(i + 1, j + 1), d = pt(i, j + 1);
-        if (j > 0) this.tri(at(a), at(c), at(b), col, a, c, b);
-        if (j < up - 1) this.tri(at(a), at(d), at(c), col, a, d, c);
-      }
+  // A round bar along z, its rims rounded off.
+  rod(x, y, z0, z1, r0, r1 = r0, n = 10) {
+    const s = z1 > z0 ? 1 : -1, e = Math.min(this.edge, Math.abs(z1 - z0) * 0.3, r0 * 0.4);
+    return this.lathe(x, y, [[z0, r0 - e], [z0 + e * s, r0], [z1 - e * s, r1], [z1, r1 - e]], n);
+  }
+
+  // A round bar between any two points.
+  bar(a, b, r0, r1 = r0, n = 8) {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d);
+    return this.with(M.along(a, d), () => this.rod(0, 0, 0, l, r0, r1, n));
+  }
+
+  ball(x, y, z, r, n = 12, squash = 1) {
+    const rings = [], up = Math.max(4, n >> 1);
+    for (let j = 0; j <= up; j++) { const a = -Math.PI / 2 + (Math.PI * j) / up; rings.push([Math.sin(a) * r, Math.max(0, Math.cos(a) * r)]); }
+    // (Shaded round, not faceted.)
+    const at = this.nor.length;
+    this.with(M.chain(M.move(x, y, z), M.scale(1, squash, 1)), () => this.lathe(0, 0, rings, n, false));
+    const m = M.chain(...[this.m, M.move(x, y, z)].filter(Boolean)), o = M.point(m, 0, 0, 0);
+    for (let i = at; i < this.nor.length; i += 3) {
+      const u = this.pos[i] - o[0], v = (this.pos[i + 1] - o[1]), w = this.pos[i + 2] - o[2], k = Math.hypot(u, v, w) || 1;
+      this.nor[i] = u / k; this.nor[i + 1] = v / k; this.nor[i + 2] = w / k;
     }
     return this;
   }
 
-  get count() { return this.data.length / 9; }
-}
-
-// ---- shaders ---------------------------------------------------------------------------
-
-const VERT = `#version 300 es
-layout(location=0) in vec3 aPos;
-layout(location=1) in vec3 aNor;
-layout(location=2) in vec3 aCol;
-layout(location=3) in vec3 aLight;
-layout(location=4) in float aMat;
-uniform mat4 uVP, uModel, uSun0, uSun1;
-out vec3 vPos, vNor, vCol, vLight;
-out float vMat;
-out vec4 vS0, vS1;
-void main() {
-  vec4 w = uModel * vec4(aPos, 1.0);
-  vPos = w.xyz;
-  vNor = mat3(uModel) * aNor;
-  vCol = aCol;
-  vLight = aLight;
-  vMat = aMat;
-  vec4 o = vec4(w.xyz + normalize(vNor) * 0.06, 1.0);
-  vS0 = uSun0 * o;
-  vS1 = uSun1 * o;
-  gl_Position = uVP * w;
-}`;
-
-const FRAG = `#version 300 es
-precision highp float;
-precision highp sampler2DShadow;
-uniform sampler2DShadow uShadow0, uShadow1;
-uniform vec3 uSunDir, uSunCol, uEye, uFogCol, uTint;
-uniform vec2 uFog;
-uniform float uEmit, uAlpha, uGloss, uFlat;
-uniform vec4 uLPos[4];
-uniform vec3 uLCol[4];
-in vec3 vPos, vNor, vCol, vLight;
-in float vMat;
-in vec4 vS0, vS1;
-out vec4 o;
-
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-// A dark line wherever x is a whole number: 1 away from it, 0 on it. w is
-// half its width. It fades out once it's thinner than a pixel.
-float seam(float x, float w) {
-  float d = abs(fract(x + 0.5) - 0.5), fw = fwidth(x);
-  return mix(1.0, smoothstep(w - fw, w + fw, d), clamp(w / max(fw, 1e-5), 0.0, 1.0));
-}
-
-float shade(sampler2DShadow t, vec4 p, float texel, float bias) {
-  vec3 c = p.xyz / p.w * 0.5 + 0.5;
-  if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
-  // Four looks, each already a blend of four texels: a soft edge three texels wide.
-  float z = c.z - bias, h = texel * 0.75;
-  return 0.25 * (texture(t, vec3(c.xy + vec2(-h, -h), z)) + texture(t, vec3(c.xy + vec2(h, -h), z))
-    + texture(t, vec3(c.xy + vec2(-h, h), z)) + texture(t, vec3(c.xy + vec2(h, h), z)));
-}
-
-void main() {
-  vec3 n = normalize(vNor);
-  vec3 c = pow(vCol * uTint, vec3(2.2));
-  int mat = int(vMat + 0.5);
-  // Where this pixel is on its surface, in metres.
-  vec2 uv = abs(n.y) > 0.5 ? vPos.xz : abs(n.x) > 0.5 ? vPos.zy : vPos.xy;
-  float wall = abs(n.y) > 0.5 ? 0.0 : 1.0;
-  float k = 1.0, lift = 0.0;
-  if (mat == 1) {          // paving: big slabs, a little grit
-    k = 0.9 + 0.2 * noise(uv * 3.0) * noise(uv * 0.7 + 3.0);
-    k *= 0.86 + 0.14 * seam(uv.x / 4.0, 0.008) * seam(uv.y / 4.0, 0.008);
-  } else if (mat == 2) {   // ribbed metal
-    float r = wall > 0.5 ? uv.x : uv.y;
-    float rib = abs(fract(r * 4.0) - 0.5) * 2.0, fw = fwidth(r * 4.0);
-    k = mix(0.94, 0.84 + 0.2 * smoothstep(0.2, 0.8, rib), clamp(1.0 - fw * 1.5, 0.0, 1.0));
-    k *= 0.8 + 0.2 * seam((wall > 0.5 ? uv.y : uv.x) / 2.6, 0.012);
-    k *= 0.95 + 0.1 * hash(floor(vec2(r * 4.0, 0.0)));
-  } else if (mat == 3) {   // panels
-    k = 0.82 + 0.18 * seam(uv.x / 2.0, 0.012) * seam(uv.y / 2.0, 0.012);
-    k *= 0.93 + 0.12 * hash(floor(uv / 2.0));
-  } else if (mat == 4) {   // planks in a frame
-    vec2 f = fract(uv);
-    float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
-    float frame = smoothstep(0.09, 0.11, edge);
-    k = mix(0.72, 0.92 + 0.14 * hash(floor(vec2(uv.x * 5.0, floor(uv.y)))), frame);
-    k *= mix(1.0, 0.82 + 0.18 * seam(uv.x * 5.0, 0.06), frame);
-  } else if (mat == 5) {   // hazard stripes
-    float s = fract((vPos.x + vPos.y + vPos.z) * 1.4);
-    float fw = fwidth((vPos.x + vPos.y + vPos.z) * 1.4);
-    k = mix(0.55, mix(0.12, 1.0, smoothstep(0.5 - fw, 0.5 + fw, s) * (1.0 - smoothstep(1.0 - fw, 1.0, s)) + (1.0 - smoothstep(0.0, fw, s))), clamp(1.0 - fw, 0.0, 1.0));
-  } else if (mat == 6) {   // tiles
-    k = 0.84 + 0.16 * seam(uv.x, 0.012) * seam(uv.y, 0.012);
-    k *= 0.94 + 0.1 * hash(floor(uv));
-  } else if (mat == 7) {   // tread plate
-    vec2 d = vec2(uv.x + uv.y, uv.x - uv.y) * 5.0;
-    float fw = fwidth(d.x);
-    k = mix(0.96, 0.93 + 0.07 * step(0.5, fract(d.x)) * step(0.5, fract(d.y)), clamp(1.0 - fw * 1.2, 0.0, 1.0));
-    k *= 0.88 + 0.12 * seam(uv.x, 0.015) * seam(uv.y, 0.015);
-  } else if (mat == 8) {   // brick
-    float row = floor(uv.y * 4.0);
-    vec2 b = vec2(uv.x * 2.0 + 0.5 * mod(row, 2.0), uv.y * 4.0);
-    float mortar = wall > 0.5 ? seam(b.x, 0.03) * seam(b.y, 0.06) : 1.0;
-    k = mix(1.18, 0.9 + 0.16 * hash(floor(b)), mortar);
-    if (wall < 0.5) k = 0.9 + 0.1 * seam(uv.x / 2.0, 0.012) * seam(uv.y / 2.0, 0.012);
-  } else if (mat == 9) {   // rough ground: blotches, large and small
-    k = 0.82 + 0.22 * noise(uv * 0.35 + 9.0) + 0.12 * noise(uv * 2.7) - 0.06 * noise(uv * 9.0);
+  // Everything in another model, where m puts it.
+  add(other, m) {
+    return this.with(m, () => {
+      const P = other.pos, N = other.nor, K = other.col, c = this.c, s = this.s;
+      for (let i = 0, j = 0; i < P.length; i += 3, j += 4) { this.c = [K[j], K[j + 1], K[j + 2]]; this.s = K[j + 3]; this.put([P[i], P[i + 1], P[i + 2]], [N[i], N[i + 1], N[i + 2]]); }
+      this.c = c; this.s = s;
+    });
   }
-  c *= k * k;
 
-  // Light: what was worked out for the map (sky and lamps), plus the sun
-  // where nothing shades it, plus flashes.
-  float sun = max(dot(n, uSunDir), 0.0);
-  if (sun > 0.0) sun *= shade(uShadow0, vS0, 1.0 / 4096.0, 0.0006);
-  if (sun > 0.0) sun *= shade(uShadow1, vS1, 1.0 / 1024.0, 0.0015);
-  vec3 light = vLight + uSunCol * sun;
-  vec3 v = normalize(uEye - vPos);
-  for (int i = 0; i < 4; i++) {
-    vec3 d = uLPos[i].xyz - vPos;
-    float l = length(d), a = max(0.0, 1.0 - l / uLPos[i].w);
-    light += uLCol[i] * (a * a * (0.35 + 0.65 * max(dot(n, d / max(l, 1e-4)), 0.0)));
-  }
-  // Models have no baked light of their own: give them some shape.
-  light *= mix(1.0, 0.62 + 0.38 * (n.y * 0.5 + 0.5) + 0.25 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0), uFlat);
-  vec3 col = c * light + c * uEmit;
-  col += uSunCol * (uGloss * sun * pow(max(dot(n, normalize(uSunDir + v)), 0.0), 40.0));
-  // Haze with distance.
-  float dist = length(uEye - vPos);
-  col = mix(col, uFogCol, clamp((dist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0) * 0.6);
-  // Bright things roll off rather than clip.
-  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
-  o = vec4(pow(col, vec3(1.0 / 2.2)), uAlpha);
-}`;
-
-const DEPTH_VERT = `#version 300 es
-layout(location=0) in vec3 aPos;
-uniform mat4 uVP, uModel;
-void main() { gl_Position = uVP * uModel * vec4(aPos, 1.0); }`;
-const DEPTH_FRAG = `#version 300 es
-precision mediump float;
-void main() {}`;
-
-// The sky: blue overhead, hazy at the horizon, with the sun in it.
-const SKY_VERT = `#version 300 es
-layout(location=0) in vec2 aPos;
-uniform vec3 uRight, uUp, uFwd;
-out vec3 vDir;
-void main() { vDir = uFwd + uRight * aPos.x + uUp * aPos.y; gl_Position = vec4(aPos, 0.9999, 1.0); }`;
-const SKY_FRAG = `#version 300 es
-precision highp float;
-uniform vec3 uTop, uHorizon, uSunDir, uSunCol;
-in vec3 vDir;
-out vec4 o;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  get count() { return this.pos.length / 3; }
 }
-void main() {
-  vec3 d = normalize(vDir);
-  float h = max(d.y, 0.0);
-  vec3 c = mix(uHorizon, uTop, pow(h, 0.45));
-  // Thin cloud, high up.
-  vec2 p = d.xz / (h + 0.12) * 1.4;
-  float cl = noise(p) * 0.6 + noise(p * 2.3 + 7.0) * 0.3 + noise(p * 5.1) * 0.1;
-  c = mix(c, vec3(1.0, 0.97, 0.93), smoothstep(0.52, 0.85, cl) * 0.55 * smoothstep(0.0, 0.25, h));
-  float s = max(dot(d, uSunDir), 0.0);
-  c += uSunCol * (pow(s, 900.0) * 6.0 + pow(s, 14.0) * 0.22);
-  if (d.y < 0.0) c = mix(c, uHorizon * 0.8, min(1.0, -d.y * 6.0));
-  c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
-  o = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
-}`;
 
-// Sparks, smoke, tracers and marks: flat shapes, each corner carrying where
-// in the shape it is. kind 0: a soft round glow. 1: a streak, soft across
-// its width. 2: a hard-edged disc. Colours come already multiplied by how
-// solid they are; alpha 0 means "add this light to what's behind".
-const FX_VERT = `#version 300 es
-layout(location=0) in vec3 aPos;
-layout(location=1) in vec3 aUv;
-layout(location=2) in vec4 aCol;
-uniform mat4 uVP;
-uniform vec3 uEye;
-out vec3 vUv;
-out vec4 vCol;
-out float vDist;
-void main() { vUv = aUv; vCol = aCol; vDist = length(uEye - aPos); gl_Position = uVP * vec4(aPos, 1.0); }`;
-const FX_FRAG = `#version 300 es
-precision highp float;
-uniform vec2 uFog;
-in vec3 vUv;
-in vec4 vCol;
-in float vDist;
-out vec4 o;
-void main() {
-  float a;
-  if (vUv.z < 0.5) a = pow(max(0.0, 1.0 - length(vUv.xy)), 1.8);
-  else if (vUv.z < 1.5) a = pow(max(0.0, 1.0 - abs(vUv.y)), 1.5) * smoothstep(1.0, 0.7, abs(vUv.x));
-  else a = smoothstep(1.0, 0.75, length(vUv.xy));
-  a *= 1.0 - clamp((vDist - uFog.x) / (uFog.y - uFog.x), 0.0, 1.0) * 0.6;
-  o = vCol * a;
-}`;
+const faceOf = (a, b, c) => {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.hypot(x, y, z) || 1;
+  return [x / l, y / l, z / l];
+};
+// A block's faces, each anticlockwise from outside: front, right, back, left, top, bottom.
+const HEXA = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7], [3, 2, 1, 0]];
+// Its edges: two corners, in the order the first face goes round them, and the faces either side.
+const HEXA_EDGES = [];
+HEXA.forEach((f, i) => {
+  for (let k = 0; k < 4; k++) {
+    const a = f[k], b = f[(k + 1) % 4], j = HEXA.findIndex((g, n) => n !== i && g.includes(a) && g.includes(b));
+    if (i < j) HEXA_EDGES.push([a, b, i, j]);
+  }
+});
+// Its corners, with the three faces that meet there, anticlockwise.
+const HEXA_TIPS = [[0, 0, 3, 5], [1, 1, 0, 5], [2, 2, 1, 5], [3, 3, 2, 5], [4, 0, 4, 3], [5, 1, 4, 0], [6, 2, 4, 1], [7, 3, 4, 2]];
+
+// Packs corners for the graphics card: 28 bytes each.
+export const CORNER = 28;
+export class Packer {
+  constructor(room = 1 << 12) { this.n = 0; this.size(room); }
+  size(room) {
+    const b = new ArrayBuffer(room * CORNER);
+    if (this.b) new Uint8Array(b).set(new Uint8Array(this.b, 0, this.n * CORNER));
+    this.b = b; this.room = room; this.f = new Float32Array(b); this.i = new Int8Array(b); this.u = new Uint8Array(b);
+  }
+  // Where, which way, colour (0..1), surface number, sky and lamp light as
+  // stored, edge bytes, and how hemmed in it is.
+  put(x, y, z, nx, ny, nz, r, g, b, surf, l0 = 0, l1 = 0, l2 = 0, l3 = 0, e0 = 0, e1 = 0, e2 = 0, e3 = 0, ao = 1) {
+    if (this.n === this.room) this.size(this.room * 2);
+    const o = this.n++ * CORNER, k = o >> 2, u = this.u, i = this.i;
+    this.f[k] = x; this.f[k + 1] = y; this.f[k + 2] = z;
+    i[o + 12] = nx * 127; i[o + 13] = ny * 127; i[o + 14] = nz * 127; i[o + 15] = ao * 127;
+    u[o + 16] = r * 255; u[o + 17] = g * 255; u[o + 18] = b * 255; u[o + 19] = surf;
+    u[o + 20] = l0; u[o + 21] = l1; u[o + 22] = l2; u[o + 23] = l3;
+    u[o + 24] = e0; u[o + 25] = e1; u[o + 26] = e2; u[o + 27] = e3;
+  }
+  bytes() { return new Uint8Array(this.b, 0, this.n * CORNER); }
+}
 
 // ---- the renderer ----------------------------------------------------------------------
 
-const SHADOW0 = 4096, SHADOW1 = 1024;
+const SHADOW0 = 4096, SHADOW1 = 2048, NEAR = 0.06, FAR = 700;
+const INST = 20; // numbers for each copy of a model
+
+// How good the picture is, best first: [level, size]. On Auto the game walks
+// down this until pictures come fast enough.
+export const LEVELS = {
+  high: { samples: 4, taps: 14, soft: true, shaft: true, dpr: 1.6 },
+  medium: { samples: 4, taps: 8, soft: false, shaft: true, dpr: 1.25 },
+  low: { samples: 0, taps: 0, soft: false, shaft: false, dpr: 1 },
+};
+const LADDER = [['high', 1], ['high', 0.82], ['medium', 0.95], ['medium', 0.78], ['low', 0.85], ['low', 0.66], ['low', 0.5], ['low', 0.36]];
 
 export class Renderer {
   constructor(canvas) {
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, powerPreference: 'high-performance' });
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL 2 is not available');
     this.gl = gl;
     this.canvas = canvas;
-    this.main = this.program(VERT, FRAG, ['uVP', 'uModel', 'uSun0', 'uSun1', 'uShadow0', 'uShadow1', 'uSunDir', 'uSunCol', 'uEye', 'uFogCol', 'uTint', 'uFog', 'uEmit', 'uAlpha', 'uGloss', 'uFlat', 'uLPos', 'uLCol']);
-    this.depth = this.program(DEPTH_VERT, DEPTH_FRAG, ['uVP', 'uModel']);
-    this.sky = this.program(SKY_VERT, SKY_FRAG, ['uRight', 'uUp', 'uFwd', 'uTop', 'uHorizon', 'uSunDir', 'uSunCol']);
-    this.fx = this.program(FX_VERT, FX_FRAG, ['uVP', 'uEye', 'uFog']);
-    this.skyVao = gl.createVertexArray();
-    gl.bindVertexArray(this.skyVao);
+    // Room for light brighter than white, where the card can do it.
+    this.hdr = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
+    gl.getExtension('OES_texture_float_linear');
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    this.card = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    this.slow = /swiftshader|llvmpipe|software|basic render/i.test(this.card);
+    this.triVao = gl.createVertexArray();
+    gl.bindVertexArray(this.triVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    this.surf = makeSurfaces(this);
+    this.solids = {};
+    this.shades = {};
+    this.depth = this.program(S.DEPTH_VERT, S.DEPTH_FRAG);
+    this.sky = this.program(S.SKY_VERT, S.SKY_FRAG);
+    this.fx = this.program(S.FX_VERT, S.FX_FRAG);
+    this.blur = this.program(S.FULL_VERT, S.BLUR);
+    this.down = this.program(S.FULL_VERT, S.DOWN);
+    this.up = this.program(S.FULL_VERT, S.UP);
+    this.last = this.program(S.FULL_VERT, S.COMPOSITE);
     this.shadow0 = this.shadowTarget(SHADOW0);
     this.shadow1 = this.shadowTarget(SHADOW1);
-    this.sun0 = M.ident();
-    this.sun1 = M.ident();
+    this.sun0 = M.ident(); this.sun1 = M.ident();
     // Flat shapes: room for 6000 of them.
     this.fxMax = 6000;
     this.fxData = new Float32Array(this.fxMax * 6 * 10);
@@ -452,36 +386,127 @@ export class Renderer {
     this.fxBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.fxBuf);
     gl.bufferData(gl.ARRAY_BUFFER, this.fxData.byteLength, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.enableVertexAttribArray(1);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
-    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24);
+    for (const [i, n, o] of [[0, 3, 0], [1, 3, 12], [2, 4, 24]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 40, o); }
     gl.bindVertexArray(null);
-    this.ident = M.ident();
+    // Copies of models: one list for each thing they're drawn for.
+    this.lists = { main: [], cast: [], ghost: [], hands: [] };
+    this.instData = new Float32Array(INST * 2048);
+    this.instBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.instData.byteLength, gl.DYNAMIC_DRAW);
+    this.instRoom = this.instData.length;
     this.world = null;
-    this.lPos = new Float32Array(16);
-    this.lCol = new Float32Array(12);
+    this.lPos = new Float32Array(32); this.lCol = new Float32Array(24);
+    this.auto = true; this.rung = this.slow ? 6 : 1; this.best = this.rung;
+    this.pace = { n: 0, t: 0, good: 0, tries: 0 };
+    this.setLevel(...LADDER[this.rung]);
   }
 
-  program(vs, fs, uniforms) {
+  program(vs, fs) {
     const gl = this.gl;
     const sh = (type, src) => {
       const s = gl.createShader(type);
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
       return s;
     };
-    const p = gl.createProgram();
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    const p = gl.createProgram(), a = sh(gl.VERTEX_SHADER, vs), b = sh(gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(p, a); gl.attachShader(p, b);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(a) || gl.getShaderInfoLog(b) || gl.getProgramInfoLog(p));
     const u = {};
-    for (const name of uniforms) u[name] = gl.getUniformLocation(p, name);
+    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+      const name = gl.getActiveUniform(p, i).name;
+      u[name.replace('[0]', '')] = gl.getUniformLocation(p, name);
+    }
     return { p, u };
+  }
+
+  // The main program at a level of detail (each is only made once).
+  solid(soft) {
+    const key = soft ? 'soft' : 'hard';
+    return this.solids[key] ||= this.program(S.SOLID_VERT, soft ? S.SOLID_FRAG.replace('es\n', 'es\n#define SOFT\n') : S.SOLID_FRAG);
+  }
+
+  // ---- detail ----------------------------------------------------------------------------
+
+  setLevel(name, size = 1) {
+    this.level = LEVELS[name]; this.levelName = name; this.size = size;
+    this.sizeDirty = true;
+  }
+
+  // 'auto', 'high', 'medium' or 'low'.
+  quality(q) {
+    this.auto = q === 'auto';
+    if (this.auto) this.setLevel(...LADDER[this.rung]);
+    else this.setLevel(q, 1);
+  }
+
+  // Told how long the last picture took, in seconds.
+  timed(dt) {
+    if (!this.auto || dt > 0.5) return;
+    const p = this.pace;
+    p.n++; p.t += dt;
+    if (p.n < 50) return;
+    const mean = p.t / p.n;
+    p.n = 0; p.t = 0;
+    if (mean > 1 / 50 && this.rung < LADDER.length - 1) {
+      // A lot too slow: go down more than one at once.
+      this.rung = Math.min(LADDER.length - 1, this.rung + (mean > 1 / 28 ? 2 : 1));
+      p.good = 0; p.tries++;
+      this.setLevel(...LADDER[this.rung]);
+    } else if (mean < 1 / 57) {
+      // Fast for a long while: try one better, but not for ever.
+      if (++p.good > 14 + p.tries * 20 && this.rung > 0 && p.tries < 4) { this.rung--; p.good = 0; this.setLevel(...LADDER[this.rung]); }
+    } else p.good = 0;
+  }
+
+  resize(w, h, dpr = 1) { this.cssW = w; this.cssH = h; this.dpr = dpr; this.sizeDirty = true; }
+
+  layout() {
+    this.sizeDirty = false;
+    const gl = this.gl, L = this.level, k = Math.min(this.dpr || 1, L.dpr);
+    const cw = Math.max(2, Math.round((this.cssW || 2) * k)), ch = Math.max(2, Math.round((this.cssH || 2) * k));
+    if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
+    const w = Math.max(2, Math.round(cw * this.size)), h = Math.max(2, Math.round(ch * this.size));
+    if (this.T) { const t = this.T; for (const x of t.tex) gl.deleteTexture(x); for (const x of t.fb) gl.deleteFramebuffer(x); for (const x of t.rb) gl.deleteRenderbuffer(x); }
+    const T = this.T = { tex: [], fb: [], rb: [], w, h }, fmt = this.hdr ? gl.RGBA16F : gl.RGBA8;
+    const tex = (f, tw, th, smooth) => {
+      const t = gl.createTexture(); T.tex.push(t);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, f, tw, th);
+      const s = smooth ? gl.LINEAR : gl.NEAREST;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, s); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, s);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    const fb = (...at) => {
+      const f = gl.createFramebuffer(); T.fb.push(f);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      for (const [where, t, rb] of at) rb ? gl.framebufferRenderbuffer(gl.FRAMEBUFFER, where, gl.RENDERBUFFER, t) : gl.framebufferTexture2D(gl.FRAMEBUFFER, where, gl.TEXTURE_2D, t, 0);
+      return f;
+    };
+    const rb = (f) => {
+      const r = gl.createRenderbuffer(); T.rb.push(r);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, r);
+      const most = gl.getInternalformatParameter(gl.RENDERBUFFER, f, gl.SAMPLES);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(L.samples, most && most.length ? most[0] : 0), f, w, h);
+      return r;
+    };
+    const c = gl.COLOR_ATTACHMENT0, z = gl.DEPTH_ATTACHMENT;
+    T.main = fb([c, rb(fmt), true], [z, rb(gl.DEPTH_COMPONENT24), true]);
+    T.depth = tex(gl.DEPTH_COMPONENT24, w, h, false);
+    T.depthFb = fb([z, T.depth]);
+    gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    T.scene = tex(fmt, w, h, true); T.sceneFb = fb([c, T.scene]);
+    const sw = Math.max(1, w >> 1), sh = Math.max(1, h >> 1);
+    T.sw = sw; T.sh = sh;
+    T.shade = [0, 1].map(() => { const t = tex(gl.RGBA8, sw, sh, true); return { t, f: fb([c, t]) }; });
+    gl.clearColor(1, 0, 1, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.shade[0].f); gl.clear(gl.COLOR_BUFFER_BIT);
+    T.bloom = [];
+    for (let k2 = 0, bw = sw, bh = sh; k2 < 6 && bw > 4 && bh > 4; k2++, bw >>= 1, bh >>= 1) { const t = tex(fmt, bw, bh, true); T.bloom.push({ t, f: fb([c, t]), w: bw, h: bh }); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   shadowTarget(size) {
@@ -502,239 +527,302 @@ export class Renderer {
     return { tex, fbo, size };
   }
 
-  // A model from a Builder: lit by whatever light it is handed when drawn.
-  mesh(builder) {
-    const gl = this.gl, vao = gl.createVertexArray();
+  // ---- models and the map ------------------------------------------------------------------
+
+  corners(vao, bytes) {
+    const gl = this.gl;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(builder.data), gl.STATIC_DRAW);
-    for (let i = 0; i < 3; i++) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 36, i * 12);
-    }
-    gl.bindVertexArray(null);
-    return { vao, count: builder.count };
+    gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, CORNER, 0);
+    gl.vertexAttribPointer(1, 4, gl.BYTE, true, CORNER, 12);
+    for (let i = 2; i < 5; i++) gl.vertexAttribPointer(i, 4, gl.UNSIGNED_BYTE, true, CORNER, 8 + i * 4);
+    for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i);
   }
 
-  // The map: corners of 13 numbers (where, facing, colour, light, pattern)
-  // and the triangles between them. Draws its shadows once, here.
-  // (geom is kept and handed back when the game changes map, so each map
-  // is only loaded onto the graphics card once.)
-  setWorld(geom, sunDir, size) {
-    const gl = this.gl, verts = geom.verts, index = geom.index;
-    if (geom.vao) {
-      this.world = geom;
-      this.castWorld(sunDir, size);
-      return;
-    }
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
-    const sizes = [3, 3, 3, 3, 1];
-    let off = 0;
-    for (let i = 0; i < 5; i++) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, sizes[i], gl.FLOAT, false, 52, off);
-      off += sizes[i] * 4;
-    }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+  // A model from a Builder.
+  mesh(b) {
+    const gl = this.gl, vao = gl.createVertexArray(), P = new Packer(Math.max(3, b.count));
+    for (let i = 0, j = 0; i < b.pos.length; i += 3, j += 4) P.put(b.pos[i], b.pos[i + 1], b.pos[i + 2], b.nor[i], b.nor[i + 1], b.nor[i + 2], b.col[j], b.col[j + 1], b.col[j + 2], b.col[j + 3], 0, 0, 0, 0, 0, 0, 0, 0, b.ao[j >> 2]);
+    this.corners(vao, P.bytes());
+    for (let i = 5; i < 10; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); }
     gl.bindVertexArray(null);
-    geom.vao = vao;
-    geom.count = index.length;
-    this.world = geom;
-    this.castWorld(sunDir, size);
+    const q = () => ({ n: 0, d: new Float32Array(INST * 4) });
+    return { vao, count: b.count, main: q(), cast: q(), ghost: q(), hands: q() };
   }
 
-  // The map's own shadows, drawn once from where the sun is.
-  castWorld(sunDir, size) {
-    const gl = this.gl, vao = this.world.vao;
-    this.sunDir = sunDir;
-    // Looking down the sunlight at the whole map.
-    const cx = size[0] / 2, cz = size[1] / 2, far = 140;
-    const view = M.lookAt([cx + sunDir[0] * far, sunDir[1] * far, cz + sunDir[2] * far], [cx, 0, cz]);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const x of [0, size[0]]) for (const y of [-3, 16]) for (const z of [0, size[1]]) {
-      const p = M.point(view, x, y, z);
-      x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]);
-      y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
-      z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]);
+  // The map: what buildMesh made, and the mood it's lit in. (geom is kept,
+  // so each map is only loaded onto the graphics card once.)
+  setWorld(geom, mood) {
+    const gl = this.gl;
+    if (!geom.vao) {
+      geom.vao = gl.createVertexArray();
+      this.corners(geom.vao, geom.verts);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geom.index, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      geom.verts = geom.index = null;
     }
-    this.sunView = view;
-    this.sun0 = M.mul(M.ortho(x0, x1, y0, y1, -z1 - 1, -z0 + 1), view);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow0.fbo);
-    gl.viewport(0, 0, SHADOW0, SHADOW0);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.disable(gl.CULL_FACE);
+    this.world = geom; this.mood = mood;
+    this.sunView = M.lookAt(mood.sun, [0, 0, 0]);
+    this.cast0 = null;
+  }
+
+  // Queues one copy of a model. light: how much sky it sees, then lamp light
+  // [sky, r, g, b]. tint: its team colour. flash: how brightly it glows over
+  // all (or, for the parts that glow anyway, how much brighter).
+  draw(mesh, m, light, tint = WHITE, flash = 0, where = 'main') {
+    const q = mesh[where];
+    if (!q.n) this.lists[where].push(mesh);
+    if ((q.n + 1) * INST > q.d.length) { const d = new Float32Array(q.d.length * 2); d.set(q.d); q.d = d; }
+    const d = q.d; let o = q.n++ * INST;
+    for (let i = 0; i < 3; i++) { d[o++] = m[i]; d[o++] = m[i + 4]; d[o++] = m[i + 8]; d[o++] = m[i + 12]; }
+    d[o++] = light[0]; d[o++] = Math.sqrt(light[1]) / 2; d[o++] = Math.sqrt(light[2]) / 2; d[o++] = Math.sqrt(light[3]) / 2;
+    d[o++] = tint[0]; d[o++] = tint[1]; d[o++] = tint[2]; d[o] = flash;
+  }
+
+  // Sends every list of copies to the card in one go.
+  upload() {
+    const gl = this.gl; let n = 0;
+    for (const w in this.lists) for (const m of this.lists[w]) n += m[w].n * INST;
+    if (n > this.instData.length) this.instData = new Float32Array(n * 2);
+    let o = 0;
+    for (const w in this.lists) for (const m of this.lists[w]) { const q = m[w]; this.instData.set(q.d.subarray(0, q.n * INST), o); q.at = o * 4; o += q.n * INST; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
+    if (this.instData.length > this.instRoom) { gl.bufferData(gl.ARRAY_BUFFER, this.instData.byteLength, gl.DYNAMIC_DRAW); this.instRoom = this.instData.length; }
+    if (o) gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instData, 0, o);
+  }
+
+  copies(where) {
+    const gl = this.gl;
+    for (const m of this.lists[where]) {
+      const q = m[where];
+      gl.bindVertexArray(m.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
+      for (let i = 0; i < 5; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, INST * 4, q.at + i * 16);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, m.count, q.n);
+    }
+  }
+
+  // The parts of the map that vp can see, nearest first.
+  ground(vp, eye) {
+    const gl = this.gl, W = this.world, show = [];
+    const P = [];
+    for (let i = 0; i < 3; i++) for (const s of [1, -1]) P.push([vp[3] + s * vp[i], vp[7] + s * vp[4 + i], vp[11] + s * vp[8 + i], vp[15] + s * vp[12 + i]]);
+    for (const c of W.chunks) {
+      let out = false;
+      for (const p of P) if (p[0] * (p[0] > 0 ? c.x1 : c.x0) + p[1] * (p[1] > 0 ? c.y1 : c.y0) + p[2] * (p[2] > 0 ? c.z1 : c.z0) + p[3] < 0) { out = true; break; }
+      if (!out) { c.d = eye ? Math.hypot((c.x0 + c.x1) / 2 - eye[0], (c.z0 + c.z1) / 2 - eye[2]) : 0; show.push(c); }
+    }
+    if (eye) show.sort((a, b) => a.d - b.d);
+    gl.bindVertexArray(W.vao);
+    gl.vertexAttrib4f(5, 1, 0, 0, 0); gl.vertexAttrib4f(6, 0, 1, 0, 0); gl.vertexAttrib4f(7, 0, 0, 1, 0);
+    gl.vertexAttrib4f(8, 0, 0, 0, 0); gl.vertexAttrib4f(9, 1, 1, 1, 0);
+    for (const c of show) gl.drawElements(gl.TRIANGLES, c.count, gl.UNSIGNED_INT, c.from * 4);
+  }
+
+  // ---- shadows -------------------------------------------------------------------------------
+
+  shadows(eye) {
+    const gl = this.gl, v = this.sunView, W = this.world;
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     gl.useProgram(this.depth.p);
-    gl.uniformMatrix4fv(this.depth.u.uVP, false, this.sun0);
-    gl.uniformMatrix4fv(this.depth.u.uModel, false, this.ident);
-    gl.bindVertexArray(vao);
-    gl.drawElements(gl.TRIANGLES, this.world.count, gl.UNSIGNED_INT, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-
-  resize(w, h, dpr) {
-    this.canvas.width = Math.max(1, Math.round(w * dpr));
-    this.canvas.height = Math.max(1, Math.round(h * dpr));
-  }
-
-  // The robots' shadows: call this, then cast() each thing, then begin().
-  // They are drawn into a square of ground reach metres round the camera.
-  shadows(eye, reach = 34) {
-    const gl = this.gl, v = this.sunView;
-    const c = M.point(v, eye[0], eye[1], eye[2]);
-    // (Kept to whole texels, so the shadows don't shimmer as the camera moves.)
-    const texel = (reach * 2) / SHADOW1, sx = Math.round(c[0] / texel) * texel, sy = Math.round(c[1] / texel) * texel;
-    this.sun1 = M.mul(M.ortho(sx - reach, sx + reach, sy - reach, sy + reach, -c[2] - 120, -c[2] + 120), v);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
+    // The map's: all of it at once if it fits, or else the part round the
+    // camera, done again each time the camera has gone far enough.
+    const whole = Math.hypot(W.size[0], W.size[1]) / 2 + 6, R = Math.min(88, whole);
+    const c0 = this.cast0, at = R === whole ? [W.size[0] / 2, 0, W.size[1] / 2] : [eye[0], 0, eye[2]];
+    if (!c0 || Math.hypot(at[0] - c0[0], at[2] - c0[2]) > 14) {
+      this.cast0 = at;
+      const c = M.point(v, at[0], at[1], at[2]), t = (R * 2) / SHADOW0, x = Math.round(c[0] / t) * t, y = Math.round(c[1] / t) * t;
+      this.sun0 = M.mul(M.ortho(x - R, x + R, y - R, y + R, -c[2] - 150, -c[2] + 150), v);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow0.fbo);
+      gl.viewport(0, 0, SHADOW0, SHADOW0);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(this.depth.u.uVP, false, this.sun0);
+      this.ground(this.sun0, null);
+    }
+    // And the robots', in the ground near the camera.
+    const reach = 38, c = M.point(v, eye[0], eye[1], eye[2]), t = (reach * 2) / SHADOW1, x = Math.round(c[0] / t) * t, y = Math.round(c[1] / t) * t;
+    this.sun1 = M.mul(M.ortho(x - reach, x + reach, y - reach, y + reach, -c[2] - 120, -c[2] + 120), v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow1.fbo);
     gl.viewport(0, 0, SHADOW1, SHADOW1);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(this.depth.p);
     gl.uniformMatrix4fv(this.depth.u.uVP, false, this.sun1);
+    this.copies('cast');
+    gl.disable(gl.POLYGON_OFFSET_FILL);
   }
 
-  cast(mesh, model) {
-    const gl = this.gl;
-    gl.uniformMatrix4fv(this.depth.u.uModel, false, model);
-    gl.bindVertexArray(mesh.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-  }
+  // ---- one picture -----------------------------------------------------------------------------
 
-  // Starts the picture. look: view, proj, eye, sunCol, skyTop, horizon,
-  // fog [from, to], lights: up to four of [x, y, z, reach, r, g, b].
-  begin(look) {
-    const gl = this.gl;
+  // Starts a picture. look: view, proj, handProj, eye, time, lights (up to
+  // eight of [x, y, z, reach, r, g, b]) and post (hurt, drain, expose, warp).
+  frame(look) {
     this.look = look;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.disable(gl.BLEND);
-    gl.disable(gl.CULL_FACE);
-    // The sky, behind everything.
-    gl.disable(gl.DEPTH_TEST);
-    gl.depthMask(false);
-    gl.useProgram(this.sky.p);
-    const v = look.view, p = look.proj, tx = 1 / p[0], ty = 1 / p[5];
-    gl.uniform3f(this.sky.u.uRight, v[0] * tx, v[4] * tx, v[8] * tx);
-    gl.uniform3f(this.sky.u.uUp, v[1] * ty, v[5] * ty, v[9] * ty);
-    gl.uniform3f(this.sky.u.uFwd, -v[2], -v[6], -v[10]);
-    gl.uniform3fv(this.sky.u.uTop, look.skyTop);
-    gl.uniform3fv(this.sky.u.uHorizon, look.horizon);
-    gl.uniform3fv(this.sky.u.uSunDir, this.sunDir);
-    gl.uniform3fv(this.sky.u.uSunCol, look.sunCol);
-    gl.bindVertexArray(this.skyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
+    this.fxN = 0;
+    for (const w in this.lists) { for (const m of this.lists[w]) m[w].n = 0; this.lists[w].length = 0; }
+  }
+
+  mooded(u) {
+    const gl = this.gl, m = this.mood;
+    gl.uniform3fv(u.uSunDir, m.sun);
+    if (u.uSunCol) gl.uniform3fv(u.uSunCol, m.sunCol);
+    gl.uniform3fv(u.uSkyTop, m.top); gl.uniform3fv(u.uSkyLow, m.low); gl.uniform3fv(u.uSkyGlow, m.glow); gl.uniform3fv(u.uGround, m.ground);
+    gl.uniform4fv(u.uFog, m.fog);
+  }
+
+  bind(unit, kind, tex) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); }
+
+  finish() {
+    if (this.sizeDirty || !this.T) this.layout();
+    const gl = this.gl, T = this.T, L = this.look, lv = this.level, mood = this.mood, post = L.post || {};
+    this.upload();
+    this.shadows(L.eye);
+    const vp = this.vp = M.mul(L.proj, L.view), v = L.view, tx = 1 / L.proj[0], ty = 1 / L.proj[5];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.main);
+    gl.viewport(0, 0, T.w, T.h);
     gl.depthMask(true);
-    this.vp = M.mul(look.proj, look.view);
-    this.useMain(this.vp, look.eye);
-  }
-
-  useMain(vp, eye) {
-    const gl = this.gl, u = this.main.u, look = this.look;
-    gl.useProgram(this.main.p);
-    gl.uniformMatrix4fv(u.uVP, false, vp);
-    gl.uniformMatrix4fv(u.uSun0, false, this.sun0);
-    gl.uniformMatrix4fv(u.uSun1, false, this.sun1);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.shadow0.tex);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.shadow1.tex);
-    gl.uniform1i(u.uShadow0, 0);
-    gl.uniform1i(u.uShadow1, 1);
-    gl.uniform3fv(u.uSunDir, this.sunDir);
-    gl.uniform3fv(u.uSunCol, look.sunCol);
-    gl.uniform3fv(u.uEye, eye);
-    gl.uniform3fv(u.uFogCol, look.horizon);
-    gl.uniform2fv(u.uFog, look.fog);
-    gl.uniform3f(u.uTint, 1, 1, 1);
-    gl.uniform1f(u.uEmit, 0);
-    gl.uniform1f(u.uAlpha, 1);
-    gl.uniform1f(u.uGloss, 0);
-    gl.uniform1f(u.uFlat, 0);
-    this.lPos.fill(0);
-    this.lCol.fill(0);
-    const lights = look.lights || [];
-    for (let i = 0; i < Math.min(4, lights.length); i++) {
-      this.lPos.set(lights[i].slice(0, 4), i * 4);
-      this.lCol.set(lights[i].slice(4, 7), i * 3);
-    }
-    for (let i = lights.length; i < 4; i++) this.lPos[i * 4 + 3] = 1;
-    gl.uniform4fv(u.uLPos, this.lPos);
-    gl.uniform3fv(u.uLCol, this.lCol);
-  }
-
-  drawWorld() {
-    const gl = this.gl, u = this.main.u;
-    gl.uniformMatrix4fv(u.uModel, false, this.ident);
-    gl.bindVertexArray(this.world.vao);
-    gl.drawElements(gl.TRIANGLES, this.world.count, gl.UNSIGNED_INT, 0);
-  }
-
-  // Draws a model. light: the sky and lamp light where it stands [r, g, b].
-  // opts: tint, emit (glows with its own colour), gloss, alpha.
-  draw(mesh, model, light, opts = null) {
-    const gl = this.gl, u = this.main.u;
-    gl.uniformMatrix4fv(u.uModel, false, model);
-    gl.uniform1f(u.uFlat, 1);
-    gl.bindVertexArray(mesh.vao);
-    gl.vertexAttrib3f(3, light[0], light[1], light[2]);
-    gl.vertexAttrib1f(4, 0);
-    if (opts) {
-      if (opts.tint) gl.uniform3fv(u.uTint, opts.tint);
-      if (opts.emit) gl.uniform1f(u.uEmit, opts.emit);
-      if (opts.gloss) gl.uniform1f(u.uGloss, opts.gloss);
-      if (opts.alpha !== undefined) {
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.uniform1f(u.uAlpha, opts.alpha);
-      }
-    }
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-    if (opts) {
-      if (opts.tint) gl.uniform3f(u.uTint, 1, 1, 1);
-      if (opts.emit) gl.uniform1f(u.uEmit, 0);
-      if (opts.gloss) gl.uniform1f(u.uGloss, 0);
-      if (opts.alpha !== undefined) {
-        gl.disable(gl.BLEND);
-        gl.uniform1f(u.uAlpha, 1);
-      }
-    }
-    gl.uniform1f(u.uFlat, 0);
-  }
-
-  // Wipes the depth so the gun in your hands is drawn over everything,
-  // through its own lens.
-  beginHands(proj, view) {
-    const gl = this.gl;
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(this.main.u.uVP, false, M.mul(proj, view));
+    // The map, then the robots, then the sky where nothing else is.
+    const P = this.solid(lv.soft), u = P.u;
+    gl.useProgram(P.p);
+    this.mooded(u);
+    this.bind(0, gl.TEXTURE_2D, this.shadow0.tex); this.bind(1, gl.TEXTURE_2D, this.shadow1.tex);
+    this.bind(2, gl.TEXTURE_2D_ARRAY, this.surf.colour); this.bind(3, gl.TEXTURE_2D_ARRAY, this.surf.relief);
+    gl.uniform1i(u.uShadow0, 0); gl.uniform1i(u.uShadow1, 1); gl.uniform1i(u.uColour, 2); gl.uniform1i(u.uRelief, 3);
+    gl.uniform1fv(u.uSize, SURF_SIZE);
+    gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniformMatrix4fv(u.uSun0, false, this.sun0); gl.uniformMatrix4fv(u.uSun1, false, this.sun1);
+    gl.uniform3fv(u.uEye, L.eye); gl.uniform3f(u.uNudge, 0, 0, 0);
+    gl.uniform1f(u.uTime, L.time); gl.uniform1f(u.uWet, mood.wet); gl.uniform1f(u.uGhost, 0); gl.uniform1f(u.uMask, 1); gl.uniform1f(u.uSway, 1);
+    gl.uniform3fv(u.uSkyLight, mood.skyLight); gl.uniform3fv(u.uGroundLight, mood.groundLight);
+    const lights = L.lights || [], nl = Math.min(lv.taps ? 8 : 4, lights.length);
+    for (let i = 0; i < nl; i++) { const l = lights[i]; this.lPos.set([l[0], l[1], l[2], l[3]], i * 4); this.lCol.set([l[4], l[5], l[6]], i * 3); }
+    gl.uniform4fv(u.uLPos, this.lPos); gl.uniform3fv(u.uLCol, this.lCol); gl.uniform1i(u.uLights, nl);
+    gl.enable(gl.CULL_FACE);
+    this.ground(vp, L.eye);
+    gl.disable(gl.CULL_FACE); // (mirrored parts are wound the other way)
+    gl.uniform1f(u.uSway, 0);
+    this.copies('main');
+    gl.useProgram(this.sky.p);
+    this.mooded(this.sky.u);
+    gl.uniform1f(this.sky.u.uTime, L.time); gl.uniform1f(this.sky.u.uCloud, mood.cloud);
+    gl.uniform3f(this.sky.u.uRight, v[0] * tx, v[4] * tx, v[8] * tx); gl.uniform3f(this.sky.u.uUp, v[1] * ty, v[5] * ty, v[9] * ty); gl.uniform3f(this.sky.u.uFwd, -v[2], -v[6], -v[10]);
+    gl.depthMask(false);
+    gl.bindVertexArray(this.triVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // How far everything is, kept for the corner shade and for soft smoke.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.main); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.depthFb);
+    gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.main);
+    gl.enable(gl.BLEND);
+    if (this.lists.ghost.length) {
+      gl.useProgram(P.p); gl.uniform1f(u.uGhost, 1);
+      gl.depthFunc(gl.GREATER); gl.blendFunc(gl.ONE, gl.ONE); gl.colorMask(true, true, true, false);
+      this.copies('ghost');
+      gl.depthFunc(gl.LEQUAL); gl.uniform1f(u.uGhost, 0);
+    }
+    if (this.fxN) {
+      const f = this.fx.u;
+      gl.useProgram(this.fx.p);
+      this.mooded(f);
+      this.bind(4, gl.TEXTURE_2D, T.depth);
+      gl.uniform1i(f.uDepth, 4); gl.uniform2f(f.uNearFar, NEAR, FAR);
+      gl.uniformMatrix4fv(f.uVP, false, vp); gl.uniform3fv(f.uEye, L.eye); gl.uniform3f(f.uFwd, -v[2], -v[6], -v[10]); gl.uniform1f(f.uTime, L.time);
+      gl.bindVertexArray(this.fxVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.fxBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.fxData, 0, this.fxN * 10);
+      gl.colorMask(true, true, true, false);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, this.fxN);
+    }
+    gl.colorMask(true, true, true, true);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    // What you're holding, through its own lens so it never pokes into a wall.
+    if (this.lists.hands.length) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(P.p);
+      gl.uniformMatrix4fv(u.uVP, false, M.mul(L.handProj, v)); gl.uniform1f(u.uMask, 0);
+      this.copies('hands');
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.main); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.sceneFb);
+    gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(this.triVao);
+    const full = (f, w, h) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); };
+    // Corner shade and shafts.
+    if (lv.taps) {
+      const s = (this.shades[lv.taps] ||= this.program(S.FULL_VERT, S.SHADE.replace(/TAPS/g, lv.taps)));
+      gl.useProgram(s.p);
+      this.bind(4, gl.TEXTURE_2D, T.depth);
+      gl.uniform1i(s.u.uDepth, 4); gl.uniform1i(s.u.uShadow0, 0); gl.uniformMatrix4fv(s.u.uSun0, false, this.sun0);
+      gl.uniform2f(s.u.uNearFar, NEAR, FAR); gl.uniform2f(s.u.uLens, tx, ty); gl.uniform2f(s.u.uPx, 1 / T.w, 1 / T.h);
+      gl.uniform3f(s.u.uRight, v[0], v[4], v[8]); gl.uniform3f(s.u.uUp, v[1], v[5], v[9]); gl.uniform3f(s.u.uFwd, -v[2], -v[6], -v[10]);
+      gl.uniform3fv(s.u.uEye, L.eye); gl.uniform3fv(s.u.uSunDir, mood.sun); gl.uniform1f(s.u.uShaft, lv.shaft ? mood.shaft : 0);
+      full(T.shade[0].f, T.sw, T.sh);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.useProgram(this.blur.p);
+      gl.uniform1i(this.blur.u.uTex, 4);
+      for (const [a, b, x, y] of [[0, 1, 1 / T.sw, 0], [1, 0, 0, 1 / T.sh]]) {
+        this.bind(4, gl.TEXTURE_2D, T.shade[a].t); gl.uniform2f(this.blur.u.uStep, x, y);
+        full(T.shade[b].f, T.sw, T.sh);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+    // Bloom.
+    const B = T.bloom;
+    gl.useProgram(this.down.p); gl.uniform1i(this.down.u.uTex, 4);
+    for (let i = 0; i < B.length; i++) {
+      const from = i ? B[i - 1] : { t: T.scene, w: T.w, h: T.h };
+      this.bind(4, gl.TEXTURE_2D, from.t); gl.uniform2f(this.down.u.uPx, 1 / from.w, 1 / from.h); gl.uniform1f(this.down.u.uFirst, i ? 0 : 1);
+      full(B[i].f, B[i].w, B[i].h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(this.up.p); gl.uniform1i(this.up.u.uTex, 4); gl.uniform1f(this.up.u.uK, 0.8);
+    for (let i = B.length - 1; i > 0; i--) {
+      this.bind(4, gl.TEXTURE_2D, B[i].t); gl.uniform2f(this.up.u.uPx, 1 / B[i].w, 1 / B[i].h);
+      full(B[i - 1].f, B[i - 1].w, B[i - 1].h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.disable(gl.BLEND);
+    // And onto the screen.
+    const l = this.last.u;
+    gl.useProgram(this.last.p);
+    this.bind(4, gl.TEXTURE_2D, T.scene); this.bind(5, gl.TEXTURE_2D, T.shade[0].t); this.bind(6, gl.TEXTURE_2D, B[0].t);
+    gl.uniform1i(l.uScene, 4); gl.uniform1i(l.uShade, 5); gl.uniform1i(l.uBloom, 6);
+    gl.uniform3fv(l.uSunCol, mood.sunCol); gl.uniform3fv(l.uLift, mood.lift); gl.uniform3fv(l.uGain, mood.gain);
+    gl.uniform2f(l.uPx, 1 / T.w, 1 / T.h);
+    gl.uniform1f(l.uExpose, mood.expose * (post.expose ?? 1)); gl.uniform1f(l.uTime, L.time);
+    gl.uniform1f(l.uHurt, post.hurt || 0); gl.uniform1f(l.uDrain, post.drain || 0); gl.uniform1f(l.uVig, post.vig ?? 0.34); gl.uniform1f(l.uWarp, post.warp || 0);
+    gl.uniform1f(l.uAo, lv.taps ? 1 : 0); gl.uniform1f(l.uSat, mood.sat); gl.uniform1f(l.uSharp, lv.taps ? 0.12 : 0.05);
+    full(null, this.canvas.width, this.canvas.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
   }
 
-  // ---- flat shapes: glows, streaks, smoke, marks ---------------------------------------
-
-  fxClear() { this.fxN = 0; }
+  // ---- flat shapes: glows, streaks, smoke, marks, shields -----------------------------------
 
   corner(x, y, z, u, v, kind, c) {
-    const d = this.fxData;
-    let o = this.fxN++ * 10;
+    const d = this.fxData; let o = this.fxN++ * 10;
     d[o++] = x; d[o++] = y; d[o++] = z; d[o++] = u; d[o++] = v; d[o++] = kind;
     d[o++] = c[0]; d[o++] = c[1]; d[o++] = c[2]; d[o] = c[3];
   }
 
-  // A shape facing the camera at (x, y, z), size metres across.
-  // c: [r, g, b, a], already multiplied by a (a 0: adds light).
-  sprite(x, y, z, size, c, kind = 0) {
+  // Any four corners, going round.
+  sheet(a, b, c, d, kind, col) {
     if (this.fxN + 6 > this.fxMax * 6) return;
-    const v = this.look.view, rx = v[0] * size, ry = v[4] * size, rz = v[8] * size, ux = v[1] * size, uy = v[5] * size, uz = v[9] * size;
+    this.corner(a[0], a[1], a[2], -1, -1, kind, col); this.corner(b[0], b[1], b[2], 1, -1, kind, col); this.corner(c[0], c[1], c[2], 1, 1, kind, col);
+    this.corner(a[0], a[1], a[2], -1, -1, kind, col); this.corner(c[0], c[1], c[2], 1, 1, kind, col); this.corner(d[0], d[1], d[2], -1, 1, kind, col);
+  }
+
+  // A shape facing the camera at (x, y, z), size metres from its middle to
+  // its edge. c: [r, g, b, a], already multiplied by a (a 0: adds light).
+  // kind: see KIND; the part after the point makes each one different.
+  sprite(x, y, z, size, c, kind = 0, turn = 0) {
+    if (this.fxN + 6 > this.fxMax * 6) return;
+    const v = this.look.view, cs = Math.cos(turn) * size, sn = Math.sin(turn) * size;
+    const rx = v[0] * cs + v[1] * sn, ry = v[4] * cs + v[5] * sn, rz = v[8] * cs + v[9] * sn, ux = v[1] * cs - v[0] * sn, uy = v[5] * cs - v[4] * sn, uz = v[9] * cs - v[8] * sn;
     this.corner(x - rx - ux, y - ry - uy, z - rz - uz, -1, -1, kind, c);
     this.corner(x + rx - ux, y + ry - uy, z + rz - uz, 1, -1, kind, c);
     this.corner(x + rx + ux, y + ry + uy, z + rz + uz, 1, 1, kind, c);
@@ -745,50 +833,28 @@ export class Renderer {
 
   // A streak from a to b, width metres wide, turned to face the camera.
   streak(a, b, width, c) {
-    if (this.fxN + 6 > this.fxMax * 6) return;
     const e = this.look.eye;
     const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
     const tx = e[0] - a[0], ty = e[1] - a[1], tz = e[2] - a[2];
     let sx = dy * tz - dz * ty, sy = dz * tx - dx * tz, sz = dx * ty - dy * tx;
     const l = Math.hypot(sx, sy, sz) || 1;
     sx *= width / l; sy *= width / l; sz *= width / l;
-    this.corner(a[0] - sx, a[1] - sy, a[2] - sz, -1, -1, 1, c);
-    this.corner(b[0] - sx, b[1] - sy, b[2] - sz, 1, -1, 1, c);
-    this.corner(b[0] + sx, b[1] + sy, b[2] + sz, 1, 1, 1, c);
-    this.corner(a[0] - sx, a[1] - sy, a[2] - sz, -1, -1, 1, c);
-    this.corner(b[0] + sx, b[1] + sy, b[2] + sz, 1, 1, 1, c);
-    this.corner(a[0] + sx, a[1] + sy, a[2] + sz, -1, 1, 1, c);
+    this.sheet([a[0] - sx, a[1] - sy, a[2] - sz], [b[0] - sx, b[1] - sy, b[2] - sz], [b[0] + sx, b[1] + sy, b[2] + sz], [a[0] + sx, a[1] + sy, a[2] + sz], 1, c);
   }
 
-  // A mark lying flat on a surface facing n.
-  mark(x, y, z, n, size, c) {
-    if (this.fxN + 6 > this.fxMax * 6) return;
+  // A shape lying flat on a surface facing n.
+  mark(x, y, z, n, size, c, kind = 2, turn = 0) {
     // Two directions lying in the surface.
     let ax = n[1], ay = -n[0], az = 0;
-    if (Math.abs(n[2]) > 0.9) { ax = 1; ay = 0; az = 0; }
-    if (Math.abs(n[1]) > 0.9) { ax = 1; ay = 0; az = 0; }
+    if (Math.abs(n[2]) > 0.9 || Math.abs(n[1]) > 0.9) { ax = 1; ay = 0; az = 0; }
     const bx = n[1] * az - n[2] * ay, by = n[2] * ax - n[0] * az, bz = n[0] * ay - n[1] * ax;
-    const px = x + n[0] * 0.012, py = y + n[1] * 0.012, pz = z + n[2] * 0.012;
-    const P = (u, v) => this.corner(px + (ax * u + bx * v) * size, py + (ay * u + by * v) * size, pz + (az * u + bz * v) * size, u, v, 2, c);
-    P(-1, -1); P(1, -1); P(1, 1); P(-1, -1); P(1, 1); P(-1, 1);
-  }
-
-  fxDraw() {
-    if (!this.fxN) return;
-    const gl = this.gl;
-    gl.useProgram(this.fx.p);
-    gl.uniformMatrix4fv(this.fx.u.uVP, false, this.vp);
-    gl.uniform3fv(this.fx.u.uEye, this.look.eye);
-    gl.uniform2fv(this.fx.u.uFog, this.look.fog);
-    gl.bindVertexArray(this.fxVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.fxBuf);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.fxData, 0, this.fxN * 10);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
-    gl.drawArrays(gl.TRIANGLES, 0, this.fxN);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    this.useMain(this.vp, this.look.eye);
+    const px = x + n[0] * 0.012, py = y + n[1] * 0.012, pz = z + n[2] * 0.012, cs = Math.cos(turn) * size, sn = Math.sin(turn) * size;
+    const P = (u, v) => { const s = u * cs - v * sn, t = u * sn + v * cs; return [px + ax * s + bx * t, py + ay * s + by * t, pz + az * s + bz * t]; };
+    this.sheet(P(-1, -1), P(1, -1), P(1, 1), P(-1, 1), kind, c);
   }
 }
+
+// Kinds of flat shape.
+export const KIND = { glow: 0, streak: 1, hole: 2, smoke: 3, shield: 4, ring: 5, fire: 6, flash: 7 };
+export const LENS = [NEAR, FAR];
+const WHITE = [1, 1, 1];

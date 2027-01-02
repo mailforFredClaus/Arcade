@@ -17,6 +17,10 @@ export class World {
     this.H = H;
     // While building: for each column, a list of [bottom, top, material].
     this.cols = Array.from({ length: W * H }, () => []);
+    // And every box put in and every opening cut, as it was asked for, so the
+    // picture can draw a shipping container and not just a block (dress.js).
+    this.boxes = [];
+    this.holes = [];
     this.hit = { nx: 0, ny: 0, nz: 0 }; // which way the last thing a ray hit was facing
   }
 
@@ -25,7 +29,8 @@ export class World {
   // Fills a box with material mat. x1 and z1 are not included, so
   // fill(2, 2, 4, 4, ...) is two columns by two.
   fill(x0, z0, x1, z1, y0, y1, mat) {
-    this.carve(x0, z0, x1, z1, y0, y1);
+    this.cut(x0, z0, x1, z1, y0, y1);
+    this.boxes.push({ x0, z0, x1, z1, y0, y1, mat });
     for (let z = Math.max(0, z0); z < Math.min(this.H, z1); z++) {
       for (let x = Math.max(0, x0); x < Math.min(this.W, x1); x++) {
         const c = this.cols[z * this.W + x];
@@ -38,6 +43,13 @@ export class World {
 
   // Empties a box.
   carve(x0, z0, x1, z1, y0, y1) {
+    this.holes.push({ x0, z0, x1, z1, y0, y1 });
+    return this.cut(x0, z0, x1, z1, y0, y1);
+  }
+
+  cut(x0, z0, x1, z1, y0, y1) {
+    // (A box with a piece gone isn't the thing it was.)
+    this.boxes = this.boxes.filter((b) => b.x0 >= x1 || b.x1 <= x0 || b.z0 >= z1 || b.z1 <= z0 || b.y0 >= y1 || b.y1 <= y0);
     for (let z = Math.max(0, z0); z < Math.min(this.H, z1); z++) {
       for (let x = Math.max(0, x0); x < Math.min(this.W, x1); x++) {
         const i = z * this.W + x, out = [];
