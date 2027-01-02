@@ -8,8 +8,10 @@
 //
 // A team scores one for each robot of the other team it scraps. First to
 // the score limit wins, or whoever is ahead when the clock runs out.
+// (The gadgets, streaks, and the Hold and Last Stand games are in extras.js.)
 
 import { Brain } from './bots.js';
+import { useGadget, barrierHit, hitBarrier, streak, callShells, holdPoints, stepExtras, setUpStand, takePerk, FOES, STAND_TEAM, STAND_FOES, STAND_DOWN } from './extras.js';
 
 export const STEP = 1 / 60;
 export const GRAVITY = 17, JUMP = 5.9;
@@ -54,14 +56,16 @@ const RAD = Math.PI / 180;
 // and down the sights. zoom: how much the sights magnify. kick: how far the
 // view jumps up and sideways with each shot (degrees). bloom: how much each
 // shot widens the scatter. near / far / min: full damage out to near metres,
-// falling to min of it at far.
+// falling to min of it at far. weave: which way the gun wanders as it is held
+// down: [how fast it swings from side to side, where it starts, how much it
+// leans one way]. It is the same every time, so it can be learned.
 export const GUNS = {
-  rifle: { name: 'Riveter', auto: true, pellets: 1, dmg: 26, head: 1.5, rate: 0.098, mag: 30, reserve: 180, reload: 2.0, hip: 2.6, ads: 0.22, adsTime: 0.2, adsMove: 0.62, zoom: 1.35, kickUp: 0.55, kickSide: 0.22, bloom: 0.28, near: 25, far: 60, min: 0.7, weight: 1 },
-  smg: { name: 'Buzzer', auto: true, pellets: 1, dmg: 25, head: 1.4, rate: 0.068, mag: 32, reserve: 192, reload: 1.6, hip: 1.6, ads: 0.5, adsTime: 0.15, adsMove: 0.85, zoom: 1.2, kickUp: 0.4, kickSide: 0.28, bloom: 0.18, near: 14, far: 34, min: 0.55, weight: 1 },
-  shotgun: { name: 'Scatterjack', auto: false, pellets: 8, dmg: 18, head: 1.2, rate: 0.8, mag: 6, reserve: 36, reload: 0.5, shell: 0.45, hip: 3.6, ads: 2.9, adsTime: 0.2, adsMove: 0.7, zoom: 1.15, kickUp: 3.2, kickSide: 0.8, bloom: 0, near: 9, far: 24, min: 0.2, weight: 1 },
-  lmg: { name: 'Hammer', auto: true, pellets: 1, dmg: 24, head: 1.5, rate: 0.132, mag: 80, reserve: 240, reload: 3.6, hip: 3.4, ads: 0.4, adsTime: 0.34, adsMove: 0.45, zoom: 1.3, kickUp: 0.48, kickSide: 0.3, bloom: 0.22, near: 30, far: 70, min: 0.75, weight: 0.96 },
-  sniper: { name: 'Longbolt', auto: false, pellets: 1, dmg: 85, head: 2, rate: 1.15, mag: 5, reserve: 30, reload: 2.6, hip: 7, ads: 0.03, adsTime: 0.3, adsMove: 0.4, zoom: 4.2, kickUp: 3.5, kickSide: 0.6, bloom: 0, near: 100, far: 200, min: 1, weight: 1 },
-  pistol: { name: 'Spark', auto: false, pellets: 1, dmg: 24, head: 1.5, rate: 0.14, mag: 12, reserve: Infinity, reload: 1.3, hip: 1.6, ads: 0.35, adsTime: 0.12, adsMove: 0.85, zoom: 1.15, kickUp: 1.1, kickSide: 0.35, bloom: 0.5, near: 12, far: 35, min: 0.5, weight: 1 },
+  rifle: { name: 'Riveter', auto: true, pellets: 1, dmg: 26, head: 1.5, rate: 0.098, mag: 30, reserve: 180, reload: 2.0, hip: 2.6, ads: 0.22, adsTime: 0.2, adsMove: 0.62, zoom: 1.35, kickUp: 0.55, kickSide: 0.22, bloom: 0.28, near: 25, far: 60, min: 0.7, weave: [0.42, 0.4, 0.25], weight: 1 },
+  smg: { name: 'Buzzer', auto: true, pellets: 1, dmg: 25, head: 1.4, rate: 0.068, mag: 32, reserve: 192, reload: 1.6, hip: 1.6, ads: 0.5, adsTime: 0.15, adsMove: 0.85, zoom: 1.2, kickUp: 0.4, kickSide: 0.28, bloom: 0.18, near: 14, far: 34, min: 0.55, weave: [0.3, 3.3, -0.2], weight: 1 },
+  shotgun: { name: 'Scatterjack', auto: false, pellets: 8, dmg: 18, head: 1.2, rate: 0.8, mag: 6, reserve: 36, reload: 0.5, shell: 0.45, hip: 3.6, ads: 2.9, adsTime: 0.2, adsMove: 0.7, zoom: 1.15, kickUp: 3.2, kickSide: 0.8, bloom: 0, near: 9, far: 24, min: 0.2, weave: [2.1, 0.5, 0], weight: 1 },
+  lmg: { name: 'Hammer', auto: true, pellets: 1, dmg: 24, head: 1.5, rate: 0.132, mag: 80, reserve: 240, reload: 3.6, hip: 3.4, ads: 0.4, adsTime: 0.34, adsMove: 0.45, zoom: 1.3, kickUp: 0.48, kickSide: 0.3, bloom: 0.22, near: 30, far: 70, min: 0.75, weave: [0.2, 0.2, 0.35], weight: 0.96 },
+  sniper: { name: 'Longbolt', auto: false, pellets: 1, dmg: 85, head: 2, rate: 1.15, mag: 5, reserve: 30, reload: 2.6, hip: 7, ads: 0.03, adsTime: 0.3, adsMove: 0.4, zoom: 4.2, kickUp: 3.5, kickSide: 0.6, bloom: 0, near: 100, far: 200, min: 1, weave: [2.6, 0.8, 0], weight: 1 },
+  pistol: { name: 'Spark', auto: false, pellets: 1, dmg: 24, head: 1.5, rate: 0.14, mag: 12, reserve: Infinity, reload: 1.3, hip: 1.6, ads: 0.35, adsTime: 0.12, adsMove: 0.85, zoom: 1.15, kickUp: 1.1, kickSide: 0.35, bloom: 0.5, near: 12, far: 35, min: 0.5, weave: [1.1, 3.6, 0], weight: 1 },
 };
 
 // The old arms, for the mode with no guns. kind 'melee': a blow comes from
@@ -89,13 +93,16 @@ Object.assign(GUNS, {
 });
 // A medic's weapons: a quick semi-automatic rifle, and a mace.
 Object.assign(GUNS, {
-  carbine: { name: 'Patcher', auto: false, pellets: 1, dmg: 36, head: 1.6, rate: 0.16, mag: 12, reserve: 108, reload: 1.9, hip: 2.0, ads: 0.2, adsTime: 0.2, adsMove: 0.66, zoom: 1.5, kickUp: 0.85, kickSide: 0.25, bloom: 0.38, near: 30, far: 70, min: 0.75, weight: 1 },
+  carbine: { name: 'Patcher', auto: false, pellets: 1, dmg: 36, head: 1.6, rate: 0.16, mag: 12, reserve: 108, reload: 1.9, hip: 2.0, ads: 0.2, adsTime: 0.2, adsMove: 0.66, zoom: 1.5, kickUp: 0.85, kickSide: 0.25, bloom: 0.38, near: 30, far: 70, min: 0.75, weave: [0.9, 0.3, 0.2], weight: 1 },
   mace: { ...OLD, name: 'Mace', kind: 'melee', dmg: 50, wind: 0.45, strike: 0.17, recover: 0.42, reach: 2.2, alt: 'guard', blows: [null, null, null, { dmg: 0.6, reach: 0.95 }] },
 });
 // A blow with the gun itself, in Firefight, for when something is right on top of you.
 export const BASH = { name: 'Rifle butt', dmg: 55, wind: 0.12, rate: 0.65, reach: 1.9, arc: 1.4, back: 2 };
 GUNS.bash = BASH;
 for (const k of Object.keys(GUNS)) GUNS[k].id = k;
+
+// How far to the side (-1 to 1, or a little over) shot number i of a burst kicks a gun.
+export const weaveAt = (gun, i) => (i < 2 ? 0 : Math.sin((i - 2) * gun.weave[0] + gun.weave[1]) + gun.weave[2]);
 
 // ---- blows from a side -------------------------------------------------------------------
 
@@ -150,12 +157,12 @@ function segGap(p0x, p0y, p0z, p1x, p1y, p1z, q0x, q0y, q0z, q1x, q1y, q1z) {
 }
 
 export const CLASSES = [
-  { id: 'assault', name: 'Assault', gun: 'rifle', hp: 100, speed: 1, nades: 2, what: 'A steady rifle for any range.' },
-  { id: 'runner', name: 'Runner', gun: 'smg', hp: 110, speed: 1.12, nades: 2, what: 'Fast on its feet, deadly up close.' },
-  { id: 'breacher', name: 'Breacher', gun: 'shotgun', hp: 125, speed: 1.04, nades: 2, what: 'A shotgun for doorways and corners.' },
-  { id: 'gunner', name: 'Gunner', gun: 'lmg', hp: 110, speed: 0.9, nades: 1, what: 'Heavy plating and eighty rounds.' },
-  { id: 'marksman', name: 'Marksman', gun: 'sniper', hp: 100, speed: 1, nades: 1, what: 'One shot to the head, from anywhere.' },
-  { id: 'medic', name: 'Medic', gun: 'carbine', hp: 100, speed: 1, nades: 1, medic: true, what: 'Revives the scrapped, and those near it mend faster.' },
+  { id: 'assault', name: 'Assault', gun: 'rifle', hp: 100, speed: 1, nades: 2, gadget: 'overclock', what: 'A steady rifle for any range.' },
+  { id: 'runner', name: 'Runner', gun: 'smg', hp: 110, speed: 1.12, nades: 2, gadget: 'dash', what: 'Fast on its feet, deadly up close.' },
+  { id: 'breacher', name: 'Breacher', gun: 'shotgun', hp: 125, speed: 1.04, nades: 2, gadget: 'pulse', what: 'A shotgun for doorways and corners.' },
+  { id: 'gunner', name: 'Gunner', gun: 'lmg', hp: 110, speed: 0.9, nades: 1, gadget: 'barrier', what: 'Heavy plating and eighty rounds.' },
+  { id: 'marksman', name: 'Marksman', gun: 'sniper', hp: 100, speed: 1, nades: 1, gadget: 'scan', what: 'One shot to the head, from anywhere.' },
+  { id: 'medic', name: 'Medic', gun: 'carbine', hp: 100, speed: 1, nades: 1, medic: true, gadget: 'mend', what: 'Revives the scrapped, and those near it mend faster.' },
 ];
 
 export const OLD_CLASSES = [
@@ -200,7 +207,7 @@ export class Rand {
 }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const emptyInput = () => ({ deploy: false, spawnAt: -1, prone: false, slide: false, use: false, melee: false, toss: false, dir: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, jump: false, crouch: false, sprint: false, ads: false, fire: false, reload: false, nade: false, slot: -1, cls: -1 });
+export const emptyInput = () => ({ gadget: false, call: false, pick: -1, deploy: false, spawnAt: -1, prone: false, slide: false, use: false, melee: false, toss: false, dir: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, jump: false, crouch: false, sprint: false, ads: false, fire: false, reload: false, nade: false, slot: -1, cls: -1 });
 
 export class Match {
   // opts: seed, size (robots a side), human (is soldier 0 the player),
@@ -213,11 +220,15 @@ export class Match {
     this.classes = this.mode.classes;
     this.shots = []; // arrows and thrown things in the air
     // 'tdm': team deathmatch. 'adv': Advance, one team attacking through the sectors.
-    this.type = opts.type === 'adv' ? 'adv' : 'tdm';
+    // 'hold': three points to keep. 'stand': a few against waves (Last Stand).
+    this.type = ['adv', 'hold', 'stand'].includes(opts.type) ? opts.type : 'tdm';
+    const stand = this.type === 'stand';
+    if (stand) this.classes = [...this.classes, ...FOES];
     const adv = this.type === 'adv';
     this.size = opts.size ?? (adv ? (map.advance.size || 12) : 8);
-    this.scoreLimit = adv ? Infinity : opts.scoreLimit ?? 50;
-    this.timeLimit = opts.timeLimit ?? (adv ? (map.advance.time || ADVANCE_TIME) : 600);
+    this.sizes = stand ? [opts.size ?? STAND_TEAM, STAND_FOES] : [this.size, this.size];
+    this.scoreLimit = adv || stand ? Infinity : opts.scoreLimit ?? (this.type === 'hold' ? 200 : 50);
+    this.timeLimit = opts.timeLimit ?? (adv ? (map.advance.time || ADVANCE_TIME) : stand ? Infinity : this.type === 'hold' ? 900 : 600);
     if (adv) {
       this.attack = opts.attack ? 1 : 0; // which team attacks
       this.battalion = 1;
@@ -228,12 +239,19 @@ export class Match {
       this.retreatUntil = -1; // the defenders have until then to fall back to the next sector
       // For each objective, p runs from 0 (the defenders') to 1 (the attackers'); a and d count who is at it.
       this.sectors = map.advance.sectors.map((sec) => ({ ...sec, objs: sec.objs.map((o) => ({ ...o, own: false, p: 0, a: 0, d: 0 })) }));
-      this.shells = []; // a barrage on its way down: where, and how long till each lands
       this.barrageUntil = -1;
     } else if (map.advance) {
       // Team deathmatch in one arena of the Long Works: blue comes in at its west end, orange at its east.
       this.arena = map.advance.sectors[opts.arena ?? 0];
     }
+    this.reach = OBJ_REACH;
+    this.points = this.type === 'hold' ? holdPoints(map) : [];
+    this.fields = []; // barriers and mend fields standing in the yard
+    this.sweeps = [-1, -1]; // until when each team sees all of the other on its radar
+    this.strikes = []; // shelling called down by someone on a streak
+    this.shells = this.shells || []; // shells on their way down: where, and how long till each lands
+    this.perks = null;
+    if (stand) setUpStand(this);
     this.time = 0;
     this.tick = 0;
     this.scores = [0, 0];
@@ -246,11 +264,11 @@ export class Match {
     this.soldiers = [];
     const skill = opts.skill ?? [1, 1];
     for (let team = 0; team < 2; team++) {
-      for (let k = 0; k < this.size; k++) {
+      for (let k = 0; k < this.sizes[team]; k++) {
         const human = !!opts.human && team === 0 && k === 0;
         const s = {
           id: this.soldiers.length, team, human, name: human ? 'You' : NAMES[team][k % NAMES[team].length] + (k >= NAMES[team].length ? ` ${Math.floor(k / NAMES[team].length) + 1}` : ''),
-          cls: human ? (opts.cls ?? 0) : BOT_CLASS(k), nextCls: -1, squad: Math.floor(k / SQUAD),
+          cls: human ? (opts.cls ?? 0) : stand && !team ? [0, 5, 3, 0][k % 4] : BOT_CLASS(k), nextCls: -1, squad: Math.floor(k / SQUAD),
           down: 0, reviveT: 0, reviving: -1, revives: 0, aura: false, spawnOn: -1,
           alive: false, respawnT: human ? 0 : 0.05 * k, x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, r: RADIUS, h: TALL,
           yaw: 0, pitch: 0, grounded: true, crouching: false, crouchK: 0, sprinting: false, sprintOut: 0, ads: 0,
@@ -259,10 +277,12 @@ export class Match {
           out: 0, moveK: 0, swY: 0, swP: 0, supp: 0, suppAt: -99, prone: false, proneK: 0, stanceT: 0, slideT: 0, slideCool: 0, slideX: 0, slideZ: 0, slideV: 0, useHeld: false, meleeHeld: false, fireHeld: false, pull: 0, nadeHeld: false, swing: 0, draw: 0, block: false, altHeld: false, tossHeld: false,
           atk: 0, atkT: 0, atkAt: -99, atkDir: 0, atkWind: 0, atkRecover: 0, atkHit: [], atkLanded: false, atkQueued: false, guard: false, guardDir: 0, guardAt: -99, riposteUntil: -99, stun: 0, hitStop: 0, kickT: 0, shoveX: 0, shoveZ: 0, feints: 0, blocks: 0, parries: 0, jumpHeld: false, lastShot: -99, stride: 0,
           knownT: -99, kx: 0, ky2: 0, kz: 0, // when and where the other team last knew it to be
+          gadT: 0, gadCool: 1, gadHeld: false, over: 0, dashT: 0, dashX: 0, dashZ: 0, scanned: -1, calls: 0, callHeld: false, spray: 0, sprayT: -99, size: 1, takes: 0,
           kills: 0, deaths: 0, assists: 0, score: 0, streak: 0, best: 0, heads: 0, shots: 0, hits: 0,
           in: emptyInput(), bot: null,
         };
         s.nextCls = s.cls;
+        if (stand && team) s.respawnT = Infinity; // (they come when their wave does)
         if (!human) s.bot = new Brain(this, s, skill[team]);
         this.soldiers.push(s);
       }
@@ -288,6 +308,8 @@ export class Match {
     if (this.tick % 8 === 0) {
       for (const s of this.soldiers) if (s.human && s.alive) this.look(s);
     }
+    stepExtras(this, dt);
+    this.stepShells(dt);
     if (this.type === 'adv' && !this.over) {
       if (this.regroupAt === this.tick) this.regroup();
       this.stepAdvance(dt);
@@ -304,7 +326,7 @@ export class Match {
     this.events.push({ e: 'over', winner: this.winner });
   }
 
-  eyeY(s) { return s.y + EYE + (EYE_CROUCH - EYE) * s.crouchK + (EYE_PRONE - EYE_CROUCH) * s.proneK; }
+  eyeY(s) { return s.y + (EYE + (EYE_CROUCH - EYE) * s.crouchK + (EYE_PRONE - EYE_CROUCH) * s.proneK) * s.size; }
 
   // The middle of a soldier's body, for blasts and blows to reach.
   mid(e) { return e.y + (e.prone ? 0.28 : e.crouching ? 0.6 : 0.95); }
@@ -315,7 +337,7 @@ export class Match {
       const k = head ? 0.72 : 0;
       out[0] = e.x + Math.sin(e.yaw) * k; out[1] = e.y + (head ? 0.36 : 0.26); out[2] = e.z - Math.cos(e.yaw) * k;
     } else {
-      out[0] = e.x; out[1] = e.y + (head ? (e.crouching ? 1.19 : 1.67) : e.crouching ? 0.7 : 1.1); out[2] = e.z;
+      out[0] = e.x; out[1] = e.y + (head ? (e.crouching ? 1.19 : 1.67) : e.crouching ? 0.7 : 1.1) * e.size; out[2] = e.z;
     }
     return out;
   }
@@ -333,7 +355,12 @@ export class Match {
 
   // The objectives being fought over now.
   sectorNow() { return this.sectors[Math.min(this.sector, this.sectors.length - 1)]; }
-  objectives() { return this.sectorNow().objs; }
+  objectives() { return this.type === 'hold' ? this.points : this.type === 'adv' ? this.sectorNow().objs : []; }
+  // Is there something for a team to do at objective o: take it, or keep it from being taken?
+  wants(o, team) {
+    if (this.type === 'hold') return o.owner !== team || o.n[1 - team] > 0;
+    return team === this.attack ? !o.own : o.a > 0 || o.p > 0.02;
+  }
 
   // How far west and east a soldier's team may go just now.
   // (Nothing, on a map with no sectors.)
@@ -354,21 +381,30 @@ export class Match {
       const objs = this.objectives(), o = objs[Math.floor(rng.next() * objs.length)];
       const a = rng.next() * Math.PI * 2, r = 11 * Math.sqrt(rng.next());
       const x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r, y = w.groundAt(x, z, 30);
-      if (y > -9 && y < 9) {
-        this.shells.push({ x, y, z, t: 1.3 });
-        this.events.push({ e: 'incoming', x, y, z });
-      }
+      if (y > -9 && y < 9) this.dropShell(x, z, 1 - this.attack, -1);
     }
+  }
+
+  // A shell on its way down to (x, z): only `team` is hurt by it. by: who called for it (-1, nobody).
+  dropShell(x, z, team, by) {
+    const y = this.world.groundAt(x, z, 30);
+    if (y < -9 || y > 14) return;
+    this.shells.push({ x, y, z, t: 1.3, team, by });
+    this.events.push({ e: 'incoming', x, y, z });
+  }
+
+  stepShells(dt) {
+    const w = this.world;
     for (let k = this.shells.length - 1; k >= 0; k--) {
       const sh = this.shells[k];
       sh.t -= dt;
       if (sh.t > 0) continue;
       this.shells.splice(k, 1);
-      this.events.push({ e: 'boom', x: sh.x, y: sh.y, z: sh.z });
+      this.events.push({ e: 'boom', x: sh.x, y: sh.y, z: sh.z, big: true });
       for (const e of this.soldiers) {
-        if (!e.alive || e.team === this.attack) continue;
+        if (!e.alive || e.team !== sh.team) continue;
         const cy = this.mid(e), d = Math.hypot(e.x - sh.x, cy - sh.y, e.z - sh.z);
-        if (d < 5 && w.sees(sh.x, sh.y + 0.25, sh.z, e.x, cy, e.z)) this.hurt(e, 130 * clamp(1 - (d - 1) / 4, 0, 1), e, 'barrage', false);
+        if (d < 5 && w.sees(sh.x, sh.y + 0.25, sh.z, e.x, cy, e.z)) this.hurt(e, 130 * clamp(1 - (d - 1) / 4, 0, 1), sh.by < 0 ? e : this.soldiers[sh.by], 'barrage', false);
       }
     }
   }
@@ -455,7 +491,7 @@ export class Match {
           if (d < near) near = d;
           if (!seen && d < 45 && w.sees(p.x, 1.6, p.z, e.x, this.eyeY(e), e.z)) seen = true;
         }
-        const score = Math.min(near, 45) + (!adv && side === s.team ? 25 : 0) - (seen ? 30 : 0) - (near < 10 ? 100 : 0) - (taken ? 200 : 0) + this.rng.next() * 6;
+        const score = Math.min(near, 45) + (!adv && side === s.team && !(this.type === 'stand' && s.team) ? 25 : 0) - (seen ? 30 : 0) - (near < 10 ? 100 : 0) - (taken ? 200 : 0) + this.rng.next() * 6;
         if (score > bestScore) { bestScore = score; best = p; }
       }
     }
@@ -467,7 +503,19 @@ export class Match {
         if (d < near) { near = d; best.yaw = Math.atan2(o.x - best.x, -(o.z - best.z)); }
       }
     }
-    this.enter(s, best.x, w.groundAt(best.x, best.z, 0.5), best.z, best.yaw);
+    // (Not nose to a wall: turned, if need be, to the clearest way near enough to that.)
+    let yaw = best.yaw, clear = -1;
+    for (const turn of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4]) {
+      const a = best.yaw + turn, far = Math.min(16, w.ray(best.x, 1.5, best.z, Math.sin(a), 0, -Math.cos(a), 16)) - Math.abs(turn) * 2;
+      if (far > clear + 0.5) { clear = far; yaw = a; }
+    }
+    this.enter(s, best.x, w.groundAt(best.x, best.z, 0.5), best.z, yaw);
+  }
+
+  // A weapon as soldier s would have it. (In Last Stand the team's may hold more.)
+  gunOf(s, id) {
+    const g = GUNS[id], n = this.perks && !s.team && !g.kind ? this.perks.mags : 0;
+    return n ? { ...g, mag: Math.round(g.mag * (1 + 0.4 * n)), reserve: Math.round(g.reserve * (1 + 0.4 * n)) } : g;
   }
 
   // Puts soldier s into the yard at (x, y, z), fresh, as its class.
@@ -482,7 +530,11 @@ export class Match {
     s.yaw = yaw; s.pitch = 0;
     s.in.yaw = yaw; s.in.pitch = 0;
     s.grounded = true; s.crouching = false; s.crouchK = 0; s.prone = false; s.proneK = 0; s.stanceT = 0; s.slideT = 0; s.h = TALL; s.ads = 0; s.sprinting = false;
-    s.hp = s.maxHp = cls.hp;
+    s.size = cls.size || 1;
+    s.maxHp = cls.hp;
+    if (this.type === 'stand') s.maxHp = s.team ? Math.round(cls.hp * this.wave.hp) : cls.hp + 30 * this.perks.plate;
+    s.hp = s.maxHp;
+    s.gadT = Math.min(s.gadT, 4); s.over = s.dashT = 0; s.scanned = -1; s.calls = 0; s.spray = 0;
     s.protect = 1.5;
     s.dmgFrom.clear();
     s.swing = s.draw = 0;
@@ -491,7 +543,7 @@ export class Match {
     s.atkQueued = false; s.riposteUntil = -99;
     s.out = 0;
     s.moveK = s.supp = s.swY = s.swP = 0;
-    s.weapons = [cls.gun, this.mode.side].map((id) => ({ gun: GUNS[id], mag: GUNS[id].mag, reserve: GUNS[id].reserve }));
+    s.weapons = [cls.gun, this.mode.side].map((id) => { const g = this.gunOf(s, id); return { gun: g, mag: g.mag, reserve: g.reserve }; });
     s.pull = 0;
     s.slot = 0; s.cool = 0.3; s.reloadT = 0; s.swapT = 0; s.throwT = 0; s.bloom = 0; s.kp = s.ky = 0;
     s.nadeCount = cls.nades;
@@ -505,6 +557,7 @@ export class Match {
   stepSoldier(s, dt) {
     const inp = s.in;
     if (inp.cls >= 0 && inp.cls < this.classes.length) s.nextCls = inp.cls;
+    if (this.type === 'stand' && inp.pick >= 0 && s.human) { takePerk(this, inp.pick); inp.pick = -1; }
     if (!s.alive) {
       s.respawnT -= dt;
       // The body lies there a while, for a medic to get back on its feet.
@@ -514,6 +567,8 @@ export class Match {
       }
       // Back in when the wait is over: straight away if no medic is near
       // (or the player says so), or else once the body is past saving.
+      // (In Last Stand nobody comes back until the wave is seen off: see extras.js.)
+      if (this.type === 'stand' && this.time > 2) return;
       if (s.respawnT <= 0 && (s.down <= 0 || (s.human && inp.deploy) || !this.medicNear(s, 30))) {
         if (s.down > 0) { s.down = 0; this.events.push({ e: 'gone', id: s.id }); }
         if (s.bot) s.bot.pickSpawn();
@@ -526,6 +581,14 @@ export class Match {
     s.yaw = inp.yaw;
     s.pitch = clamp(inp.pitch, -1.5, 1.5);
     if (s.protect > 0) s.protect -= dt;
+
+    // Its gadget, and shells called down by someone on a streak.
+    if (s.gadT > 0) s.gadT -= dt;
+    if (s.over > 0) s.over -= dt;
+    if (inp.gadget && !s.gadHeld) useGadget(this, s);
+    s.gadHeld = inp.gadget;
+    if (inp.call && !s.callHeld && s.calls > 0) callShells(this, s);
+    s.callHeld = inp.call;
 
     // A slide: from a sprint, low and fast, slowing as it goes.
     if (s.slideCool > 0) s.slideCool -= dt;
@@ -564,10 +627,17 @@ export class Match {
     let mx = inp.mx, mz = inp.mz;
     const ml = Math.hypot(mx, mz);
     if (ml > 1) { mx /= ml; mz /= ml; }
-    const speed = WALK * cls.speed * gun.weight * (s.sprinting ? SPRINT : 1) * (s.prone ? PRONE : s.crouching ? CROUCH : 1) * (1 + (gun.adsMove - 1) * s.ads) * (1 - 0.4 * s.draw) * this.meleePace(s);
+    const perks = s.team === 0 ? this.perks : null;
+    const speed = WALK * cls.speed * (s.over > 0 ? 1.12 : 1) * (perks ? 1 + 0.1 * perks.legs : 1) * gun.weight * (s.sprinting ? SPRINT : 1) * (s.prone ? PRONE : s.crouching ? CROUCH : 1) * (1 + (gun.adsMove - 1) * s.ads) * (1 - 0.4 * s.draw) * this.meleePace(s);
     const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
     const wx = (sy * mz + cy * mx) * speed, wz = (-cy * mz + sy * mx) * speed;
-    if (s.slideT > 0 && s.grounded) {
+    if (s.dashT > 0) {
+      // A dash: flat out one way for a moment.
+      s.dashT -= dt;
+      s.vx = s.dashX * 17; s.vz = s.dashZ * 17;
+      if (s.vy < 0) s.vy = 0;
+      if (s.dashT <= 0) { s.vx *= 0.45; s.vz *= 0.45; }
+    } else if (s.slideT > 0 && s.grounded) {
       // Sliding: steered only a little, towards where the keys point.
       s.slideT -= dt;
       s.slideV *= Math.exp(-dt * 1.2);
@@ -623,7 +693,8 @@ export class Match {
     // Weapons lying about: rounds from one like your own are taken as you
     // pass; another is taken in place of yours with the use key.
     // A medic beside one of its own who is down: holding the use key gets them up.
-    const medic = cls.medic;
+    // (In Last Stand anyone can, but a medic is quicker at it.)
+    const medic = cls.medic || (this.type === 'stand' && !s.team);
     let busyReviving = false;
     if (medic && inp.use) {
       let body = null, near = REVIVE_REACH;
@@ -635,7 +706,7 @@ export class Match {
       if (body) {
         busyReviving = true;
         if (s.reviving !== body.id) { s.reviving = body.id; s.reviveT = 0; }
-        s.reviveT += dt;
+        s.reviveT += dt * (cls.medic ? 1 : 0.5);
         if (s.reviveT >= REVIVE_TIME) { this.revive(body, s); s.reviveT = 0; s.reviving = -1; }
       }
     }
@@ -654,7 +725,8 @@ export class Match {
 
     // Healing by itself, once nothing has hit it for a while.
     // (Sooner and faster with a medic near.)
-    if (s.hp < s.maxHp && this.time - s.hurtAt > (s.aura ? 2 : REGEN_DELAY)) s.hp = Math.min(s.maxHp, s.hp + REGEN * (s.aura ? 1.6 : 1) * dt);
+    const fix = perks ? perks.mend : 0;
+    if (!cls.foe && s.hp < s.maxHp && this.time - s.hurtAt > (s.aura ? 2 : REGEN_DELAY) * 0.7 ** fix) s.hp = Math.min(s.maxHp, s.hp + REGEN * (s.aura ? 1.6 : 1) * (1 + 0.4 * fix) * dt);
 
     this.stepWeapon(s, dt);
   }
@@ -697,6 +769,9 @@ export class Match {
       s.nadeHeld = inp.nade;
       return;
     }
+    // Stunned: nothing works for a moment.
+    if (s.stun > 0) { s.stun -= dt; s.supp = Math.max(s.supp, 0.7); s.suppAt = this.time; s.fireHeld = inp.fire; s.swing = 0; return; }
+    const quick = (s.over > 0 ? 1.7 : 1) * (this.perks && !s.team ? 1 + 0.35 * this.perks.hands : 1);
     // A blow with the gun itself: it breaks off a reload, and the gun can't fire till it is back.
     const bash = inp.melee && !s.meleeHeld;
     s.meleeHeld = inp.melee;
@@ -718,7 +793,7 @@ export class Match {
     const pulled = gun.auto ? inp.fire : s.pull > 0;
 
     if (s.reloadT > 0) {
-      s.reloadT -= dt;
+      s.reloadT -= dt * quick;
       if (s.reloadT <= 0) {
         if (gun.shell) {
           // One shell at a time; firing breaks off.
@@ -1100,7 +1175,7 @@ export class Match {
     this.nades.length = 0;
     this.shots.length = 0;
     this.drops.length = 0;
-    this.shells.length = 0;
+    this.shells.length = this.fields.length = this.strikes.length = 0;
     this.retreatUntil = -1;
     this.barrageUntil = this.time + 15; // and the new battalion comes in behind a barrage
     this.events.push({ e: 'regroup' });
@@ -1154,7 +1229,7 @@ export class Match {
     // Swap: yours goes down where it lay.
     const old = s.weapons[0];
     near.t = this.time;
-    s.weapons[0] = { gun: GUNS[near.gun], mag: near.mag, reserve: near.reserve };
+    s.weapons[0] = { gun: this.gunOf(s, near.gun), mag: near.mag, reserve: near.reserve };
     Object.assign(near, { gun: old.gun.id, mag: old.mag, reserve: old.reserve === Infinity ? 0 : old.reserve, yaw: s.yaw + 0.7 });
     s.slot = 0;
     s.swapT = 0.5;
@@ -1192,7 +1267,9 @@ export class Match {
     const gun = wp.gun, rng = this.rng, w = this.world;
     wp.mag--;
     // (Counted from when the gun was ready, not from this step, so it keeps its true rate.)
-    s.cool = Math.max(s.cool, -STEP) + gun.rate;
+    s.cool = Math.max(s.cool, -STEP) + gun.rate * (s.over > 0 ? 0.8 : 1);
+    s.spray = this.time - s.sprayT < gun.rate + 0.16 ? s.spray + 1 : 0;
+    s.sprayT = this.time;
     s.lastShot = this.time;
     s.protect = 0;
     s.shots++;
@@ -1215,8 +1292,11 @@ export class Match {
         const te = this.rayHits(e, ox, oy, oz, dx, dy, dz, t);
         if (te.t < t) { t = te.t; struck = e; head = te.head; }
       }
+      // One of their barriers in the way takes it instead.
+      const wall = this.fields.length ? barrierHit(this, s.team, ox, oy, oz, dx, dy, dz, t) : null;
+      if (wall) { t = wall.t; struck = null; hitBarrier(this, wall.f, gun.dmg); }
       const far = t === Infinity ? 160 : t;
-      this.events.push({ e: 'shot', id: s.id, gun: gun.id, first: p === 0, x: ox + dx * far, y: oy + dy * far, z: oz + dz * far, hit: struck ? (head ? 2 : 1) : t < Infinity ? 0 : -1, n: struck ? null : wallN });
+      this.events.push({ e: 'shot', id: s.id, gun: gun.id, first: p === 0, x: ox + dx * far, y: oy + dy * far, z: oz + dz * far, hit: wall ? 3 : struck ? (head ? 2 : 1) : t < Infinity ? 0 : -1, n: wall ? wall.n : struck ? null : wallN });
       // Close past anyone else of the other side: it is pinned down.
       for (const e of this.soldiers) {
         if (!e.alive || e.team === s.team || e === struck) continue;
@@ -1231,13 +1311,14 @@ export class Match {
       if (struck) {
         any = true;
         const fall = far <= gun.near ? 1 : far >= gun.far ? gun.min : 1 - ((far - gun.near) / (gun.far - gun.near)) * (1 - gun.min);
-        this.hurt(struck, gun.dmg * fall * (head ? gun.head : 1), s, gun.id, head);
+        this.hurt(struck, gun.dmg * fall * (head ? gun.head : 1) * (this.perks && !s.team ? 1 + 0.2 * this.perks.punch : 1), s, gun.id, head);
       }
     }
     if (any) s.hits++;
-    const ease = (1 - 0.35 * s.ads) * (s.prone ? 0.65 : s.crouching ? 0.85 : 1);
-    s.kp += gun.kickUp * RAD * ease;
-    s.ky += (rng.next() * 2 - 1) * gun.kickSide * RAD * ease;
+    // The gun climbs, most at first, and wanders from side to side the same way every time.
+    const ease = (1 - 0.35 * s.ads) * (s.prone ? 0.65 : s.crouching ? 0.85 : 1) * (s.over > 0 ? 0.6 : 1);
+    s.kp += gun.kickUp * (gun.auto ? 0.85 + 0.35 * Math.exp(-s.spray / 4) : 1) * RAD * ease;
+    s.ky += (weaveAt(gun, s.spray) * 0.95 + (rng.next() * 2 - 1) * 0.3) * gun.kickSide * RAD * ease;
     s.bloom = Math.min(1.6, s.bloom + gun.bloom);
     // A shot gives you away to anyone on the other side close enough to hear it.
     for (const e of this.soldiers) {
@@ -1248,6 +1329,15 @@ export class Match {
   // Where a ray meets soldier e, if it does before maxT: the head is a
   // ball, the body an upright cylinder.
   rayHits(e, ox, oy, oz, dx, dy, dz, maxT) {
+    // (A big one: the same sum, with everything else shrunk round its feet.)
+    if (e.size !== 1) {
+      const k = 1 / e.size;
+      e.size = 1;
+      const big = this.rayHits(e, e.x + (ox - e.x) * k, e.y + (oy - e.y) * k, e.z + (oz - e.z) * k, dx, dy, dz, maxT * k);
+      e.size = 1 / k;
+      big.t /= k;
+      return big;
+    }
     const out = this.hitOut || (this.hitOut = { t: Infinity, head: false });
     out.t = Infinity;
     out.head = false;
@@ -1315,6 +1405,7 @@ export class Match {
 
   hurt(e, dmg, by, gun, head) {
     if (!e.alive || e.protect > 0) return;
+    if (this.wave && by.team) dmg *= this.wave.hit;
     e.hp -= dmg;
     e.hurtAt = this.time;
     e.hurtBy = by.id;
@@ -1328,10 +1419,11 @@ export class Match {
     e.hp = 0;
     e.deaths++;
     e.down = gun === 'out' ? 0 : REVIVE_WAIT;
+    if (this.type === 'stand') e.down = e.team ? 0 : STAND_DOWN;
     e.spawnOn = -1;
     // (In Advance the defenders are out for longer, so that an attack can break through.)
     // (The player, defending, is not kept waiting quite so long.)
-    e.respawnT = this.type === 'adv' && e.team !== this.attack ? (e.human ? Math.min(this.defWait, 7) : this.defWait) : RESPAWN;
+    e.respawnT = this.type === 'adv' && e.team !== this.attack ? (e.human ? Math.min(this.defWait, 7) : this.defWait) : this.type === 'stand' ? Infinity : RESPAWN;
     // Each attacker scrapped is one of their lives gone; with none left, the defenders have won.
     if (this.type === 'adv' && !this.over) {
       if (e.team !== this.attack) {
@@ -1361,7 +1453,9 @@ export class Match {
       by.best = Math.max(by.best, by.streak);
       by.score += 100 + (head ? 25 : 0);
       if (head) by.heads++;
-      if (!this.over) this.scores[by.team]++;
+      if (!this.over && this.type !== 'hold') this.scores[by.team]++;
+      if (this.perks && !by.team && by.alive) by.hp = Math.min(by.maxHp, by.hp + 20 * this.perks.leech);
+      streak(this, by);
       for (const [id, dmg] of e.dmgFrom) {
         const a = this.soldiers[id];
         if (a !== by && a.team !== e.team && dmg >= 25) { a.assists++; a.score += 40; }
@@ -1370,7 +1464,7 @@ export class Match {
     e.dmgFrom.clear();
     this.dropWeapon(e);
     this.events.push({ e: 'kill', id: e.id, by: by.id, gun, head, x: e.x, y: e.y, z: e.z, yaw: e.yaw });
-    if (this.scores[by.team] >= this.scoreLimit) this.finish();
+    if (this.type !== 'hold' && this.scores[by.team] >= this.scoreLimit) this.finish();
   }
 
   // The other team now knows where s is.

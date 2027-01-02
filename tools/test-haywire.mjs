@@ -5,15 +5,20 @@
 // stuck or falls out of the yard, that neither end of the yard is the
 // better one, that harder bots beat easier ones, and that the same match
 // always plays out the same way.
-// Usage: node tools/test-haywire.mjs [matches]
+// Usage: node tools/test-haywire.mjs [matches] [full] [part=NAME]
+// The whole matches take a while. To run them side by side, give each run
+// one part: rules, advance, guns, old or games. (With none, all of them.)
 
 import { buildMap } from '../games/haywire/js/map.js';
 import { buildLine } from '../games/haywire/js/line.js';
 import { buildFront } from '../games/haywire/js/front.js';
 import { Match, STEP, GUNS, BASH, CLASSES, OLD_CLASSES, MODES, TALL_PRONE, SLIDE_TIME, DROP_TIME, REVIVE_WAIT, REVIVE_TIME, REVIVE_HP, SQUAD_CALM, BATTALIONS, OUT_TIME, RETREAT, ROUT, RESPAWN, REGEN_DELAY, NADE_FUSE, JUMP, GRAVITY, WALK, TALL, TALL_CROUCH, FROM_LEFT, FROM_RIGHT, OVERHEAD, THRUST, meets, blowOf, RIPOSTE, KICK } from '../games/haywire/js/engine.js';
+import { GADGETS, PERKS, SWEEP_AT, SHELLS_AT, STAND_DOWN, BREAK, FOES } from '../games/haywire/js/extras.js';
 import { STEP_UP } from '../games/haywire/js/world.js';
 
 const matches = Number(process.argv[2] || 12);
+const only = (process.argv.find((a) => a.startsWith('part=')) || '').slice(5);
+const part = (name) => !only || only === name;
 let failures = 0;
 const check = (ok, what) => {
   if (!ok) {
@@ -820,7 +825,7 @@ const has = (m, e) => m.events.some((x) => x.e === e);
   // Whole matches between bots, each team attacking in turn: smaller ones
   // here, to be quick; `node tools/test-haywire.mjs 12 full` plays them 32 a side.
   const big = process.argv[3] === 'full';
-  for (let mode = 0; mode < MODES.length; mode++) {
+  for (let mode = 0; mode < MODES.length && part('advance'); mode++) {
     const n = big ? Math.max(4, Math.round(matches / 2)) : 1;
     let took = 0, minutes = 0, revives = 0;
     for (let seed = 1; seed <= n; seed++) {
@@ -845,9 +850,168 @@ const has = (m, e) => m.events.some((x) => x.e === e);
   }
 }
 
+// ---- recoil, gadgets and streaks ----------------------------------------------------------
+
+{
+  // The same burst twice climbs and wanders the same way.
+  const spray = (seed) => {
+    const { m, a } = duel(40);
+    m.rng.s = seed;
+    a.in.fire = true;
+    const path = [];
+    for (let k = 0; k < 90; k++) { m.step(); path.push(a.ky); }
+    return path;
+  };
+  const p1 = spray(1), p2 = spray(99), top = Math.max(...p1.map(Math.abs));
+  check(top > 0.004 && p1.every((v, i) => Math.abs(v - p2[i]) < top * 0.75), 'a gun held down wanders the same way every time, near enough to learn');
+
+  // Every gadget can be used, does what it says, and takes its time to come back.
+  const use = (cls, apart = 5) => { const d = duel(apart, cls, 0); d.a.gadT = 0; d.a.in.gadget = true; d.m.step(); d.a.in.gadget = false; return d; };
+  for (let c = 0; c < CLASSES.length; c++) {
+    const { m, a } = use(c), g = GADGETS[CLASSES[c].gadget];
+    check(g && has(m, 'gadget') && a.gadT > g.cool - 0.1, `${CLASSES[c].name} has a gadget, and it has to come back`);
+    m.events.length = 0;
+    a.in.gadget = true; run(m, 0.5);
+    check(!has(m, 'gadget'), `${CLASSES[c].name} can't use it again straight away`);
+  }
+  const shotsIn = (over) => { const { m, a } = duel(40); if (over) a.over = 5; a.in.fire = true; run(m, 1.5); return a.shots; };
+  check(shotsIn(true) > shotsIn(false) * 1.15, 'overclocked, a gun fires faster');
+  const dash = use(1, 30), z0 = dash.a.z; run(dash.m, 0.4);
+  check(dash.a.z - z0 > 2.5, `a dash covers ground (${(dash.a.z - z0).toFixed(1)} m)`);
+  const pulse = use(2, 5), b0 = pulse.b.z;
+  check(pulse.b.stun > 0.5 && pulse.b.hp < pulse.b.maxHp, 'a shock pulse stuns and hurts');
+  pulse.b.in.fire = true; run(pulse.m, 0.4);
+  check(pulse.b.shots === 0 && pulse.b.z > b0 + 0.2, 'the stunned cannot fire, and are shoved back');
+  const wall = use(3, 12);
+  wall.b.in.fire = true; run(wall.m, 1);
+  check(wall.a.hp === wall.a.maxHp && wall.m.events.some((e) => e.e === 'shot' && e.hit === 3), 'a barrier stops the other side\'s shots');
+  wall.b.in.fire = false; wall.a.in.fire = true; run(wall.m, 0.6);
+  check(wall.b.hp < wall.b.maxHp || !wall.b.alive, 'and lets your own through');
+  wall.m.fields[0].hp = 10; wall.b.alive = true; wall.b.hp = 100; wall.a.in.fire = false; wall.b.in.fire = true; run(wall.m, 0.5);
+  check(wall.m.fields.length === 0, 'and breaks when it has taken enough');
+  const scan = use(4, 30);
+  run(scan.m, 1);
+  check(scan.b.scanned > scan.m.time && scan.m.time - scan.b.knownT < 0.2, 'a scan shows where they are');
+  const mend = use(5, 40);
+  mend.a.hp = 30; mend.a.hurtAt = mend.m.time; run(mend.m, 2);
+  check(mend.a.hp > 65, 'a mend field repairs');
+  const iron = duel(5, 0, 0, 1); iron.a.in.gadget = true; iron.m.step();
+  check(!has(iron.m, 'gadget'), 'there are no gadgets in Old Iron');
+
+  // Streaks.
+  const { m, a } = duel(12);
+  for (let k = 0; k < SHELLS_AT; k++) { const e = m.soldiers[9 + (k % 7)]; e.alive = true; e.protect = 0; m.scoreLimit = 99; m.hurt(e, 999, a, 'rifle', false); if (k === SWEEP_AT - 1) check(m.sweeps[0] > m.time, 'a streak of four sweeps the yard for your side'); }
+  check(a.calls === 1, 'and seven earns a shelling');
+  a.in.pitch = -0.4; a.in.call = true; m.step();
+  check(a.calls === 0 && m.strikes.length === 1, 'which comes down where you look');
+  run(m, 7);
+  check(m.events.filter((e) => e.e === 'boom').length > 8 && a.hp === a.maxHp, 'for a few seconds, and never on your own side');
+}
+
+{
+  // Coming in: never nose to a wall.
+  let worst = 99;
+  for (let seed = 1; seed <= 6; seed++) {
+    const m = new Match(map, { seed });
+    run(m, 1);
+    for (const s of m.soldiers) if (s.alive) s.bot = null;
+    m.events.length = 0;
+    for (const s of m.soldiers) { m.spawn(s); worst = Math.min(worst, w.ray(s.x, 1.5, s.z, Math.sin(s.yaw), 0, -Math.cos(s.yaw), 20)); }
+  }
+  check(worst > 2.5, `everyone comes in facing somewhere open (${worst.toFixed(1)} m at the worst)`);
+}
+
+// ---- Hold ----------------------------------------------------------------------------------
+
+{
+  const m = new Match(map, { seed: 3, type: 'hold', scoreLimit: 30 });
+  for (const s of m.soldiers) s.bot = null;
+  run(m, 1);
+  for (const s of m.soldiers) { s.x = s.team ? 80 : 6; s.z = 30; }
+  const [A, B] = m.points, a = m.soldiers[0], b = m.soldiers[8], put = (s, o) => { s.x = o.x; s.y = o.y; s.z = o.z; s.vy = 0; };
+  check(m.points.length === 3 && m.points.every((p) => w.nodeAt(p.x, p.y + 0.6, p.z) >= 0), 'the yard has three points to hold, and they can be stood on');
+  put(a, A); run(m, 10);
+  check(A.owner === 0 && m.scores[0] > 0 && m.scores[1] === 0, 'standing at a point takes it, and it scores');
+  put(b, A); const was = A.p; run(m, 2);
+  check(A.p === was && A.owner === 0, 'one of each side there: nothing changes');
+  put(a, B); run(m, 20);
+  check(A.owner === 1 && B.owner === 0, 'left alone, the other side takes it over');
+  const before = m.scores[0]; m.scrap(m.soldiers[9], a, 'rifle', false);
+  const s0 = m.scores[0]; check(m.scores[0] === s0 && s0 === before, 'scrapping someone does not score here');
+  run(m, 60);
+  check(m.over && m.scores[m.winner] >= 30, 'and the first to the limit wins');
+}
+
+// ---- Last Stand ----------------------------------------------------------------------------
+
+{
+  const m = new Match(map, { seed: 2, type: 'stand', human: true });
+  check(m.soldiers.filter((s) => !s.team).length === 4 && m.classes.length === CLASSES.length + FOES.length, 'four of you against the waves');
+  for (const s of m.soldiers) if (!s.team) s.bot = null;
+  const foes = () => m.soldiers.filter((s) => s.team && s.alive), me = m.soldiers[0];
+  run(m, 3);
+  check(foes().length === 0 && m.soldiers.filter((s) => s.alive).length === 4, 'there is a moment before the first');
+  run(m, 5);
+  check(m.wave.n === 1 && foes().length > 0, 'then they come');
+  m.scrap(me, foes()[0], 'rifle', false);
+  check(me.down === STAND_DOWN, 'the fallen can be saved');
+  run(m, 1);
+  const mate = m.soldiers[3];
+  for (const s of m.soldiers) if (!s.team) s.protect = 1e9;
+  mate.x = me.x; mate.y = me.y; mate.z = me.z + 0.8; mate.in.use = true; run(m, REVIVE_TIME * 2 + 0.2); mate.in.use = false;
+  check(me.alive, 'by anyone, though a medic is quicker');
+  me.protect = 0; m.scrap(me, foes()[0], 'rifle', false); me.down = 0.01;
+  run(m, 3);
+  check(!me.alive, 'but not once they are past saving');
+  const clear = () => { for (let k = 0; k < 4000 && m.wave.on; k++) { for (const s of foes()) { s.protect = 0; m.scrap(s, mate, 'rifle', false); } m.step(); } };
+  clear();
+  check(!m.wave.on && me.alive && m.offer && m.offer.length === 3, 'the wave seen off, everyone is back, with a choice to make');
+  const id = m.offer[1]; me.in.pick = 1; m.step();
+  check(m.perks[id] === 1 && !m.offer, 'and what is picked is had');
+  run(m, BREAK + 1);
+  const first = m.wave.total;
+  check(m.wave.n === 2, 'the next comes after a rest');
+  clear(); run(m, BREAK + 1);
+  check(m.wave.total >= first, 'and is no smaller');
+  m.perks.mags = 1;
+  check(m.gunOf(me, 'rifle').mag === 42 && GUNS.rifle.mag === 30, 'bigger magazines are for your team alone');
+  // A big one is hit where it looks as if it is.
+  const big = foes()[0]; big.size = 1.28; big.y = 0; big.crouching = big.prone = false;
+  check(m.rayHits(big, big.x, 2.14, big.z + 5, 0, 0, -1, 20).head && !m.rayHits(big, big.x, 2.6, big.z + 5, 0, 0, -1, 20).head, 'a brute is hit in the head where its head is');
+  for (const s of m.soldiers) if (!s.team) { s.protect = 0; m.scrap(s, foes()[0], 'rifle', false); }
+  m.step();
+  check(m.over && m.winner === 1, 'with all four down it is over');
+  check(Object.keys(PERKS).length >= 6, 'there is plenty to choose from');
+}
+
+if (part('games')) {
+  // Whole games of each, between bots.
+  const wins = [0, 0], n = Math.max(4, matches * 2), pts = [0, 0];
+  for (let seed = 1; seed <= n; seed++) {
+    const m = new Match(map, { seed, type: 'hold' });
+    while (!m.over) { m.step(); m.events.length = 0; }
+    wins[m.winner]++; pts[0] += m.scores[0]; pts[1] += m.scores[1];
+    check(m.scores[m.winner] >= 200 && m.time > 120, `a game of Hold is played to the end (${seed})`);
+    if (seed === 1) { const again = new Match(map, { seed, type: 'hold' }); while (!again.over) { again.step(); again.events.length = 0; } check(again.hash() === m.hash(), 'and the same every time'); }
+  }
+  const share = pts[0] / (pts[0] + pts[1]);
+  console.log(`Hold: ${n} games between bots: blue won ${wins[0]}, orange ${wins[1]} (blue had ${(share * 100).toFixed(0)}% of the points)`);
+  if (n >= 20) check(share > 0.42 && share < 0.58, 'neither end has it easier');
+  let best = 0, least = 99;
+  for (let seed = 1; seed <= 4; seed++) {
+    const m = new Match(map, { seed, type: 'stand' });
+    while (!m.over && m.time < 1800) { m.step(); m.events.length = 0; }
+    check(m.over, `a Last Stand ends (${seed})`);
+    best = Math.max(best, m.wave.n); least = Math.min(least, m.wave.n);
+  }
+  console.log(`Last Stand: bots alone get to waves ${least} to ${best}`);
+  check(least >= 2 && best <= 15, 'it is neither hopeless nor endless');
+}
+
 // ---- whole matches, played by the bots --------------------------------------------------
 
 for (let mode = 0; mode < MODES.length; mode++) {
+  if (!part(MODES[mode].id)) continue;
   const wins = [0, 0], kills = [0, 0];
   let minutes = 0, stuck = 0, lost = 0;
   const t0 = Date.now();
