@@ -3,7 +3,7 @@
 
 import { soundCard, settings } from '../../../shared/arcade.js';
 
-let wind, skis, scrape, grind, hum, growl, sheet, flap, on = false;
+let wind, skis, scrape, grind, hum, growl, sheet, flap, quake, on = false;
 
 function start() {
   const card = soundCard();
@@ -25,6 +25,7 @@ function start() {
   growl = noise('bandpass', 320, 1.1);
   sheet = noise('bandpass', 2100, .7);
   flap = noise('bandpass', 620, 2.2);
+  quake = noise('lowpass', 95, .8);
   const o = a.createOscillator(), g = a.createGain();
   o.type = 'triangle'; o.frequency.value = 74; g.gain.value = 0; o.connect(g).connect(out); o.start();
   hum = { g };
@@ -32,8 +33,15 @@ function start() {
   return card;
 }
 
+export function hush() { rush(0, 0, true, false); press(0, 0, 0, 1); rumble(0); }
+// An avalanche: k is how close, 0 for none.
+export function rumble(k) {
+  if (!on) return;
+  const t = soundCard().a.currentTime;
+  quake.g.gain.setTargetAtTime(settings.sound ? k * 1.9 * (.75 + Math.random() * .5) : 0, t, .08);
+  quake.b.frequency.setTargetAtTime(60 + 210 * k * k, t, .1);
+}
 // speed in m/s, how hard the edges are biting 0..1, in the air?, on a lift?
-export function hush() { rush(0, 0, true, false); press(0, 0, 0, 1); }
 // `hard`: how firm the snow is, `slip`: how much the skis are going sideways.
 export function rush(speed, edge, air, lift, hard = 1, slip = 0) {
   if (!settings.sound) { if (!on) return; speed = 0; edge = 0; air = true; lift = false; slip = 0; }

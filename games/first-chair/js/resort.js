@@ -143,7 +143,7 @@ export class Resort {
       // A plume of new snow, drifting off down the run.
       if (making && p.on && d < 260) {
         const lance = p.kind === 'lance', s = Math.sin(p.h), c = Math.cos(p.h), oy = lance ? 8.7 : 3.5, of = lance ? 2.7 : .8;
-        for (let i = 0; i < 22; i++) { const f = (t * .33 + i / 22 + p.x) % 1, u = of + f * (lance ? 15 : 24) * (1.4 - f * .4), side = Math.sin(i * 7.3) * f * 3; stage.sprite(p.x + s * u + c * side, p.y + oy + (lance ? 1.2 : 7) * f - (lance ? 8.6 : 10.5) * f * f, p.z + c * u - s * side, .45 + f * 5, [.96, .97, 1], .26 * (1 - f) * Math.min(1, f * 10), 0); }
+        for (let i = 0; i < 22; i++) { const f = ((t * .33 + i / 22 + p.x) % 1 + 1) % 1, u = of + f * (lance ? 15 : 24) * (1.4 - f * .4), side = Math.sin(i * 7.3) * f * 3; stage.sprite(p.x + s * u + c * side, p.y + oy + (lance ? 1.2 : 7) * f - (lance ? 8.6 : 10.5) * f * f, p.z + c * u - s * side, .45 + f * 5, [.96, .97, 1], .26 * (1 - f) * Math.min(1, f * 10), 0); }
       }
     }
     // Lift towers up close.

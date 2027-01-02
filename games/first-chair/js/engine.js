@@ -26,12 +26,16 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const GRABS = ['Mute', 'Safety', 'Japan', 'Tail'];
+// What a pair of skis does to all this. Each number multiplies something below:
+// how hard the edges hold, how well they float in soft snow, how little drags,
+// how they pop, how quickly they swing round.
+export const RENTALS = { edge: 1, float: 1, glide: 1, pop: 1, swing: 1 };
 export const blank = () => ({ steer: 0, tuck: 0, brake: 0, jump: false, boost: false, flip: 0, grab: false, bail: false });
 
 const INTO = { lance: 'Hugged a snow gun', snowgun: 'Hugged a snow gun', cat: 'Met a parked snowcat', rack: 'Into the ski rack', hut: 'Dropped in on ski patrol', board: 'Read the map up close' };
 
 export class Run {
-  constructor(m, { x, z, face = null, course = null, npcs = 0, seed = 1 }) {
+  constructor(m, { x, z, face = null, course = null, npcs = 0, seed = 1, skis = RENTALS, task = null }) {
     this.m = m;
     this.events = [];
     this.t = 0;
@@ -42,6 +46,8 @@ export class Run {
     this.rails = true;          // the practice skier stays off them
     this.flat = new Map();
     this.course = course;
+    this.skis = skis;
+    this.task = task;           // a job to do on the way down: jobs.js
     this.score = 0;
     this.chain = 0;             // tricks in a row, each worth more than the last
     this.chainT = 0;
@@ -65,7 +71,7 @@ export class Run {
   }
 
   rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) | 0; return (this.seed >>> 0) / 4294967296; }
-  say(type, data = {}) { this.events.push({ type, ...data }); }
+  say(type, data = {}) { const e = { type, ...data }; this.events.push(e); this.task?.hear(e, this); }
 
   // Stand the skier somewhere, facing `face` or straight downhill.
   put(x, z, face = null) {
@@ -104,6 +110,7 @@ export class Run {
     this.around();
     if (this.course) this.race();
     if (this.rivals) this.pack();
+    if (this.task) this.task.step(this, DT);
     this.ski();
   }
 
@@ -112,7 +119,8 @@ export class Run {
   ride(c) {
     const m = this.m, g = m.slope(this.x, this.z, this.g), len = Math.hypot(g[0], g[1], 1);
     const nx = -g[0] / len, ny = 1 / len, nz = -g[1] / len;
-    const groom = m.surface(this.x, this.z, 0);
+    // New snow lies over everything, and wide skis don't sink in it.
+    const skis = this.skis, groom = 1 - (m.soft ? m.soft(this.x, this.z) : 1 - m.surface(this.x, this.z, 0)) / skis.float;
     let v = Math.hypot(this.vx, this.vy, this.vz);
 
     // Swinging from one turn to the other is quicker than starting one.
@@ -133,8 +141,8 @@ export class Run {
     // The skis turn quicker the slower you go, and never harder than the snow
     // can hold: the edges have to bite before the turn tightens, and at speed
     // that makes it a long one. Sliding the tails round is under no such rule.
-    const steep = Math.hypot(g[0], g[1]), off = wrap(Math.atan2(-g[0], -g[1]) - this.h), quick = 2.5 / (1 + v / 15) + .42;
-    let round = Math.min(quick * (.92 + .30 * this.edge), HOLD * (.56 + .44 * this.edge) * (.84 + .16 * groom) / Math.max(4, v));
+    const steep = Math.hypot(g[0], g[1]), off = wrap(Math.atan2(-g[0], -g[1]) - this.h), quick = (2.5 / (1 + v / 15) + .42) * skis.swing;
+    let round = Math.min(quick * (.92 + .30 * this.edge), HOLD * skis.edge * (.56 + .44 * this.edge) * (.84 + .16 * groom) / Math.max(4, v));
     // Across the hill the turn is finished. It goes on round only if you insist.
     if (this.lean * off < 0) round *= 1 - .8 * clamp((Math.abs(off) - 1.05) / .75, 0, 1) * clamp((steep - .05) / .1, 0, 1) * clamp((v - 5) / 4, 0, 1);
     // Carved all the way across: that's how you lose speed without braking.
@@ -158,7 +166,7 @@ export class Run {
     const vn = this.vx * nx + this.vy * ny + this.vz * nz;
     // Edges: sideways speed is mostly turned into forward speed.
     const was = vr;
-    const grip = (3.6 + 3.2 * groom + 6.5 * this.edge) * (1 - .72 * this.skid) - 1.4 * c.brake * (1 - this.skid) - 2.4 * Math.min(1, this.light * 6) * groom;
+    const grip = (3.6 + 3.2 * groom + 6.5 * this.edge) * skis.edge * (1 - .72 * this.skid) - 1.4 * c.brake * (1 - this.skid) - 2.4 * Math.min(1, this.light * 6) * groom;
     vr *= Math.exp(-grip * DT);
     const back = was * was - vr * vr, keep = (.8 + .19 * this.edge) * (1 - c.brake * (.9 - .45 * this.skid));
     vf = Math.sign(vf || 1) * Math.sqrt(vf * vf + back * keep);
@@ -167,7 +175,7 @@ export class Run {
 
     const tuck = c.tuck * (1 - Math.min(1, Math.abs(this.lean) * .8));
     this.crouch += ((c.jump ? 1 : tuck * .8) - this.crouch) * Math.min(1, DT * 10);
-    let drag = (.0058 - .0028 * tuck) * vf * Math.abs(vf);
+    let drag = (.0058 - .0028 * tuck) * vf * Math.abs(vf) / skis.glide;
     let rub = (.022 + .026 * (1 - groom)) * G * ny + .3 * lean * (1 - .7 * this.edge) * Math.min(1, v / 8);
     // Straight through the moguls at speed, every one of them has its say.
     const mogul = m.surface(this.x, this.z, 3);
@@ -274,7 +282,7 @@ export class Run {
   }
 
   pop(nx, ny, nz, lip) {
-    const up = (2.7 + 2.9 * this.load) * (lip ? 1.2 : 1);
+    const up = (2.7 + 2.9 * this.load) * (lip ? 1.2 : 1) * this.skis.pop;
     this.vx += nx * up * .5; this.vy += up * (.5 + .5 * ny); this.vz += nz * up * .5;
     if (lip) this.stoke = Math.min(1, this.stoke + .05);
     this.say('pop', { lip, load: this.load });
@@ -329,7 +337,7 @@ export class Run {
     if (Math.abs(c.flip) < .3) this.flipOk = true;
     const steer = this.steerOk && this.tricky ? c.steer : 0, flip = this.flipOk && this.tricky ? c.flip : 0;
     if (!this.tricky) this.h += c.steer * 1.1 * DT;
-    this.vspin += (steer * 7.6 - this.vspin) * Math.min(1, DT * (steer ? 9 : 5));
+    this.vspin += (steer * 7.6 * this.skis.swing - this.vspin) * Math.min(1, DT * (steer ? 9 : 5));
     this.vflip += (flip * 6.4 - this.vflip) * Math.min(1, DT * (flip ? 8 : 5));
     this.spin += this.vspin * DT;
     this.flip += this.vflip * DT;
@@ -548,7 +556,7 @@ export class Run {
   // again (sooner if you tap jump). Otherwise the hill decides when it's over,
   // and you lie there until you jump up. Boost gets you up at any time.
   tumble(c) {
-    const b = this.body, long = this.meat && !this.course;
+    const b = this.body, long = this.meat && !this.course && !(this.task && !this.task.done);
     this.fallT += DT;
     b.step(this.m, DT, long && !this.lying ? c : null, (type, d) => { if (type === 'bowled') this.fell1(d.who, d.vx, d.vz); this.say(type, d); }, this.others);
     this.x = b.x; this.z = b.z; this.y = b.y - .35;
@@ -582,7 +590,7 @@ export class Run {
     }
     // In a race, face the way the course goes.
     let face = null;
-    const co = this.course;
+    const co = this.course || (this.task && !this.task.done ? this.task : null);
     if (co) { const p = co.p[Math.min(co.p.length - 1, co.near + 6)]; face = Math.atan2(p[0] - x, p[1] - z); }
     this.put(x, z, face);
     const [fx, fz] = this.forward, g = this.m.slope(this.x, this.z, this.g);
@@ -698,7 +706,7 @@ export class Run {
       if (d > Math.min(260, m.named.get(t.name).main.length * .45) && !this.skied.has(t.name)) { this.skied.add(t.name); this.say('skied', { t }); }
     }
     const out = m.outside(this.x, this.z), yt = this.yeti;
-    if (this.down <= 0 && out > 0 && !this.course) {
+    if (this.down <= 0 && out > 0 && !this.course && (!this.task || this.task.done)) {
       if (out > 170) {
         if (!this.out) this.say('leaving');
         this.out += dt;
@@ -973,7 +981,7 @@ export function raceable(t) {
 // Steers down a course through its gates: sets the medal times, and tests
 // that every trail can really be skied.
 export function pilot(run, c, skill = 1) {
-  const co = run.course, p = co.p, v = run.speed;
+  const co = run.course || run.task, p = co.p, v = run.speed;
   c.jump = c.boost = c.grab = false; c.flip = 0;
   if (run.air) { c.steer = 0; c.tuck = 0; c.brake = 0; return c; }
   const g = co.gates[co.next];
